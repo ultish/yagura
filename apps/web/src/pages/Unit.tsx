@@ -16,6 +16,7 @@ import { FACTS, useMediaQuery } from "../lib/media";
 import { GuideNotice } from "../ui/GuideNotice";
 import { Slideout } from "../ui/Slideout";
 import { Link } from "../ui/Link";
+import { PageHead, usePinnedHeight } from "../ui/PageHead";
 import { RunningDot } from "../ui/Running";
 import { DisagreeButton, DisagreeForm as Disagreement } from "../ui/Disagree";
 import { NoteForm, useAction } from "../ui/rows";
@@ -545,6 +546,7 @@ export function Unit({ projectId, seq }: { projectId: string; seq: number }) {
     setOrder(next);
   };
   const live = useLiveStep(story?.running ?? null);
+  const pinTabs = usePinnedHeight("--tabs-h");
   const raw = query.get("tab");
   const tab: Tab = raw === "code" || raw === "agents" || raw === "deps" ? raw : "timeline";
   if (error)
@@ -664,12 +666,17 @@ export function Unit({ projectId, seq }: { projectId: string; seq: number }) {
   );
   return (
     <main className="story">
-      <div className="story-crumb mono">
-        <Link to={`/p/${projectId}`}>{projectId}</Link> / U{u.seq}
-        {u.repoId ? ` · ${u.repoId}` : ` · ${u.type}`}
-        {u.playbook === "guide-upkeep" && <span className="upkeep-tag"> · guide upkeep</span>}
-      </div>
-      <Title projectId={projectId} seq={u.seq} title={u.title} onSaved={reload} />
+      <PageHead>
+        <div className="story-crumb mono">
+          <Link to={`/p/${projectId}`}>{projectId}</Link> / U{u.seq}
+          {u.repoId ? ` · ${u.repoId}` : ` · ${u.type}`}
+          {u.playbook === "guide-upkeep" && <span className="upkeep-tag"> · guide upkeep</span>}
+        </div>
+        <Title projectId={projectId} seq={u.seq} title={u.title} onSaved={reload} />
+        <div className="page-status mono">
+          <span className={`s-${tone}`}>{u.state}</span> · {story.now.headline}
+        </div>
+      </PageHead>
       {narrow && (
         <>
           <button type="button" className="btn sm story-details" aria-haspopup="dialog" onClick={() => setDetails(true)}>
@@ -685,7 +692,7 @@ export function Unit({ projectId, seq }: { projectId: string; seq: number }) {
         <div className="story-main">
           {u.repoId && u.playbook !== "guide-create" && <GuideNotice repoId={u.repoId} projects={[projectId]} onChange={reload} />}
           <StatusCard story={story} tone={tone} reload={reload} />
-          <div className="hub-tabs sticky" role="tablist" aria-label="Unit details">
+          <div ref={pinTabs} className="hub-tabs sticky" role="tablist" aria-label="Unit details">
             {tabs.map(([k, label]) => (
               <Link
                 key={k}

@@ -7,6 +7,7 @@ import { Inline } from "../lib/markdown";
 import { followTheme, languageOf, monaco } from "../lib/monaco";
 import { PANELS, useMediaQuery } from "../lib/media";
 import { Link } from "../ui/Link";
+import { PageHead } from "../ui/PageHead";
 import { Slideout } from "../ui/Slideout";
 import { DisagreeButton, DisagreeForm, type DisagreeOption } from "../ui/Disagree";
 
@@ -492,7 +493,7 @@ export default function Repo({ id, at, embedded = false }: { id: string; at?: Re
   );
   return (
     <main className={embedded ? "repo embedded" : "repo"}>
-      <div className="repo-bar">
+      <PageHead className="repo-bar">
         <b>{id}</b>
         <span className="mono">
           {get("branch") ?? tree.branch} @ {short(tree.head)}
@@ -516,7 +517,7 @@ export default function Repo({ id, at, embedded = false }: { id: string; at?: Re
             </button>
           </span>
         )}
-      </div>
+      </PageHead>
       <div className="repo-body">
         {!narrow && sideNav}
         <section className="repo-main">

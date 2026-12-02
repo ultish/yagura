@@ -6,6 +6,7 @@ import { api, useApi, useQuery, type EnvironmentDetail, type RepoView } from "..
 import { clock } from "../lib/format";
 import { Inline } from "../lib/markdown";
 import { Link } from "../ui/Link";
+import { PageHead } from "../ui/PageHead";
 import { RunningDot } from "../ui/Running";
 import { useAction } from "../ui/rows";
 import { ScopedSettings } from "../ui/settings";
@@ -403,10 +404,12 @@ export function Environment({ id }: { id: string }) {
   ];
   return (
     <main className="story">
-      <div className="story-crumb mono">
-        <Link to="/environments">Environments</Link> / {env.id}
-      </div>
-      <h1 className="serif story-title">{env.name}</h1>
+      <PageHead>
+        <div className="story-crumb mono">
+          <Link to="/environments">Environments</Link> / {env.id}
+        </div>
+        <h1 className="serif story-title">{env.name}</h1>
+      </PageHead>
       <dl className="unit-facts">
         <div>
           <dt>Runs on</dt>
