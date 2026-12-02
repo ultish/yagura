@@ -5,6 +5,7 @@ import { clock, duration, modelName } from "../lib/format";
 import { Inline } from "../lib/markdown";
 import { buildTimeline } from "../lib/timeline";
 import { Link } from "../ui/Link";
+import { PageHead } from "../ui/PageHead";
 import { RunningDot } from "../ui/Running";
 import { useAction } from "../ui/rows";
 import { StepRow, useLog } from "./Agent";
@@ -47,12 +48,14 @@ export function DoctorRun({ id }: { id: number }) {
   const took = duration((run.endedAt ? Date.parse(run.endedAt) : now) - Date.parse(run.startedAt));
   return (
     <main className="story">
-      <div className="story-crumb mono">
-        <Link to="/environments">Environments</Link> / <Link to={`/e/${run.environmentId}?tab=doctor`}>{run.environmentId}</Link> / D{run.id}
-      </div>
-      <h1 className="serif story-title">
-        Doctor D{run.id} · {run.repoId}
-      </h1>
+      <PageHead>
+        <div className="story-crumb mono">
+          <Link to="/environments">Environments</Link> / <Link to={`/e/${run.environmentId}?tab=doctor`}>{run.environmentId}</Link> / D{run.id}
+        </div>
+        <h1 className="serif story-title">
+          Doctor D{run.id} · {run.repoId}
+        </h1>
+      </PageHead>
       <dl className="unit-facts">
         <div>
           <dt>Woken because</dt>

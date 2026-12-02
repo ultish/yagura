@@ -19,6 +19,7 @@ import { clock, duration, modelName, tokens, when } from "../lib/format";
 import { Inline, Markdown } from "../lib/markdown";
 import { buildTimeline, type Step } from "../lib/timeline";
 import { Link } from "../ui/Link";
+import { PageHead } from "../ui/PageHead";
 import { RunningDot } from "../ui/Running";
 import { DiffView, RunView } from "../ui/evidence";
 import { NoteForm, useAction } from "../ui/rows";
@@ -464,7 +465,7 @@ export function Agent({ attemptId }: { attemptId: number }) {
     : 0;
   return (
     <main>
-      <section style={{ padding: "22px 36px 14px", display: "flex", flexDirection: "column", gap: 8, borderBottom: "1px solid var(--line)" }}>
+      <PageHead className="wide">
         <div className="mono muted" style={{ fontSize: 12.5 }}>
           <Link to={`/p/${u.projectId}`} style={{ textDecoration: "none" }}>
             {u.projectId}
@@ -498,6 +499,12 @@ export function Agent({ attemptId }: { attemptId: number }) {
             </div>
           )}
         </div>
+        <div className={`s-${status.tone}`} style={{ fontSize: 14 }}>
+          {a.state === "running" && <RunningDot />}
+          {status.text}
+        </div>
+      </PageHead>
+      <section style={{ padding: "0 36px 14px", display: "flex", flexDirection: "column", gap: 8, borderBottom: "1px solid var(--line)" }}>
         {stopping && (
           <NoteForm
             label="Stop"
@@ -506,10 +513,6 @@ export function Agent({ attemptId }: { attemptId: number }) {
             onDone={() => setStopping(false)}
           />
         )}
-        <div className={`s-${status.tone}`} style={{ fontSize: 14 }}>
-          {a.state === "running" && <RunningDot />}
-          {status.text}
-        </div>
         <AgentFlow d={d} />
         <div className="facts">
           <span>

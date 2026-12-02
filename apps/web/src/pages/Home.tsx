@@ -187,7 +187,7 @@ export function Home() {
   return (
     <main className="home">
       {collapsed && projects.data && (
-        <div style={{ position: "sticky", top: 0, zIndex: 5 }}>
+        <div style={{ position: "sticky", top: "var(--nav-h)", zIndex: 5 }}>
           <WatchStrip projects={projects.data} now={now} />
         </div>
       )}

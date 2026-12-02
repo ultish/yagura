@@ -1,5 +1,5 @@
 import { Menu, Search as SearchIcon } from "lucide-react";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LiveContext, useApi, useLiveVersion, useNeedsToken, usePath, type BellItem } from "./api";
 import { Agent, AgentByNo, UnitAgent } from "./pages/Agent";
 import { Prompts } from "./pages/Prompts";
@@ -25,6 +25,7 @@ import markDark from "./assets/mark-dark.png";
 import markLight from "./assets/mark-light.png";
 import { Link } from "./ui/Link";
 import { TokenGate } from "./ui/TokenGate";
+import { usePinnedHeight } from "./ui/PageHead";
 import { BellAlert } from "./ui/BellAlert";
 import { SearchBox } from "./ui/SearchBox";
 import { Slideout } from "./ui/Slideout";
@@ -115,6 +116,14 @@ function Header() {
   const [theme, toggle] = useTheme();
   // The full bar if it fits on one line, then a tighter one, then the menu. What fits depends on the content (the spend, the host, whether "notify me" shows), so the bar is measured.
   const bar = useRef<HTMLElement>(null);
+  const pin = usePinnedHeight("--nav-h");
+  const setBar = useCallback(
+    (el: HTMLElement | null) => {
+      bar.current = el;
+      return pin(el);
+    },
+    [pin],
+  );
   const [mode, setMode] = useState<"full" | "compact" | "menu">("full");
   const needs = useRef({ full: 0, compact: 0 });
   useLayoutEffect(() => {
@@ -193,7 +202,7 @@ function Header() {
   );
   if (narrow)
     return (
-      <header ref={bar} className="hdr hdr-narrow">
+      <header ref={setBar} className="hdr hdr-narrow">
         <Brand theme={theme} />
         <span style={{ flex: 1 }} />
         <BellAlert />
@@ -233,7 +242,7 @@ function Header() {
       </header>
     );
   return (
-    <header ref={bar} className={mode === "compact" ? "hdr hdr-compact" : "hdr"}>
+    <header ref={setBar} className={mode === "compact" ? "hdr hdr-compact" : "hdr"}>
       <Brand theme={theme} />
       <nav aria-label="Main" className="hdr-nav">
         <NavLinks path={path} tour />

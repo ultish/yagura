@@ -6,6 +6,7 @@ import { type Group, groupOf, isBuild, jobName, latestAttempt, openGateFor, stat
 import { Inline } from "../lib/markdown";
 import { Beacons } from "../scene/Beacons";
 import { Link } from "../ui/Link";
+import { PageHead } from "../ui/PageHead";
 import { NoteForm, Row, useAction } from "../ui/rows";
 import { ProjectOptions } from "../ui/ProjectOptions";
 import { ScopedSettings } from "../ui/settings";
@@ -198,7 +199,7 @@ export function Project({ id }: { id: string }) {
   ].filter(Boolean);
   return (
     <main>
-      <section style={{ padding: "26px 36px 8px", display: "flex", flexDirection: "column", gap: 10 }}>
+      <PageHead className="wide">
         <div className="mono muted" style={{ fontSize: 12.5, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 12px" }}>
           {d.repos.map((r) => {
             const units = work.filter((u) => u.repoId === r.id);
@@ -245,6 +246,8 @@ export function Project({ id }: { id: string }) {
             </button>
           </div>
         </div>
+      </PageHead>
+      <section style={{ padding: "2px 36px 8px", display: "flex", flexDirection: "column", gap: 10 }}>
         {andon && (
           <NoteForm
             label="Ring andon"
