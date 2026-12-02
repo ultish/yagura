@@ -89,19 +89,39 @@ describe("BellAlert favicon", () => {
     expect(seen).toEqual(["on", "off", "on", "off", "on"]);
   });
 
-  it("shows the lamp steadily on the visible tab and stops the blink when the tab comes back", () => {
+  it("blinks the lamp about once a second on the visible tab too", () => {
+    render(2);
+    const seen = [lamp()];
+    for (let i = 0; i < 4; i++) {
+      after(1000);
+      seen.push(lamp());
+    }
+    expect(seen).toEqual(["on", "off", "on", "off", "on"]);
+  });
+
+  it("keeps one blink going as the tab is hidden and shown again", () => {
     render(1);
-    after(3000);
-    expect(lamp()).toBe("on");
-    expect(workers.size).toBe(0);
     setHidden(true);
+    setHidden(false);
+    expect(workers.size).toBe(1);
+    const seen = [lamp()];
+    for (let i = 0; i < 2; i++) {
+      after(1000);
+      seen.push(lamp());
+    }
+    expect(seen).toEqual(["on", "off", "on"]);
+  });
+
+  it("stops the visible tab's blink with the lamp off when the bell empties", () => {
+    render(1);
     after(1000);
     expect(lamp()).toBe("off");
-    setHidden(false);
-    expect(lamp()).toBe("on");
+    render(0);
+    expect(lamp()).toBe("off");
     expect(workers.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
     after(3000);
-    expect(lamp()).toBe("on");
+    expect(lamp()).toBe("off");
   });
 
   it("blinks more slowly, every two seconds, when the system asks for reduced motion", () => {
@@ -130,5 +150,6 @@ describe("BellAlert favicon", () => {
     root = createRoot(document.createElement("div"));
     expect(workers.size).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
+    expect(lamp()).toBe("off");
   });
 });
