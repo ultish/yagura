@@ -1,3 +1,4 @@
+import { gateOptionLabel } from "../lib/gates";
 import { proofLine } from "../lib/proof";
 import { Info } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
@@ -355,7 +356,7 @@ function GateAnswer({ gate, reload }: { gate: UnitStory["gates"][number]; reload
       <>
         {gate.options.map((o, i) => (
           <button key={o} className={`btn${i === 0 ? " lamp" : ""}`} type="button" disabled={action.busy} onClick={() => answer(o)}>
-            {o === "land" ? "Merge" : o === "hold" ? "Hold" : o}
+            {gateOptionLabel(o)}
           </button>
         ))}
         {action.error && <span className="s-bell">{action.error}</span>}

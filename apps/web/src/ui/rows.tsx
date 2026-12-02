@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { api, navigate, useNow, type BellItem } from "../api";
-import { ifUnanswered } from "../lib/gates";
+import { gateOptionLabel, ifUnanswered } from "../lib/gates";
 import { Inline } from "../lib/markdown";
 import { Link } from "./Link";
 
@@ -239,7 +239,6 @@ export function BellRow({ item, showProject }: { item: BellItem; showProject: bo
   ) : (
     <Link to={`/p/${item.projectId}`}>{showProject ? item.projectId : "project"}</Link>
   );
-  const labels: Record<string, string> = { land: "Merge", hold: "Hold", start: "Start", seen: "Seen" };
   const thread = g.kind === "report" ? threadOf(g.question) : null;
   const unanswered = ifUnanswered(g, now);
   // The default is the likely answer; with a hold default, the action it holds back is.
@@ -261,7 +260,7 @@ export function BellRow({ item, showProject }: { item: BellItem; showProject: bo
           )}
           {g.options.map((o) => (
             <button key={o} className={`btn${o === primary ? " bell" : ""}`} type="button" disabled={action.busy} onClick={() => answer(g.id, o)}>
-              {labels[o] ?? o}
+              {gateOptionLabel(o)}
             </button>
           ))}
         </>

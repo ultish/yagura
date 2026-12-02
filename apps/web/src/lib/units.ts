@@ -71,7 +71,7 @@ export function stages(d: ProjectDetail, u: UnitView, now: number): Stage[] {
   const mergeLight: Stage = past(["merged"])
     ? { name: "merge", light: "lit", label: null, href: null }
     : u.state === "ready" && gate
-      ? { name: "merge", light: "bell", label: gate.kind === "land" ? "merge?" : "asks you", href: null }
+      ? { name: "merge", light: "bell", label: gate.options.includes("accept") ? "accept?" : gate.kind === "land" ? "merge?" : "asks you", href: null }
       : u.state === "ready"
         ? { name: "merge", light: "flame", label: "ready", href: null }
         : { name: "merge", light: "off", label: null, href: null };
@@ -104,6 +104,7 @@ export function statusLine(d: ProjectDetail, u: UnitView, now: number): { text: 
     }
     case "ready": {
       const ask = openGateFor(d, u);
+      if (ask?.options.includes("accept")) return { text: `Approved with no code changes; waits for you: ${ask.question}`, tone: "bell" };
       return ask
         ? { text: `Approved; its pull request on ${repo} waits for you: ${ask.question}`, tone: "bell" }
         : { text: `Approved; waiting for CI and the merge on ${repo}.`, tone: "info" };
