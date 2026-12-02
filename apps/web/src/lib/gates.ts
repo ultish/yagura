@@ -8,3 +8,6 @@ export function ifUnanswered(gate: { kind: string; defaultOption: string | null;
   const left = Date.parse(gate.deadline) - now;
   return left > 0 ? `Takes ${gate.defaultOption} in ${duration(left)} if nobody answers.` : `Taking ${gate.defaultOption} now.`;
 }
+
+const OPTION_LABELS: Record<string, string> = { land: "Merge", accept: "Accept", hold: "Hold", start: "Start", seen: "Seen" };
+export const gateOptionLabel = (option: string) => OPTION_LABELS[option] ?? option;

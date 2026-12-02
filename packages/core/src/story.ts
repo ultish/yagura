@@ -401,9 +401,15 @@ export function unitStory(db: Db, _boot: Bootstrap, unit: Unit): UnitStory {
       );
     else if (e.type === "unit.state" && to === "merged")
       entries.push(
-        yagura(e, "yagura", { text: "merged", tone: "pine" }, `Merged into ${base ?? "the base"} with a merge commit.`, [
-          ...(unit.mergedSha ? [line("merged", "landed", `Merged as ${unit.mergedSha.slice(0, 10)}.`)] : []),
-        ]),
+        yagura(
+          e,
+          "yagura",
+          { text: "merged", tone: "pine" },
+          e.data.unchanged
+            ? `Accepted with no code changes; nothing was merged into ${base ?? "the base"}.`
+            : `Merged into ${base ?? "the base"} with a merge commit.`,
+          [...(unit.mergedSha ? [line("merged", "landed", `Merged as ${unit.mergedSha.slice(0, 10)}.`)] : [])],
+        ),
       );
     else if (e.type === "unit.state" && (to === "stuck" || to === "dropped")) {
       // An engine error gives the stuck reason its first line; the whole of it was recorded just before.
@@ -527,13 +533,16 @@ function nowOf(
       const asked = s.gates.find((g) => g.kind === "lead");
       const said = judge ? `Judge A${judge.attempt!.agentNo}: ${judge.body ?? "approved."}` : "The judge approved it.";
       if (asked) return { headline: "Approved, but held by an open question to you.", detail: [said, `Its unit lead asks you: ${asked.question}`] };
+      if (merge?.options.includes("accept")) return { headline: "Approved with no code changes. Waits for you to accept it.", detail: [said, merge.question] };
       return merge
         ? { headline: "Approved. Waits for your go to merge.", detail: [said, `${pr} is out of draft.`] }
         : { headline: "Approved. Waits for CI and the merge.", detail: [said, `${pr} is out of draft.`] };
     }
     case "merged":
       return {
-        headline: `Merged into ${s.base ?? "its base"}${unit.mergedSha ? ` as ${unit.mergedSha.slice(0, 7)}` : ""}.`,
+        headline: findLast(s.events, (e) => e.type === "unit.state")?.data.unchanged
+          ? `Accepted with no code changes; nothing was merged into ${s.base ?? "its base"}.`
+          : `Merged into ${s.base ?? "its base"}${unit.mergedSha ? ` as ${unit.mergedSha.slice(0, 7)}` : ""}.`,
         detail: [`${plural(round, "round")} of work${s.mr ? `, ${pr}` : ""}.`],
       };
     case "stuck": {

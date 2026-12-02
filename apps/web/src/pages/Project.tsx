@@ -1,3 +1,4 @@
+import { gateOptionLabel } from "../lib/gates";
 import { useState } from "react";
 import { api, navigate, useApi, useNow, type ProjectDetail, type UnitView } from "../api";
 import { modelName, sha, spend, tokens } from "../lib/format";
@@ -101,7 +102,7 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
                   disabled={action.busy}
                   onClick={() => action.run(() => api(`/api/gates/${gate.id}/answer`, { body: { answer: o } }))}
                 >
-                  {o === "land" ? "Merge" : o === "hold" ? "Hold" : o}
+                  {gateOptionLabel(o)}
                 </button>
               ))}
             {can.includes("retry") && (
