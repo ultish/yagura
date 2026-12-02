@@ -7,7 +7,8 @@ import type { UnitState } from "@yagura/core";
 import { api, useApi, useNow, useQuery, type StoryEntry, type StoryLine, type UnitCode, type UnitStory } from "../api";
 import { clip, clock, duration, modelName } from "../lib/format";
 import { Inline } from "../lib/markdown";
-import { byTime, saveOrder, savedOrder, type TimeOrder } from "../lib/sort";
+import { byTime, type TimeOrder } from "../lib/sort";
+import { OrderToggle, useTimeOrder } from "../ui/OrderToggle";
 import { buildTimeline } from "../lib/timeline";
 import { unitActions, unitTone } from "../lib/units";
 import { StateMap } from "../scene/StateMap";
@@ -538,12 +539,7 @@ export function Unit({ projectId, seq }: { projectId: string; seq: number }) {
   const narrow = useMediaQuery(FACTS);
   const [details, setDetails] = useState(false);
   const [picked, setPicked] = useState<UnitState | null>(null);
-  const [order, setOrder] = useState<TimeOrder>(savedOrder);
-  const flip = () => {
-    const next: TimeOrder = order === "oldest" ? "newest" : "oldest";
-    saveOrder(next);
-    setOrder(next);
-  };
+  const [order, flip] = useTimeOrder();
   const live = useLiveStep(story?.running ?? null);
   const raw = query.get("tab");
   const tab: Tab = raw === "code" || raw === "agents" || raw === "deps" ? raw : "timeline";
@@ -698,16 +694,7 @@ export function Unit({ projectId, seq }: { projectId: string; seq: number }) {
                 {label}
               </Link>
             ))}
-            {((tab === "timeline" && story.entries.length > 2) || (tab === "agents" && story.agents.length > 1)) && (
-              <button
-                type="button"
-                className="hub-sort"
-                onClick={flip}
-                title={order === "oldest" ? "Showing the oldest first; click for the newest first" : "Showing the newest first; click for the oldest first"}
-              >
-                {order === "oldest" ? "Oldest first ↑" : "Newest first ↓"}
-              </button>
-            )}
+            {((tab === "timeline" && story.entries.length > 2) || (tab === "agents" && story.agents.length > 1)) && <OrderToggle order={order} onFlip={flip} />}
           </div>
           {tab === "timeline" && (
             <StateMap moves={story.moves} state={u.state} tone={tone} working={!!story.running} label={live} picked={picked} onPick={pick} />

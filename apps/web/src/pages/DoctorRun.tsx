@@ -7,7 +7,8 @@ import { buildTimeline } from "../lib/timeline";
 import { Link } from "../ui/Link";
 import { RunningDot } from "../ui/Running";
 import { useAction } from "../ui/rows";
-import { StepRow, useLog } from "./Agent";
+import { OrderToggle, useTimeOrder } from "../ui/OrderToggle";
+import { StepLog, useLog } from "./Agent";
 
 const TRIGGER: Record<Run["trigger"], string> = { setup: "a project was set up", asked: "you asked", broken: "an action broke" };
 
@@ -41,6 +42,7 @@ export function DoctorRun({ id }: { id: number }) {
   const timeline = useMemo(() => buildTimeline(lines), [lines]);
   const now = useNow(5000);
   const stop = useAction();
+  const [order, flip] = useTimeOrder();
   if (error) return <main className="story s-bell">{error}</main>;
   if (!run) return <main className="story muted">Loading…</main>;
   const start = run.startedAt ? Date.parse(run.startedAt) : null;
@@ -110,15 +112,16 @@ export function DoctorRun({ id }: { id: number }) {
       </section>
       <div className="timeline-head">
         <h2 className="serif">Session</h2>
-        <span className="mono muted hub-small">
-          {live ? "live · " : ""}
-          {timeline.steps.length} steps
+        <span style={{ display: "flex", alignItems: "baseline", gap: 12 }}>
+          <span className="mono muted hub-small">
+            {live ? "live · " : ""}
+            {timeline.steps.length} steps
+          </span>
+          {timeline.steps.length > 1 && <OrderToggle order={order} onFlip={flip} />}
         </span>
       </div>
       {!timeline.steps.length && <div className="empty">{live ? "Waiting for the doctor's first words…" : "No log was recorded."}</div>}
-      {timeline.steps.map((s) => (
-        <StepRow key={s.id} step={s} start={start} live={!!live} />
-      ))}
+      <StepLog steps={timeline.steps} start={start} live={!!live} order={order} />
     </main>
   );
 }
