@@ -17,7 +17,9 @@ import { roleOf } from "../lib/units";
 import { RoleLabel } from "../ui/RoleIcon";
 import { clock, duration, modelName, tokens, when } from "../lib/format";
 import { Inline, Markdown } from "../lib/markdown";
+import { byTime, type TimeOrder } from "../lib/sort";
 import { buildTimeline, type Step } from "../lib/timeline";
+import { OrderToggle, useTimeOrder } from "../ui/OrderToggle";
 import { Link } from "../ui/Link";
 import { PageHead } from "../ui/PageHead";
 import { RunningDot } from "../ui/Running";
@@ -106,7 +108,20 @@ function SteerBox({ attemptId }: { attemptId: number }) {
   );
 }
 
-export function StepRow({ step, start, live }: { step: Step; start: number | null; live: boolean }) {
+// Every step ties on time so byTime keeps log order: some steps have no time, and log order is the true order.
+export function StepLog({ steps, start, live, order, tail }: { steps: Step[]; start: number | null; live: boolean; order: TimeOrder; tail?: React.ReactNode }) {
+  return (
+    <>
+      {order === "newest" && tail}
+      {byTime(steps, () => null, order).map((s) => (
+        <StepRow key={s.id} step={s} start={start} live={live} />
+      ))}
+      {order === "oldest" && tail}
+    </>
+  );
+}
+
+function StepRow({ step, start, live }: { step: Step; start: number | null; live: boolean }) {
   const time = (
     <span className="mono muted" style={{ fontSize: 11.5, width: 52, flexShrink: 0, paddingTop: 3 }}>
       {rel(step.at, start)}
@@ -416,6 +431,7 @@ export function Agent({ attemptId }: { attemptId: number }) {
   const lines = useLog(`/api/attempts/${attemptId}`, !!live);
   const timeline = useMemo(() => buildTimeline(lines), [lines]);
   const [stopping, setStopping] = useState(false);
+  const [order, flip] = useTimeOrder();
   const [view, setView] = useState<"log" | "diff" | "run">("log");
   const [picked, setPicked] = useState<number | null>(null);
   const action = useAction();
@@ -560,16 +576,20 @@ export function Agent({ attemptId }: { attemptId: number }) {
                 {timeline.steps.length} steps
               </span>
             )}
+            {view === "log" && timeline.steps.length > 1 && <OrderToggle order={order} onFlip={flip} />}
           </div>
           {view === "log" && (
             <>
               {!timeline.steps.length && (
                 <div className="empty">{live ? "Waiting for the agent's first words…" : byYagura ? byYagura : "No log was recorded."}</div>
               )}
-              {timeline.steps.map((s) => (
-                <StepRow key={s.id} step={s} start={start} live={!!live} />
-              ))}
-              {a.state === "running" && !byYagura && <SteerBox attemptId={a.id} />}
+              <StepLog
+                steps={timeline.steps}
+                start={start}
+                live={!!live}
+                order={order}
+                tail={a.state === "running" && !byYagura && <SteerBox attemptId={a.id} />}
+              />
             </>
           )}
           {view === "diff" && <DiffView attemptId={a.id} />}

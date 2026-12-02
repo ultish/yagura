@@ -1666,7 +1666,8 @@ button.story-time:hover {
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
-.hub-tabs .hub-sort {
+.hub-tabs .hub-sort,
+.timeline-head .hub-sort {
   margin-left: auto;
   align-self: center;
   font-size: 13px;
@@ -1675,7 +1676,8 @@ button.story-time:hover {
   border-radius: 6px;
   padding: 3px 10px;
 }
-.hub-tabs .hub-sort:hover {
+.hub-tabs .hub-sort:hover,
+.timeline-head .hub-sort:hover {
   color: var(--text);
   border-color: var(--amber);
 }
