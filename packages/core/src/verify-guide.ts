@@ -89,16 +89,57 @@ export function markNewPages(proof: (UnitProof | null)[], guides: VerifyGuide[])
 
 const PAGE_TEXT_LIMIT = 4000;
 
-export function verifySection(guides: VerifyGuide[], acceptance: string[], proof: (UnitProof | null)[], role: "worker" | "judge"): string {
-  if (guides.length === 0) {
-    const wantsNew = proof.some((p) => p?.isNew);
+function proofLines(acceptance: string[], proof: (UnitProof | null)[]): string {
+  return acceptance
+    .map((line, i) => {
+      const p = proof[i];
+      return `- ${line} → ${p?.pages.length ? `${p.isNew ? "NEW page " : "page "}${p.pages.join(", ")}` : "(none named: pick the page whose use fits, and say which in your hand-off)"}`;
+    })
+    .join("\n");
+}
+
+// approvalProblem refuses an approval until each named page is driven, guide or not, so a unit that names pages in a repo
+// with no guide must hear that from its brief.
+function noGuideSection(acceptance: string[], proof: (UnitProof | null)[], role: "worker" | "judge"): string {
+  const pages = new Map<string, boolean>();
+  for (const p of proof) for (const page of p?.pages ?? []) pages.set(page, (pages.get(page) ?? false) || p!.isNew);
+  if (!pages.size)
     return [
       "This repo has no verification guide yet.",
-      wantsNew || role === "worker"
+      role === "worker"
         ? "If the goal or acceptance asks you to create one, load pstack:create-verification-skill and write it to `.claude/skills/verify-<app>/`, with a page per feature under `features/`. Do not commit anywhere but your branch, and prove it by driving one feature before you hand off. Otherwise prove the work with the environment's tests."
         : "Judge with the environment's tests and runs of your own.",
     ].join("\n");
+  const names = [...pages.keys()];
+  const out = [
+    `This repo has no verification guide yet, but this unit names proof ${names.length === 1 ? "page" : "pages"} ${names.join(", ")}, and yagura refuses the judge's approval until each is driven.`,
+    "",
+    "Proof named for each acceptance line:\n" + proofLines(acceptance, proof),
+    "",
+  ];
+  if (role === "worker") {
+    out.push(
+      `So you must write a verification guide: load pstack:create-verification-skill and write it to \`.claude/skills/verify-<app>/\`, with ${names.map((n) => `\`features/${n}.md\``).join(", ")} among its pages. Do not commit anywhere but your branch. For each of those pages: write it first and commit it, drive it (${names.map((n) => `\`yagura evidence run --page ${n} -- <its command>\``).join(", ")}) while the code is still unchanged and see it fail, as the judge will on the base, build the change, then drive it again and see it pass on the head. Prove the rest with the environment's tests.`,
+    );
+  } else {
+    const rules = names.map((n) => {
+      const head = `a passing run of \`yagura evidence run --page ${n} -- <its command>\` on the head`;
+      return pages.get(n)
+        ? `- page ${n} (new): ${head}, and a failing run of \`yagura evidence run --page ${n} --at base -- <its command>\``
+        : `- page ${n}: ${head}`;
+    });
+    out.push(
+      "An approval needs, from runs of your own:",
+      ...rules,
+      "The worker was told to write these pages into a guide under `.claude/skills/verify-<app>/features/`. Run each page's commands exactly as written, changing only the port and paths, and compare what comes back with what the page says it returns. If a named page is missing or does not prove its line, record `changes`: you cannot approve without it.",
+    );
   }
+  out.push(RULES);
+  return out.join("\n");
+}
+
+export function verifySection(guides: VerifyGuide[], acceptance: string[], proof: (UnitProof | null)[], role: "worker" | "judge"): string {
+  if (guides.length === 0) return noGuideSection(acceptance, proof, role);
   const out: string[] = [];
   for (const g of guides) {
     out.push(`Guide: skill \`${g.skill}\` at \`${g.dir}/\`. Load it with the Skill tool before you start.`);
@@ -108,13 +149,7 @@ export function verifySection(guides: VerifyGuide[], acceptance: string[], proof
   out.push("");
   out.push(
     named.length
-      ? "Proof named for each acceptance line:\n" +
-          acceptance
-            .map((line, i) => {
-              const p = proof[i];
-              return `- ${line} → ${p?.pages.length ? `${p.isNew ? "NEW page " : "page "}${p.pages.join(", ")}` : "(none named: pick the page whose use fits, and say which in your hand-off)"}`;
-            })
-            .join("\n")
+      ? "Proof named for each acceptance line:\n" + proofLines(acceptance, proof)
       : "No acceptance line names a page: pick the page whose use fits each, and say which in your hand-off.",
   );
   out.push("");
