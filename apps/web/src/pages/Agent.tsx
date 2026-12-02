@@ -120,7 +120,7 @@ export function StepLog({ steps, start, live, order, tail }: { steps: Step[]; st
   );
 }
 
-export function StepRow({ step, start, live }: { step: Step; start: number | null; live: boolean }) {
+function StepRow({ step, start, live }: { step: Step; start: number | null; live: boolean }) {
   const time = (
     <span className="mono muted" style={{ fontSize: 11.5, width: 52, flexShrink: 0, paddingTop: 3 }}>
       {rel(step.at, start)}
