@@ -3,8 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { navigate, useApi, type BellItem } from "../api";
 import { announce, faviconHref, newItems, tabTitle } from "../lib/bellalert";
 
-// Rings outside the page: the tab's title carries the count, its icon gets a lamp (and, while the tab is hidden, blinks;
-// half as fast when motion is reduced), and a new item raises a desktop notification when this tab is not the one in view.
+// Rings outside the page: the tab's title carries the count, its icon's lamp blinks while the bell has items, whether or
+// not the tab is in view (half as fast when motion is reduced), and a new item raises a desktop notification when this
+// tab is not the one in view.
 export function BellAlert() {
   const items = useApi<BellItem[]>("/api/bell").data;
   const count = items?.length ?? 0;
@@ -22,24 +23,15 @@ export function BellAlert() {
     link.href = faviconHref(count > 0);
     if (!count) return;
     const period = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 2000 : 1000;
-    let blink: Worker | null = null;
-    const sync = () => {
-      blink?.terminate();
-      blink = null;
-      link.href = faviconHref(true);
-      if (!document.hidden) return;
-      let on = true;
-      blink = ticker(period);
-      blink.onmessage = () => {
-        on = !on;
-        link.href = faviconHref(on);
-      };
+    let on = true;
+    const blink = ticker(period);
+    blink.onmessage = () => {
+      on = !on;
+      link.href = faviconHref(on);
     };
-    sync();
-    document.addEventListener("visibilitychange", sync);
     return () => {
-      document.removeEventListener("visibilitychange", sync);
-      blink?.terminate();
+      blink.terminate();
+      link.href = faviconHref(false);
     };
   }, [count]);
 
