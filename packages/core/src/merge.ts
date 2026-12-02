@@ -6,7 +6,7 @@ import type { Repo, Sha, Unit, UnitId } from "./domain.js";
 import { forgeFor, getMergeRequest, recordMergeStatus } from "./forge.js";
 import { gateResolved } from "./gates.js";
 import { pendingWake, recordNewComments } from "./lead.js";
-import { ensureMirror, resolveRef } from "./git.js";
+import { ensureMirror, git, resolveRef } from "./git.js";
 import { layout } from "./paths.js";
 import type { WorkerRound } from "./resume.js";
 import {
@@ -115,6 +115,9 @@ export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ rep
     return null;
   }
   if ((await syncWithBase(ctx, unit.id)) !== "current") return null;
+  const base = baseOf(repo, unit);
+  const [headTree, baseTree] = await Promise.all([head, `refs/remotes/origin/${base}`].map((ref) => git(["rev-parse", `${ref}^{tree}`], { gitDir: mirror })));
+  const unchanged = headTree === baseTree;
 
   if (listGates(db, project.id, "open").some((g) => g.unitId === unit.id && g.kind === "lead")) return null;
   if (project.mergePolicy === "human") {
@@ -125,13 +128,20 @@ export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ rep
         projectId: project.id,
         unitId: unit.id,
         kind: "land",
-        question: `U${unit.seq} is approved and passes CI at ${head.slice(0, 10)}. Merge it into ${baseOf(repo, unit)}?${mr ? ` ${mr.url}` : ""}`,
-        options: ["land", "hold"],
+        question: unchanged
+          ? `U${unit.seq} is approved at ${head.slice(0, 10)} but made no code changes against ${base}, and ${mr ? `has nothing to merge from ${mr.url}` : "has no pull/merge request"}. Accept it as done?`
+          : `U${unit.seq} is approved and passes CI at ${head.slice(0, 10)}. Merge it into ${base}?${mr ? ` ${mr.url}` : ""}`,
+        options: [unchanged ? "accept" : "land", "hold"],
         defaultOption: "hold",
       });
       return null;
     }
-    if (!gateResolved(gate, "land")) return null;
+    if (!gateResolved(gate, unchanged ? "accept" : "land")) return null;
+  }
+  // A unit that changed nothing has nothing to merge: it finishes with no merge commit and no forge call.
+  if (unchanged) {
+    transitionUnit(db, unit.id, "merged", { sha: null, unchanged: true });
+    return null;
   }
 
   const message = mergeMessage(db, unit, mr?.number ?? null, resolveSetting(db, "yagura.url").value);

@@ -16,7 +16,7 @@ import { lineDiff } from "./linediff";
 import { clip, clock, duration, modelName, when } from "./format";
 import { announce, faviconHref, newItems, tabTitle } from "./bellalert";
 import { codeAbout } from "./disagree";
-import { ifUnanswered } from "./gates";
+import { gateOptionLabel, ifUnanswered } from "./gates";
 import { groupHits, highlight } from "./search";
 import { mentionHref, mentionQuery } from "./mention";
 import { layoutScene, subLabel } from "./scene";
@@ -169,6 +169,17 @@ describe("unit stages and status", () => {
     expect(statusLine(d, u, NOW)).toEqual({ text: "Approved; its pull request on r waits for you: Merge U1's pull request on r?", tone: "bell" });
     expect(groupOf(d, u)).toBe("bell");
     expect(statusLine(detail([u]), u, NOW)).toEqual({ text: "Approved; waiting for CI and the merge on r.", tone: "info" });
+  });
+
+  it("asks to accept, not merge, a ready unit that made no code changes", () => {
+    const u = unit({ state: "ready" });
+    const question = "U1 is approved at abc but made no code changes against main, and has no pull/merge request. Accept it as done?";
+    const gate = { id: 3, unitId: 1, state: "open", kind: "land", question, options: ["accept", "hold"] };
+    const d = detail([u], { gates: [gate] as never });
+    expect(stages(d, u, NOW).at(-1)).toMatchObject({ light: "bell", label: "accept?" });
+    expect(statusLine(d, u, NOW)).toEqual({ text: `Approved with no code changes; waits for you: ${question}`, tone: "bell" });
+    expect(gate.options.map(gateOptionLabel)).toEqual(["Accept", "Hold"]);
+    expect(["land", "hold", "start", "seen", "keep it"].map(gateOptionLabel)).toEqual(["Merge", "Hold", "Start", "Seen", "keep it"]);
   });
 
   it("puts the ember on the work stage of a stuck unit", () => {
