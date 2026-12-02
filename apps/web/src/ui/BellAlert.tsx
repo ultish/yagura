@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { navigate, useApi, type BellItem } from "../api";
 import { announce, faviconHref, newItems, tabTitle } from "../lib/bellalert";
 
-// Rings outside the page: the tab's title carries the count, its icon gets a lamp (and, while the tab is hidden, blinks
-// slowly unless motion is reduced), and a new item raises a desktop notification when this tab is not the one in view.
+// Rings outside the page: the tab's title carries the count, its icon gets a lamp (and, while the tab is hidden, blinks;
+// half as fast when motion is reduced), and a new item raises a desktop notification when this tab is not the one in view.
 export function BellAlert() {
   const items = useApi<BellItem[]>("/api/bell").data;
   const count = items?.length ?? 0;
@@ -21,24 +21,25 @@ export function BellAlert() {
     if (!link) return;
     link.href = faviconHref(count > 0);
     if (!count) return;
-    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let on = true;
-    let timer: ReturnType<typeof setInterval> | null = null;
+    const period = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 2000 : 1000;
+    let blink: Worker | null = null;
     const sync = () => {
-      if (timer) clearInterval(timer);
-      timer = null;
+      blink?.terminate();
+      blink = null;
       link.href = faviconHref(true);
-      if (document.hidden && !calm)
-        timer = setInterval(() => {
-          on = !on;
-          link.href = faviconHref(on);
-        }, 1000);
+      if (!document.hidden) return;
+      let on = true;
+      blink = ticker(period);
+      blink.onmessage = () => {
+        on = !on;
+        link.href = faviconHref(on);
+      };
     };
     sync();
     document.addEventListener("visibilitychange", sync);
     return () => {
       document.removeEventListener("visibilitychange", sync);
-      if (timer) clearInterval(timer);
+      blink?.terminate();
     };
   }, [count]);
 
@@ -75,4 +76,10 @@ export function BellAlert() {
       <span className="bell-label">notify me</span>
     </button>
   );
+}
+
+// Chrome wakes a page's chained timers at most once a minute after its tab has been hidden for five minutes; a
+// dedicated worker's timers are not throttled that way, so the blink keeps time from one.
+function ticker(ms: number): Worker {
+  return new Worker(`data:text/javascript,${encodeURIComponent(`setInterval(() => postMessage(0), ${ms})`)}`);
 }
