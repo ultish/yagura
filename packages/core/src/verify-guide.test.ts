@@ -88,6 +88,49 @@ describe("verifySection", () => {
     expect(verifySection([], ["builds"], [null], "worker")).toContain("pstack:create-verification-skill");
     expect(verifySection([], ["builds"], [null], "judge")).not.toContain("create-verification-skill");
   });
+
+  describe("in a repo with no guide", () => {
+    const named = normalizeAcceptance(["the favicon bell blinks in a hidden tab (proof: new web-bell)"]);
+
+    it("tells a worker that the unit's named page must be written into a new guide and driven on base and head", () => {
+      const text = verifySection([], named.acceptance, markNewPages(named.proof, []), "worker");
+      expect(text).toContain("the favicon bell blinks in a hidden tab → NEW page web-bell");
+      expect(text).toContain("you must write a verification guide");
+      expect(text).toContain("pstack:create-verification-skill");
+      expect(text).toContain("`features/web-bell.md`");
+      expect(text).toContain("`yagura evidence run --page web-bell -- <its command>`");
+      expect(text).toContain("see it fail");
+      expect(text).toContain("see it pass");
+      expect(text).not.toContain("If the goal or acceptance asks");
+    });
+
+    it("tells a judge that approval needs the named page passing on the head and failing on the base", () => {
+      const text = verifySection([], named.acceptance, named.proof, "judge");
+      expect(text).toContain("the favicon bell blinks in a hidden tab → NEW page web-bell");
+      expect(text).toContain("passing run of `yagura evidence run --page web-bell -- <its command>` on the head");
+      expect(text).toContain("failing run of `yagura evidence run --page web-bell --at base -- <its command>`");
+      expect(text).not.toContain("Judge with the environment's tests");
+    });
+
+    it("asks a judge for no base run of a page the unit does not call new", () => {
+      const old = normalizeAcceptance(["the bell rings (proof: web-bell)"]);
+      const text = verifySection([], old.acceptance, old.proof, "judge");
+      expect(text).toContain("passing run of `yagura evidence run --page web-bell -- <its command>` on the head");
+      expect(text).not.toContain("--at base");
+    });
+
+    it("tells both to prove the work with the environment's tests when the unit names no page", () => {
+      const none = normalizeAcceptance(["builds"]);
+      const worker = verifySection([], none.acceptance, none.proof, "worker");
+      const judge = verifySection([], none.acceptance, none.proof, "judge");
+      expect(worker).toContain("prove the work with the environment's tests");
+      expect(judge).toContain("Judge with the environment's tests");
+      for (const text of [worker, judge]) {
+        expect(text).not.toContain("you must write a verification guide");
+        expect(text).not.toContain("--page");
+      }
+    });
+  });
 });
 
 describe("markNewPages", () => {
