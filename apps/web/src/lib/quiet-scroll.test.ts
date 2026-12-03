@@ -61,6 +61,18 @@ describe("the talk page scrolls inside its panes, each with a visible scrollbar"
     expect(css.getPropertyValue("scrollbar-width")).toBe("none");
   });
 
+  it("the narrow toolbar is a plain flex child of main.talk, not sticky with an offset", () => {
+    const main = document.createElement("main");
+    main.className = "talk";
+    const bar = document.createElement("div");
+    bar.className = "talk-bar";
+    main.append(bar);
+    document.body.append(main);
+    const css = getComputedStyle(bar);
+    expect(css.position).not.toBe("sticky");
+    expect(css.top).not.toBe("var(--nav-h)");
+  });
+
   it("long unbroken text in the ledger wraps instead of widening it", () => {
     const css = getComputedStyle(mount("talk-side talk-ledger"));
     expect(css.overflowWrap).toBe("anywhere");
