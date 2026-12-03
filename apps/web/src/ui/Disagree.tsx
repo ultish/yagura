@@ -12,6 +12,8 @@ export interface DisagreeOption {
   plain?: boolean;
 }
 
+const GENERAL: DisagreeOption = { ref: "general", text: "General: the approach as a whole, or something not listed here" };
+
 const field = { background: "var(--bg)", border: "1px solid var(--btnline)", borderRadius: 4, padding: "7px 10px", fontSize: 14, width: "100%" } as const;
 
 export function DisagreeButton({ onClick, disabled, title }: { onClick: () => void; disabled?: boolean; title?: string }) {
@@ -38,6 +40,7 @@ export function DisagreeForm({
   where?: boolean;
   onDone: () => void;
 }) {
+  const choices = [...options, GENERAL];
   const [ref, setRef] = useState(initial ?? options[0]!.ref);
   const [reason, setReason] = useState("");
   const [action, setAction] = useState<"follow-up" | "note">("follow-up");
@@ -60,7 +63,7 @@ export function DisagreeForm({
       className="story-form"
       onSubmit={(e) => {
         e.preventDefault();
-        const about = options.find((o) => o.ref === ref)!.text;
+        const about = ref === GENERAL.ref ? "the unit as a whole" : options.find((o) => o.ref === ref)!.text;
         void save.run(async () => {
           await api(`/api/projects/${unit.projectId}/units/${unit.seq}/disagreements`, { body: { ref, about, reason, action } });
           if (where) setRecorded(true);
@@ -70,7 +73,7 @@ export function DisagreeForm({
     >
       <fieldset>
         <legend>About which part?</legend>
-        {options.map((o) => (
+        {choices.map((o) => (
           <label key={o.ref} className="story-choice">
             <input type="radio" name={`${id}-about`} checked={ref === o.ref} onChange={() => setRef(o.ref)} />
             <span className={o.plain ? "mono" : undefined}>{o.plain ? o.text : <Inline text={o.text} />}</span>
