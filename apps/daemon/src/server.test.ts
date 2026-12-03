@@ -7,6 +7,8 @@ import {
   addGate,
   addMessage,
   beginTurn,
+  endTurn,
+  runQueuedTurns,
   runningTurn,
   createThread,
   addProject,
@@ -16,6 +18,7 @@ import {
   createAttempt,
   git,
   layout,
+  listMessages,
   openStore,
   putArtifact,
   parseClaudeLine,
@@ -594,5 +597,70 @@ describe("watchman API", () => {
     expect(view.messages.at(-1)).toMatchObject({ role: "system", body: expect.stringMatching(/^New session/) });
     expect(view.messages.filter((m) => m.role === "human").map((m) => m.body)).toEqual(["prototype a chain", "and?"]);
     expect((await talkApp.request(`/api/threads/${thread.id}/clear`, { method: "POST", headers: auth })).status).toBe(200);
+  });
+
+  describe("cancelling a queued message", () => {
+    const fakeAdapters = {
+      claude: {
+        id: "claude",
+        canResume: true,
+        command: (run: { resume?: string | null; prompt: string }) => ({
+          argv: [process.execPath, fakeAgent, ...(run.resume ? ["--resume", run.resume] : [])],
+          stdin: run.prompt,
+        }),
+        parse: parseClaudeLine,
+      },
+    };
+    const send = (a: ReturnType<typeof createApp>, id: number, message: string) =>
+      a.request(`/api/threads/${id}/messages`, { method: "POST", headers: auth, body: JSON.stringify({ message }) });
+    const cancel = (a: ReturnType<typeof createApp>, id: number, messageId: number) =>
+      a.request(`/api/threads/${id}/messages/${messageId}`, { method: "DELETE", headers: auth });
+
+    it("removes a queued message so no turn ever reads it, and keeps the others in order", async () => {
+      process.env.FAKE_MODE = "engine";
+      const ctx = { db, boot, adapters: fakeAdapters, cli: [] };
+      const a = createApp({ db, boot, token: "secret", adapters: fakeAdapters });
+      const thread = createThread(db, { title: "t", autonomy: "propose" });
+      const first = addMessage(db, { threadId: thread.id, role: "human", body: "first question" });
+      const turn = beginTurn(db, thread.id, first.id, join(boot.home, "first.jsonl"));
+      const keepA = ((await (await send(a, thread.id, "keep alpha")).json()) as { queued: number[] }).queued;
+      const gone = await (await send(a, thread.id, "cancel me zulu")).json();
+      const queuedIds = (gone as { queued: number[] }).queued;
+      expect(keepA).toHaveLength(1);
+      expect(queuedIds).toHaveLength(2);
+      await send(a, thread.id, "keep omega");
+
+      const res = await cancel(a, thread.id, queuedIds[1]!);
+      expect(res.status).toBe(200);
+      const view = (await res.json()) as { queued: number[]; messages: { id: number; body: string }[] };
+      expect(view.messages.map((m) => m.body)).toEqual(["first question", "keep alpha", "keep omega"]);
+      expect(view.queued).toEqual([keepA[0], queuedIds[1]! + 1]);
+
+      endTurn(db, turn, "done");
+      await runQueuedTurns(ctx, thread.id);
+      const brief = readFileSync(layout(boot).turnBrief(thread.id, queuedIds[1]! + 1), "utf8");
+      expect(brief).toContain("keep alpha");
+      expect(brief).toContain("keep omega");
+      expect(brief).not.toContain("zulu");
+      expect(listMessages(db, thread.id).some((m) => m.body.includes("zulu"))).toBe(false);
+    });
+
+    it("refuses a message a turn is already running or has answered", async () => {
+      const a = createApp({ db, boot, token: "secret", adapters: fakeAdapters });
+      const thread = createThread(db, { title: "t", autonomy: "propose" });
+      const running = addMessage(db, { threadId: thread.id, role: "human", body: "in flight" });
+      const turn = beginTurn(db, thread.id, running.id, join(boot.home, "r.jsonl"));
+      const refusedRunning = await cancel(a, thread.id, running.id);
+      expect(refusedRunning.status).toBe(409);
+      expect(((await refusedRunning.json()) as { error: string }).error).toMatch(/already/);
+
+      endTurn(db, turn, "done");
+      const reply = addMessage(db, { threadId: thread.id, role: "watchman", body: "answer" });
+      const refusedAnswered = await cancel(a, thread.id, running.id);
+      expect(refusedAnswered.status).toBe(409);
+      expect((await cancel(a, thread.id, reply.id)).status).toBe(409);
+      expect((await cancel(a, thread.id, 9999)).status).toBe(404);
+      expect(listMessages(db, thread.id).map((m) => m.body)).toEqual(["in flight", "answer"]);
+    });
   });
 });
