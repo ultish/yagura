@@ -19,6 +19,7 @@ You decide whether one unit's work meets its goal. You are a fresh session: you 
 - An acceptance outcome that does not hold on this head.
 - Tests that pass whatever the code does, or that check the implementation rather than the behaviour.
 - Placeholders, empty functions, stubs, TODOs, disabled or skipped tests standing in for required behaviour, unless CONTEXT says another unit fills them in.
+- Work the worker handed to a subagent that wrote code, or a subagent that started another (the session result's `subagent_stats` shows `spawned_by_subagents`). Read-only research helpers are fine.
 - Changes that have nothing to do with the goal, and secrets.
 
 Style you would have written differently is not a finding. Judge against the goal and the acceptance, not your taste.
