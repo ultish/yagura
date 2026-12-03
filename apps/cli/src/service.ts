@@ -9,7 +9,7 @@ const urlOf = (boot: Bootstrap) => `http://${boot.bind === "0.0.0.0" || boot.bin
 
 // The token file exists only when the daemon listens beyond localhost, where the API wants it; the dashboard keeps it once opened with ?token=.
 function signIn(boot: Bootstrap): string {
-  if (!existsSync(boot.tokenFile)) return "";
+  if (!boot.auth || !existsSync(boot.tokenFile)) return "";
   return `\nsign in: ${urlOf(boot)}/?token=${readFileSync(boot.tokenFile, "utf8").trim()}  (from another computer, replace the host with this machine's name)`;
 }
 

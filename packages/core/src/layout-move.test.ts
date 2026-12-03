@@ -14,7 +14,7 @@ const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, 
 describe("moveHomeLayout", () => {
   it("moves a repo's clone, remote, and checkouts to repos/<id>/ and keeps the checkouts working", async () => {
     const home = mkdtempSync(join(tmpdir(), "yagura-move-"));
-    const boot = { home, skillsDir: "", bind: "", port: 0, tokenFile: "" } as Bootstrap;
+    const boot = { home, skillsDir: "", bind: "", port: 0, tokenFile: "", auth: true } as Bootstrap;
     const db = openStore(":memory:");
     const upstream = join(home, "repos", "r.git");
     const seed = mkdtempSync(join(tmpdir(), "yagura-seed-"));

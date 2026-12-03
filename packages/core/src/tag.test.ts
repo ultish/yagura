@@ -31,7 +31,7 @@ beforeEach(async () => {
   await git(["remote", "add", "origin", forge], { cwd: work });
   await git(["push", "--quiet", "origin", "main"], { cwd: work });
 
-  const boot = { home: join(root, "home"), skillsDir: "", bind: "", port: 0, tokenFile: "" } as Bootstrap;
+  const boot = { home: join(root, "home"), skillsDir: "", bind: "", port: 0, tokenFile: "", auth: true } as Bootstrap;
   db = openStore(":memory:");
   ctx = { db, boot, adapters: {}, cli: [] } as unknown as RunContext;
   addRepo(db, { id: "r", url: forge, defaultBranch: "main" });

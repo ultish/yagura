@@ -422,6 +422,16 @@ describe("bootstrap", () => {
     expect(b).toMatchObject({ home, port: 9000, bind: "devvm.local" });
     expect(b.skillsDir).toMatch(/plugins\/yagura$/);
   });
+
+  it("requires auth unless YAGURA_AUTH=off or yaml says auth: off", () => {
+    const home = mkdtempSync(join(tmpdir(), "yagura-home-"));
+    expect(loadBootstrap({ YAGURA_HOME: home }).auth).toBe(true);
+    expect(loadBootstrap({ YAGURA_HOME: home, YAGURA_AUTH: "off" }).auth).toBe(false);
+    expect(loadBootstrap({ YAGURA_HOME: home, YAGURA_AUTH: "on" }).auth).toBe(true);
+    writeFileSync(join(home, "yagura.yaml"), "auth: off\n");
+    expect(loadBootstrap({ YAGURA_HOME: home }).auth).toBe(false);
+    expect(loadBootstrap({ YAGURA_HOME: home, YAGURA_AUTH: "on" }).auth).toBe(true);
+  });
 });
 
 describe("deleting an environment", () => {
