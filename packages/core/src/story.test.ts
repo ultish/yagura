@@ -80,6 +80,16 @@ afterEach(() => {
 });
 
 describe("unitStory", () => {
+  it("lists each agent with the context peak stored for its attempt", async () => {
+    await new Engine(ctx, { projectId: project, tickMs: 50 }).runUntilIdle();
+    const u2 = listUnits(db, project).find((u) => u.type === "work" && u.seq === 2)!;
+    const agents = unitStory(db, boot, u2).agents;
+    const stored = db.prepare("SELECT id, context_peak AS peak FROM attempts").all() as { id: number; peak: number }[];
+    expect(agents.length).toBeGreaterThan(0);
+    for (const a of agents) expect(a.contextPeak).toBe(stored.find((r) => r.id === a.attemptId)!.peak);
+    expect(agents.some((a) => a.contextPeak > 0)).toBe(true);
+  });
+
   it("tells a unit sent back once as two rounds, each a worker then a judge, ending in the merge", async () => {
     await new Engine(ctx, { projectId: project, tickMs: 50 }).runUntilIdle();
     const u2 = listUnits(db, project).find((u) => u.type === "work" && u.seq === 2)!;
