@@ -655,6 +655,22 @@ export function queuedMessages(db: Db, threadId: number): ThreadMessage[] {
   return listMessages(db, threadId).filter((m) => m.role === "human" && m.id > last);
 }
 
+export class NotQueued extends Error {}
+
+export function cancelQueuedMessage(db: Db, threadId: number, messageId: number): void {
+  const m = listMessages(db, threadId).find((x) => x.id === messageId);
+  if (!m) throw new Error(`message ${messageId} not found in thread ${threadId}`);
+  if (!queuedMessages(db, threadId).some((x) => x.id === messageId))
+    throw new NotQueued(
+      `message ${messageId} can no longer be cancelled: ${m.role === "human" ? "a turn has already taken it" : "only a queued message can be cancelled"}`,
+    );
+  db.transaction(() => {
+    db.prepare("DELETE FROM search WHERE kind = 'message' AND ref_id = ?").run(String(messageId));
+    db.prepare("DELETE FROM message_refs WHERE message_id = ?").run(messageId);
+    db.prepare("DELETE FROM thread_messages WHERE id = ?").run(messageId);
+  })();
+}
+
 export function queueMessage(db: Db, threadId: number, text: string): ThreadMessage {
   return addMessage(db, { threadId, role: "human", body: text });
 }

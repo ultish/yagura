@@ -183,6 +183,7 @@ function Message({
   queued,
   target,
   onEdit,
+  onCancel,
 }: {
   target: boolean;
   m: ThreadMessage;
@@ -190,6 +191,7 @@ function Message({
   known: ReadonlySet<string>;
   queued: boolean;
   onEdit: (t: string) => void;
+  onCancel: () => void;
 }) {
   const r = ROLE[m.role];
   return (
@@ -210,6 +212,15 @@ function Message({
         {queued && (
           <div style={{ fontSize: 11, marginTop: 3, color: "var(--amber)" }} title="Sent while the watchman was replying; it is answered right after this turn">
             queued
+            <button
+              type="button"
+              className="btn"
+              style={{ marginLeft: 6, fontSize: 11, padding: "0 6px" }}
+              title="Remove this message before the watchman reads it"
+              onClick={onCancel}
+            >
+              cancel
+            </button>
           </div>
         )}
       </div>
@@ -573,6 +584,7 @@ export function Talk({ threadId }: { threadId: number | null }) {
   const [panel, setPanel] = useState<"list" | "records" | null>(null);
   useEffect(() => setPanel(null), [threadId, narrow]);
   const busy = view.data?.busy ?? false;
+  const cancel = useAction();
   const projects = useApi<ProjectSummary[]>("/api/projects");
   const known = useMemo(() => new Set((projects.data ?? []).map((p) => p.project.id as string)), [projects.data]);
   const [draft, setDraft] = useState({ text: say, key: 0 });
@@ -716,9 +728,20 @@ export function Talk({ threadId }: { threadId: number | null }) {
                       known={known}
                       queued={v!.queued.includes(m.id)}
                       onEdit={(t) => setDraft({ text: t, key: Date.now() })}
+                      onCancel={() =>
+                        cancel.run(async () => {
+                          await api(`/api/threads/${threadId}/messages/${m.id}`, { method: "DELETE" });
+                          view.reload();
+                        })
+                      }
                     />
                   </Fragment>
                 ))}
+                {cancel.error && (
+                  <div className="s-bell" style={{ fontSize: 13, padding: "6px 0" }}>
+                    {cancel.error}
+                  </div>
+                )}
                 {busy && threadId !== null && (
                   <div style={{ display: "flex", gap: 16, padding: "14px 0", borderTop: "1px solid var(--line2)" }}>
                     <div style={{ width: 86, flexShrink: 0 }} />

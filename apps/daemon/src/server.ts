@@ -42,6 +42,8 @@ import {
   runQueuedTurns,
   queueMessage,
   queuedMessages,
+  cancelQueuedMessage,
+  NotQueued,
   clearWatchmanSession,
   currentSession,
   sessionStarts,
@@ -956,6 +958,17 @@ export function createApp(opts: ServerOptions): Hono {
     }
     void talk(id, b.message.trim());
     return c.json(threadView(id), 202);
+  });
+  app.delete("/api/threads/:id/messages/:messageId", (c) => {
+    const id = Number(c.req.param("id"));
+    getThread(db, id);
+    try {
+      cancelQueuedMessage(db, id, Number(c.req.param("messageId")));
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      return c.json({ error }, e instanceof NotQueued ? 409 : 404);
+    }
+    return c.json(threadView(id));
   });
   app.post("/api/threads/:id/clear", (c) => {
     const id = Number(c.req.param("id"));
