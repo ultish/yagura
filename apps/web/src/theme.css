@@ -825,6 +825,7 @@ textarea {
   position: sticky;
   top: calc(var(--pin-h) + 16px);
   max-height: calc(100vh - var(--pin-h) - 32px);
+  overflow-x: hidden;
   overflow-y: auto;
 }
 .unit-facts > div {
@@ -2414,6 +2415,16 @@ td.tbl-num {
   white-space: normal;
 }
 
+/* Sticky panels that scroll inside the page keep the page's scrollbar as the only visible one. */
+.talk-side,
+.unit-facts {
+  scrollbar-width: none;
+}
+.talk-side::-webkit-scrollbar,
+.unit-facts::-webkit-scrollbar {
+  display: none;
+}
+
 /* The conversation's text keeps a comfortable line length, centred in the middle pane between two side panels of the same width. */
 main.talk {
   --talk-pad: max(32px, calc((100% - 900px) / 2));
@@ -2429,7 +2440,9 @@ main.talk {
   top: var(--nav-h);
   align-self: flex-start;
   max-height: calc(100vh - var(--nav-h));
+  overflow-x: hidden;
   overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 .talk-list {
   border-right: 1px solid var(--line);
