@@ -187,7 +187,7 @@ async function runOnce(
     cwd: s.cwd,
     detached: true,
     stdio: ["pipe", "pipe", "pipe"],
-    env: { ...process.env, ...s.env, ...added },
+    env: { ...process.env, ...s.adapter.env, ...s.env, ...added },
   });
   s.recorder.started(child.pid ?? null);
   const began = Date.now();

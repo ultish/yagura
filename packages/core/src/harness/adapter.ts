@@ -20,6 +20,8 @@ export interface HarnessRun {
 export interface HarnessAdapter {
   id: string;
   canResume: boolean;
+  // Set in the session's environment after the daemon's own, before the run's.
+  env?: Record<string, string>;
   command(run: HarnessRun): { argv: string[]; stdin: string };
   // Present when the harness keeps reading stdin: encodes a message the developer sends mid-run. The session must close stdin itself.
   message?(text: string): string;

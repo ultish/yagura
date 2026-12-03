@@ -93,6 +93,8 @@ const claudeMessage = (text: string) => `${JSON.stringify({ type: "user", messag
 export const claudeAdapter: HarnessAdapter = {
   id: "claude",
   canResume: true,
+  // The session may start subagents; they may not start any. Claude Code refuses the spawn and tells the subagent to do the work itself.
+  env: { CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: "1" },
   command(run: HarnessRun) {
     const argv = [
       run.bin ?? "claude",

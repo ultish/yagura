@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runAgentSession, type SessionRecorder } from "./agent.js";
 import type { Bootstrap } from "./config.js";
+import { claudeAdapter } from "./harness/claude.js";
 import type { HarnessAdapter } from "./harness/adapter.js";
 import { layout } from "./paths.js";
 import { openStore } from "./store.js";
@@ -64,5 +65,31 @@ describe("runAgentSession", () => {
     const again = spawnSync("/bin/sh", [join(root, "logs", "u1.1.cmd")], { encoding: "utf8" });
     expect(again.status).toBe(1);
     expect(again.stderr).toBe(stderr);
+  });
+
+  it("starts a claude session with subagent nesting capped at one level, whatever the daemon's own environment says", async () => {
+    const root = mkdtempSync(join(tmpdir(), "yagura-session-"));
+    const boot: Bootstrap = { home: join(root, "home"), skillsDir: join(root, "skills"), bind: "", port: 0, tokenFile: "", auth: true };
+    const ctx = { db: openStore(layout(boot).db), boot, adapters: {}, cli: [] };
+    const bin = join(root, "claude");
+    writeFileSync(bin, '#!/bin/sh\nhead -n1 >/dev/null\necho "depth=$CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH" >&2\nexit 1\n');
+    chmodSync(bin, 0o755);
+    const before = process.env.CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH;
+    process.env.CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH = "5";
+    try {
+      await runAgentSession(ctx, {
+        recorder,
+        adapter: claudeAdapter,
+        run: { prompt: "the brief", bin, model: null, permissionMode: "bypassPermissions", pluginDirs: [], addDirs: [], extraArgs: [] },
+        cwd: root,
+        env: {},
+        timeboxSeconds: 30,
+        logPath: join(root, "logs", "u2.1.jsonl"),
+      });
+    } finally {
+      if (before === undefined) delete process.env.CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH;
+      else process.env.CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH = before;
+    }
+    expect(readFileSync(join(root, "logs", "u2.1.stderr"), "utf8")).toBe("depth=1\n");
   });
 });
