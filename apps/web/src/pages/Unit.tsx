@@ -5,7 +5,7 @@ import { lazy, Suspense, useState } from "react";
 import type { RepoAt } from "./Repo";
 import type { UnitState } from "@yagura/core";
 import { api, useApi, useNow, useQuery, type StoryEntry, type StoryLine, type UnitCode, type UnitStory } from "../api";
-import { clip, clock, duration, modelName } from "../lib/format";
+import { clip, clock, duration, modelName, tokens } from "../lib/format";
 import { Inline } from "../lib/markdown";
 import { byTime, type TimeOrder } from "../lib/sort";
 import { OrderToggle, useTimeOrder } from "../ui/OrderToggle";
@@ -226,6 +226,7 @@ function AgentsTab({ story, order }: { story: UnitStory; order: TimeOrder }) {
             <th>Outcome</th>
             <th>Started</th>
             <th>Took</th>
+            <th className="num">Context</th>
             <th className="num">Cost</th>
           </tr>
         </thead>
@@ -256,6 +257,9 @@ function AgentsTab({ story, order }: { story: UnitStory; order: TimeOrder }) {
               <td className="mono nowrap" data-label="Took">
                 {a.startedAt && a.endedAt ? duration(Date.parse(a.endedAt) - Date.parse(a.startedAt)) : "—"}
               </td>
+              <td className="num mono" data-label="Context">
+                {a.contextPeak > 0 ? tokens(a.contextPeak) : "–"}
+              </td>
               <td className="num mono" data-label="Cost">
                 ${a.costUsd.toFixed(2)}
               </td>
@@ -264,7 +268,7 @@ function AgentsTab({ story, order }: { story: UnitStory; order: TimeOrder }) {
         </tbody>
         <tfoot>
           <tr>
-            <td colSpan={5}>Total</td>
+            <td colSpan={6}>Total</td>
             <td className="num mono">${story.agents.reduce((n, a) => n + a.costUsd, 0).toFixed(2)}</td>
           </tr>
         </tfoot>

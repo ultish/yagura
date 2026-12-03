@@ -22,6 +22,7 @@ import { buildTimeline, type Step } from "../lib/timeline";
 import { OrderToggle, useTimeOrder } from "../ui/OrderToggle";
 import { Link } from "../ui/Link";
 import { PageHead } from "../ui/PageHead";
+import { contextShown } from "../lib/context";
 import { RunningDot } from "../ui/Running";
 import { DiffView, RunView } from "../ui/evidence";
 import { NoteForm, useAction } from "../ui/rows";
@@ -465,7 +466,7 @@ export function Agent({ attemptId }: { attemptId: number }) {
   const status = statusOf(d, now, timeline.lastActivity);
   const start = a.startedAt ? Date.parse(a.startedAt) : timeline.startedAt;
   const elapsed = a.startedAt ? (a.endedAt ? Date.parse(a.endedAt) : now) - Date.parse(a.startedAt) : 0;
-  const ctxPeak = Math.max(a.contextPeak, timeline.contextPeak);
+  const ctxPeak = contextShown(a.contextPeak, timeline.contextPeak);
   const window = /1m|\[1m\]/.test(a.model ?? "") ? 1_000_000 : 200_000;
   const tabs: { key: "log" | "diff" | "run"; label: string }[] = [
     { key: "log", label: "Log" },
