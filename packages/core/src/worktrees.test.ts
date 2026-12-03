@@ -10,7 +10,7 @@ import { sweepWorktrees } from "./worktrees.js";
 describe("sweepWorktrees", () => {
   it("removes the checkouts of merged and dropped units, judge checkouts included, and keeps those a unit can still use", async () => {
     const home = mkdtempSync(join(tmpdir(), "yagura-sweep-"));
-    const boot = { home, skillsDir: "", bind: "", port: 0, tokenFile: "" } as Bootstrap;
+    const boot = { home, skillsDir: "", bind: "", port: 0, tokenFile: "", auth: true } as Bootstrap;
     const db = openStore(":memory:");
     addRepo(db, { id: "r", url: "file:///r", defaultBranch: "main" });
     addProject(db, { id: "my-proj", name: "p", goal: "g", predicate: "x", repos: ["r" as RepoId] });

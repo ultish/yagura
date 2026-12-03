@@ -1,5 +1,4 @@
-import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
@@ -19,19 +18,10 @@ import {
   moveHomeLayout,
 } from "@yagura/core";
 import { daemonLog } from "./log.js";
+import { resolveAuth } from "./auth.js";
 import { createApp } from "./server.js";
 
 export { createApp } from "./server.js";
-
-const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1"]);
-
-export function loadOrCreateToken(boot: Bootstrap): string {
-  if (existsSync(boot.tokenFile)) return readFileSync(boot.tokenFile, "utf8").trim();
-  const token = randomBytes(24).toString("hex");
-  writeFileSync(boot.tokenFile, `${token}\n`);
-  chmodSync(boot.tokenFile, 0o600);
-  return token;
-}
 
 export async function startDaemon(cli: string[], opts: { debug?: boolean } = {}): Promise<void> {
   const boot = loadBootstrap();
@@ -42,8 +32,9 @@ export async function startDaemon(cli: string[], opts: { debug?: boolean } = {})
     throw e;
   }))
     console.log(`moved ${line}`);
-  const token = LOOPBACK.has(boot.bind) ? null : loadOrCreateToken(boot);
+  const { token, warning } = resolveAuth(boot);
   const log = daemonLog(layout(boot).daemonLog);
+  if (warning) log(warning);
   if (opts.debug) {
     setDebug(log);
     debug(

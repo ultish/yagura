@@ -46,7 +46,7 @@ beforeEach(async () => {
   origin = join(root, "origin.git");
   await git(["clone", "--quiet", "--bare", seed, origin]);
   await git(["remote", "add", "origin", origin], { cwd: seed });
-  const boot: Bootstrap = { home: join(root, "home"), skillsDir: join(root, "skills"), bind: "", port: 0, tokenFile: "" };
+  const boot: Bootstrap = { home: join(root, "home"), skillsDir: join(root, "skills"), bind: "", port: 0, tokenFile: "", auth: true };
   db = openStore(layout(boot).db);
   ctx = { db, boot, adapters: {}, cli: [] };
   addRepo(db, { id: "r", url: origin, defaultBranch: "main" });

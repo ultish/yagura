@@ -12,7 +12,7 @@ import { requestUpkeep, scheduleUpkeep, UPKEEP_PLAYBOOK, upkeepDue } from "./upk
 let db: Db;
 const repo = "r" as RepoId;
 const project = "p" as ProjectId;
-const boot = { home: mkdtempSync(join(tmpdir(), "yagura-upkeep-")), skillsDir: "", bind: "", port: 0, tokenFile: "" };
+const boot = { home: mkdtempSync(join(tmpdir(), "yagura-upkeep-")), skillsDir: "", bind: "", port: 0, tokenFile: "", auth: true };
 const guide = async () => true;
 const noGuide = async () => false;
 
