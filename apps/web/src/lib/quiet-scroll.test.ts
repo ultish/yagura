@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
-const PANELS = ["talk-side", "unit-facts"];
+const SIDES = ["talk-side"];
+const FACTS = ["unit-facts"];
 
 function mount(cls: string): HTMLElement {
   const el = document.createElement("div");
@@ -12,27 +13,64 @@ function mount(cls: string): HTMLElement {
   return el;
 }
 
-describe("sticky side panels scroll without their own scrollbars", () => {
+const rules = () => [...document.styleSheets].flatMap((s) => [...s.cssRules]).filter((r): r is CSSStyleRule => "selectorText" in r);
+
+describe("the talk page scrolls inside its panes, each with a visible scrollbar", () => {
   beforeAll(() => {
     const style = document.createElement("style");
     style.textContent = readFileSync(join(__dirname, "../theme.css"), "utf8");
     document.head.append(style);
   });
 
-  it.each(PANELS)("%s clips sideways, still scrolls vertically, hides its scrollbar", (cls) => {
+  it("main.talk fills the viewport below the nav and does not scroll the page", () => {
+    const main = document.createElement("main");
+    main.className = "talk";
+    document.body.append(main);
+    const css = getComputedStyle(main);
+    expect(css.height).toBe("calc(100vh - var(--nav-h))");
+    expect(css.overflow).toBe("hidden");
+  });
+
+  it("the conversation pane is the middle scroller", () => {
+    const css = getComputedStyle(mount("talk-pane"));
+    expect(css.overflowY).toBe("auto");
+    expect(css.overflowX).toBe("hidden");
+    expect(css.getPropertyValue("scrollbar-width")).not.toBe("none");
+  });
+
+  it.each(SIDES)("%s scrolls on its own with a visible scrollbar", (cls) => {
+    const css = getComputedStyle(mount(cls));
+    expect(css.overflowX).toBe("hidden");
+    expect(css.overflowY).toBe("auto");
+    expect(css.getPropertyValue("scrollbar-width")).not.toBe("none");
+  });
+
+  it("no rule hides the scrollbar of the talk panels", () => {
+    const hiding = rules().filter(
+      (r) =>
+        r.selectorText.includes("talk") &&
+        (r.style.getPropertyValue("scrollbar-width") === "none" || (r.selectorText.includes("::-webkit-scrollbar") && r.style.display === "none")),
+    );
+    expect(hiding.map((r) => r.selectorText)).toEqual([]);
+  });
+
+  it.each(FACTS)("%s keeps its scrollbar hidden inside the page", (cls) => {
     const css = getComputedStyle(mount(cls));
     expect(css.overflowX).toBe("hidden");
     expect(css.overflowY).toBe("auto");
     expect(css.getPropertyValue("scrollbar-width")).toBe("none");
   });
 
-  it("the stylesheet hides the webkit scrollbar of those panels", () => {
-    const sheet = [...document.styleSheets].flatMap((s) => [...s.cssRules]);
-    const hidden = sheet
-      .filter((r): r is CSSStyleRule => "selectorText" in r)
-      .filter((r) => r.selectorText.includes("::-webkit-scrollbar") && r.style.display === "none")
-      .map((r) => r.selectorText);
-    for (const cls of PANELS) expect(hidden.join(",")).toContain(`.${cls}::-webkit-scrollbar`);
+  it("the narrow toolbar is a plain flex child of main.talk, not sticky with an offset", () => {
+    const main = document.createElement("main");
+    main.className = "talk";
+    const bar = document.createElement("div");
+    bar.className = "talk-bar";
+    main.append(bar);
+    document.body.append(main);
+    const css = getComputedStyle(bar);
+    expect(css.position).not.toBe("sticky");
+    expect(css.top).not.toBe("var(--nav-h)");
   });
 
   it("long unbroken text in the ledger wraps instead of widening it", () => {

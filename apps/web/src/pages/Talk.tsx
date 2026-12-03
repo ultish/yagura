@@ -538,7 +538,7 @@ function Composer({
       onSent();
     });
   return (
-    <div style={{ padding: "14px var(--talk-pad) 20px", borderTop: "1px solid var(--line)", position: "sticky", bottom: 0, background: "var(--bg2)" }}>
+    <div style={{ padding: "14px var(--talk-pad) 20px", borderTop: "1px solid var(--line)", flexShrink: 0, background: "var(--bg2)" }}>
       {busy && (
         <div className="mono" style={{ fontSize: 12, color: "var(--amber)", display: "flex", gap: 8, alignItems: "center", marginBottom: 8 }}>
           <span className="pulse" style={{ width: 8, height: 8, borderRadius: 4, background: "var(--lamp)" }} />
@@ -582,14 +582,16 @@ export function Talk({ threadId }: { threadId: number | null }) {
   // A link to one message (from search) opens the thread at that message, not at its end.
   const target = Number(query.get("m")) || null;
   const loaded = !!view.data;
-  // The page scrolls, not the column: going to the page's end puts the composer below the last line instead of over it.
-  const toEnd = () => window.scrollTo({ top: document.documentElement.scrollHeight });
+  const pane = useRef<HTMLDivElement>(null);
+  const toEnd = () => pane.current?.scrollTo({ top: pane.current.scrollHeight });
   useEffect(() => {
+    const el = pane.current;
+    if (!el) return;
     const onScroll = () => {
-      following.current = atEnd({ scrollY: window.scrollY, viewport: window.innerHeight, height: document.documentElement.scrollHeight });
+      following.current = atEnd({ scrollY: el.scrollTop, viewport: el.clientHeight, height: el.scrollHeight });
     };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
   }, []);
   // Every growth of the conversation (a reply, the watchman's live calls, a proposal) keeps the end in view while the reader follows it.
   useEffect(() => {
@@ -617,7 +619,7 @@ export function Talk({ threadId }: { threadId: number | null }) {
   return (
     <main className="talk">
       {!narrow && <ThreadList current={threadId} />}
-      <section style={{ flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column", background: "var(--bg2)" }}>
+      <section style={{ flexGrow: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", background: "var(--bg2)" }}>
         {narrow && (
           <div className="talk-bar">
             <button type="button" className="btn sm talk-bar-btn" aria-haspopup="dialog" onClick={() => setPanel("list")}>
@@ -632,101 +634,103 @@ export function Talk({ threadId }: { threadId: number | null }) {
             )}
           </div>
         )}
-        {threadId === null ? (
-          <div style={{ padding: "28px var(--talk-pad)", flexGrow: 1 }}>
-            <h1 className="serif" style={{ margin: 0, fontSize: 28, fontWeight: 600 }}>
-              Talk to the watch
-            </h1>
-            <p className="muted" style={{ maxWidth: 640, fontSize: 15, lineHeight: 1.6 }}>
-              Describe what you want built or changed. The watchman asks only what it must, records every decision, and proposes projects for you to start with.
-              Mention anything with @: a project, a unit like @orders/U3, one agent run like @orders/A7, a thread, or a repo.
-            </p>
-          </div>
-        ) : (
-          <>
-            <div
-              style={{
-                padding: "18px var(--talk-pad) 12px",
-                display: "flex",
-                alignItems: "baseline",
-                gap: 14,
-                borderBottom: "1px solid var(--line)",
-                flexWrap: "wrap",
-              }}
-            >
-              <h1 className="serif" style={{ margin: 0, fontSize: 26, fontWeight: 600 }}>
-                {v?.thread.title ?? "…"}
+        <div ref={pane} className="talk-pane">
+          {threadId === null ? (
+            <div style={{ padding: "28px var(--talk-pad)", flexGrow: 1 }}>
+              <h1 className="serif" style={{ margin: 0, fontSize: 28, fontWeight: 600 }}>
+                Talk to the watch
               </h1>
-              <span className="mono muted" style={{ fontSize: 12 }}>
-                thread {threadId}
-              </span>
-              {v && (
-                <span
-                  className="mono"
-                  style={{
-                    fontSize: 11.5,
-                    padding: "1px 9px",
-                    borderRadius: 999,
-                    border: `1px solid ${v.thread.state === "open" ? "var(--lamp)" : "var(--faint)"}`,
-                    color: v.thread.state === "open" ? "var(--amber-text)" : "var(--muted)",
-                  }}
-                >
-                  {v.thread.state === "open" ? "open" : "closed"}
-                </span>
-              )}
+              <p className="muted" style={{ maxWidth: 640, fontSize: 15, lineHeight: 1.6 }}>
+                Describe what you want built or changed. The watchman asks only what it must, records every decision, and proposes projects for you to start
+                with. Mention anything with @: a project, a unit like @orders/U3, one agent run like @orders/A7, a thread, or a repo.
+              </p>
             </div>
-            {v && v.thread.state !== "open" && (
+          ) : (
+            <>
               <div
-                className="muted"
-                style={{ padding: "8px var(--talk-pad)", fontSize: 13, background: "var(--panel)", borderBottom: "1px solid var(--line)" }}
+                style={{
+                  padding: "18px var(--talk-pad) 12px",
+                  display: "flex",
+                  alignItems: "baseline",
+                  gap: 14,
+                  borderBottom: "1px solid var(--line)",
+                  flexWrap: "wrap",
+                }}
               >
-                This conversation is closed and kept as history. Writing in it reopens it.
+                <h1 className="serif" style={{ margin: 0, fontSize: 26, fontWeight: 600 }}>
+                  {v?.thread.title ?? "…"}
+                </h1>
+                <span className="mono muted" style={{ fontSize: 12 }}>
+                  thread {threadId}
+                </span>
+                {v && (
+                  <span
+                    className="mono"
+                    style={{
+                      fontSize: 11.5,
+                      padding: "1px 9px",
+                      borderRadius: 999,
+                      border: `1px solid ${v.thread.state === "open" ? "var(--lamp)" : "var(--faint)"}`,
+                      color: v.thread.state === "open" ? "var(--amber-text)" : "var(--muted)",
+                    }}
+                  >
+                    {v.thread.state === "open" ? "open" : "closed"}
+                  </span>
+                )}
               </div>
-            )}
-            <div ref={column} style={{ flexGrow: 1, padding: "0 var(--talk-pad)" }}>
-              {view.error && (
-                <div className="s-bell" style={{ padding: "12px 0" }}>
-                  {view.error}
-                </div>
-              )}
-              {v && v.messages.length > messages.length && (
-                <button
-                  type="button"
-                  className="mono"
-                  onClick={() => setAll(true)}
-                  style={{ fontSize: 11.5, padding: "10px 0", background: "none", border: 0, color: "var(--amber)", cursor: "pointer" }}
+              {v && v.thread.state !== "open" && (
+                <div
+                  className="muted"
+                  style={{ padding: "8px var(--talk-pad)", fontSize: 13, background: "var(--panel)", borderBottom: "1px solid var(--line)" }}
                 >
-                  {v.messages.length - messages.length} earlier messages · show
-                </button>
-              )}
-              {messages.map((m) => (
-                <Fragment key={m.id}>
-                  {v!.sessionStarts.indexOf(m.id) > 0 && (
-                    <div className="mono muted session-mark" role="separator">
-                      new session
-                    </div>
-                  )}
-                  <Message
-                    m={m}
-                    target={m.id === target}
-                    proposals={v!.proposals.filter((p) => p.messageId === m.id)}
-                    known={known}
-                    queued={v!.queued.includes(m.id)}
-                    onEdit={(t) => setDraft({ text: t, key: Date.now() })}
-                  />
-                </Fragment>
-              ))}
-              {busy && threadId !== null && (
-                <div style={{ display: "flex", gap: 16, padding: "14px 0", borderTop: "1px solid var(--line2)" }}>
-                  <div style={{ width: 86, flexShrink: 0 }} />
-                  <div style={{ flexGrow: 1, minWidth: 0 }}>
-                    <LiveTurnCalls threadId={threadId} />
-                  </div>
+                  This conversation is closed and kept as history. Writing in it reopens it.
                 </div>
               )}
-            </div>
-          </>
-        )}
+              <div ref={column} style={{ flexGrow: 1, padding: "0 var(--talk-pad)" }}>
+                {view.error && (
+                  <div className="s-bell" style={{ padding: "12px 0" }}>
+                    {view.error}
+                  </div>
+                )}
+                {v && v.messages.length > messages.length && (
+                  <button
+                    type="button"
+                    className="mono"
+                    onClick={() => setAll(true)}
+                    style={{ fontSize: 11.5, padding: "10px 0", background: "none", border: 0, color: "var(--amber)", cursor: "pointer" }}
+                  >
+                    {v.messages.length - messages.length} earlier messages · show
+                  </button>
+                )}
+                {messages.map((m) => (
+                  <Fragment key={m.id}>
+                    {v!.sessionStarts.indexOf(m.id) > 0 && (
+                      <div className="mono muted session-mark" role="separator">
+                        new session
+                      </div>
+                    )}
+                    <Message
+                      m={m}
+                      target={m.id === target}
+                      proposals={v!.proposals.filter((p) => p.messageId === m.id)}
+                      known={known}
+                      queued={v!.queued.includes(m.id)}
+                      onEdit={(t) => setDraft({ text: t, key: Date.now() })}
+                    />
+                  </Fragment>
+                ))}
+                {busy && threadId !== null && (
+                  <div style={{ display: "flex", gap: 16, padding: "14px 0", borderTop: "1px solid var(--line2)" }}>
+                    <div style={{ width: 86, flexShrink: 0 }} />
+                    <div style={{ flexGrow: 1, minWidth: 0 }}>
+                      <LiveTurnCalls threadId={threadId} />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
         <Composer
           threadId={threadId}
           busy={busy}

@@ -2415,31 +2415,35 @@ td.tbl-num {
   white-space: normal;
 }
 
-/* Sticky panels that scroll inside the page keep the page's scrollbar as the only visible one. */
-.talk-side,
+/* The story's sticky facts panel scrolls inside the page and keeps the page's scrollbar as the only visible one. */
 .unit-facts {
   scrollbar-width: none;
 }
-.talk-side::-webkit-scrollbar,
 .unit-facts::-webkit-scrollbar {
   display: none;
 }
 
-/* The conversation's text keeps a comfortable line length, centred in the middle pane between two side panels of the same width. */
+/* The talk page fills the viewport below the nav and never scrolls itself: the conversation pane and each side panel scroll on their own. The text keeps a comfortable line length, centred between two side panels of the same width. */
 main.talk {
   --talk-pad: max(32px, calc((100% - 900px) / 2));
   display: flex;
-  min-height: calc(100vh - 61px);
+  height: calc(100vh - var(--nav-h));
+  overflow: hidden;
+}
+.talk-pane {
+  flex: 1 1 0;
+  min-block-size: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
 }
 .talk-side {
   width: 300px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  position: sticky;
-  top: var(--nav-h);
-  align-self: flex-start;
-  max-height: calc(100vh - var(--nav-h));
+  min-block-size: 0;
   overflow-x: hidden;
   overflow-y: auto;
   overflow-wrap: anywhere;
@@ -2469,9 +2473,7 @@ main.talk {
   }
 }
 .talk-bar {
-  position: sticky;
-  top: var(--nav-h);
-  z-index: 2;
+  flex-shrink: 0;
   display: flex;
   gap: 8px;
   padding: 8px 16px;
