@@ -1,5 +1,5 @@
 import { gateOptionLabel } from "../lib/gates";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { api, navigate, useApi, useNow, type ProjectDetail, type UnitView } from "../api";
 import { modelName, sha, spend, tokens } from "../lib/format";
 import { type Group, groupOf, isBuild, jobName, latestAttempt, openGateFor, statusLine, unitActions } from "../lib/units";
@@ -8,6 +8,7 @@ import { Beacons } from "../scene/Beacons";
 import { Link } from "../ui/Link";
 import { PageHead } from "../ui/PageHead";
 import { NoteForm, Row, useAction } from "../ui/rows";
+import { CloseProject } from "../ui/CloseProject";
 import { ProjectOptions } from "../ui/ProjectOptions";
 import { ScopedSettings } from "../ui/settings";
 
@@ -189,7 +190,13 @@ export function Project({ id }: { id: string }) {
   const work = d.units.filter(isBuild);
   const byGroup = (g: Group) => work.filter((u) => groupOf(d, u) === g);
   const facts = [
-    p.environmentId ? `env ${p.environmentId}` : "no environment",
+    p.environmentId ? (
+      <span key="env">
+        runs in <Link to={`/e/${p.environmentId}`}>{p.environmentId}</Link>
+      </span>
+    ) : (
+      "no environment"
+    ),
     p.mergePolicy === "auto" ? "merges automatically" : "merge by hand",
     `${d.maxInFlight} agent slots`,
     spend(d.costUsd, d.budgetUsd),
@@ -211,7 +218,14 @@ export function Project({ id }: { id: string }) {
               </Link>
             );
           })}
-          <span>{facts.join(" · ")}</span>
+          <span>
+            {facts.map((f, i) => (
+              <Fragment key={i}>
+                {i > 0 && " · "}
+                {f}
+              </Fragment>
+            ))}
+          </span>
           <a href="#project-options" onClick={() => setOpen((o) => ({ ...o, options: true }))}>
             change
           </a>
@@ -226,15 +240,22 @@ export function Project({ id }: { id: string }) {
                 className="btn"
                 type="button"
                 disabled={action.busy}
+                title="Let this project start new agents again."
                 onClick={() => action.run(() => api(`/api/projects/${p.id}/andon`, { body: { reason: null } }))}
               >
                 Clear andon
               </button>
             ) : (
-              <button className="btn" type="button" onClick={() => setAndon(true)}>
+              <button
+                className="btn"
+                type="button"
+                title="Stop this project from starting any new agents. Agents already running finish; nothing new starts until you clear it."
+                onClick={() => setAndon(true)}
+              >
                 Ring andon
               </button>
             )}
+            <CloseProject d={d} onDone={reload} />
             <button
               className="btn lamp"
               type="button"

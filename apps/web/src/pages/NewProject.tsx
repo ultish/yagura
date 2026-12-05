@@ -29,7 +29,7 @@ export function NewProject() {
   const envs = useApi<EnvironmentView[]>("/api/environments");
   const [goal, setGoal] = useState("");
   const [predicate, setPredicate] = useState("");
-  const [standing, setStanding] = useState(false);
+  const [standing, setStanding] = useState(true);
   const [name, setName] = useState("");
   const [chosen, setChosen] = useState<string[]>([]);
   const [references, setReferences] = useState<string[]>([]);
@@ -52,8 +52,8 @@ export function NewProject() {
         New project
       </h1>
       <p className="muted" style={{ margin: 0 }}>
-        A project is one goal. The project lead splits it into units, each a small piece of work in one repo that ends as one pull request. The project closes
-        itself when the goal is met.
+        A project is one goal. The project lead splits it into units, each a small piece of work in one repo that ends as one pull request. It stays open until
+        you close it, unless you ask it to close itself when the goal is met.
       </p>
       <form
         style={{ display: "flex", flexDirection: "column", gap: 22 }}
@@ -85,8 +85,8 @@ export function NewProject() {
         </Field>
         <Field label="Does it end?">
           <label style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
-            <input type="checkbox" checked={standing} onChange={(e) => setStanding(e.target.checked)} />
-            Standing project: it never closes, and I add work to it whenever I like
+            <input type="checkbox" checked={!standing} onChange={(e) => setStanding(!e.target.checked)} />
+            Close it by itself when its goal is met (otherwise it stays open and I add work whenever I like)
           </label>
         </Field>
         {!standing && (

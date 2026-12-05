@@ -129,7 +129,9 @@ import {
   setThreadState,
   openRequestUnits,
   setRepoForge,
-  setRepoUrl,
+  moveUpstream,
+  planUpstreamMove,
+  RepoMoveBlocked,
   setProjectRefs,
   setProjectStanding,
   setProjectEnvironment,
@@ -279,7 +281,8 @@ export function createApp(opts: ServerOptions): Hono {
       standing?: boolean;
     };
     const goal = b.goal?.trim();
-    const predicate = b.predicate?.trim() || (b.standing ? "Standing project: never done." : "");
+    const standing = b.standing ?? !b.predicate?.trim();
+    const predicate = b.predicate?.trim() || (standing ? "Standing project: never done." : "");
     if (!goal) return c.json({ error: "say what the project should get done" }, 400);
     if (!predicate) return c.json({ error: "say how anyone can tell it is done" }, 400);
     const repos = [...new Set(b.repos ?? [])];
@@ -309,7 +312,7 @@ export function createApp(opts: ServerOptions): Hono {
       refs: (b.issues ?? []).map((i) => i.trim()).filter(Boolean),
       mergePolicy: b.merge === "auto" ? "auto" : "human",
       environmentId: b.environment as EnvironmentId,
-      standing: !!b.standing,
+      standing,
     });
     if (b.references?.length) setSetting(db, "project", project.id, "project.reference_repos", b.references);
     return c.json(projectSummary(db, project.id), 201);
@@ -676,14 +679,21 @@ export function createApp(opts: ServerOptions): Hono {
   app.get("/api/settings", (c) =>
     c.json(effectiveSettings(db, { projectId: (c.req.query("project") as ProjectId) ?? null, repoId: (c.req.query("repo") as never) ?? null })),
   );
+  // What changing the address would do, shown before it is done: nothing is changed here or at the new address.
+  app.post("/api/repos/:id/move-check", async (c) => {
+    const b = (await c.req.json().catch(() => ({}))) as { url?: string };
+    return c.json(await planUpstreamMove(db, boot, c.req.param("id") as RepoId, b.url ?? ""));
+  });
   // How a repo is reached and how its work lands, which are not tunable settings.
   app.post("/api/repos/:id/options", async (c) => {
     const id = c.req.param("id") as RepoId;
     const b = (await c.req.json()) as { url?: string; route?: string };
     const repo = getRepo(db, id);
     if (b.route !== undefined && b.route !== "gh" && b.route !== "glab" && b.route !== "push") return c.json({ error: "route must be gh, glab, or push" }, 400);
+    if (b.url !== undefined && !b.url.trim()) return c.json({ error: "the URL cannot be empty" }, 400);
     const now = repo.forge === "none" ? "push" : repo.forge;
-    if (b.route !== undefined && b.route !== now) {
+    const routeChanges = b.route !== undefined && b.route !== now;
+    if (routeChanges) {
       const open = openRequestUnits(db, id);
       if (open.length)
         return c.json(
@@ -692,13 +702,18 @@ export function createApp(opts: ServerOptions): Hono {
           },
           409,
         );
-      if (b.route === "push") setRepoForge(db, id, "none", true);
-      else setRepoForge(db, id, b.route);
     }
-    if (b.url !== undefined) {
-      const url = b.url.trim();
-      if (!url) return c.json({ error: "the URL cannot be empty" }, 400);
-      setRepoUrl(db, id, url);
+    if (b.url !== undefined && b.url.trim() !== repo.url) {
+      try {
+        await moveUpstream(db, boot, id, b.url);
+      } catch (e) {
+        if (e instanceof RepoMoveBlocked) return c.json({ error: e.message, plan: e.plan }, 409);
+        return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+      }
+    }
+    if (routeChanges) {
+      if (b.route === "push") setRepoForge(db, id, "none", true);
+      else setRepoForge(db, id, b.route as "gh" | "glab");
     }
     return c.json({ repo: getRepo(db, id) });
   });

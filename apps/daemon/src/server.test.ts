@@ -229,10 +229,9 @@ describe("daemon API", () => {
     expect(await (await post("/api/projects/orders/options", { environmentId: null })).json()).toMatchObject({ project: { environmentId: null } });
   });
 
-  it("changes a repo's address and how it lands, but not while a unit has an open pull request", async () => {
-    const changed = await post("/api/repos/testbed/options", { route: "gh", url: " https://github.com/acme/tb.git " });
-    expect(await changed.json()).toMatchObject({ repo: { forge: "gh", url: "https://github.com/acme/tb.git" } });
-    expect(db.prepare("SELECT data_json FROM events WHERE type = 'repo.url'").all()).toHaveLength(1);
+  it("changes how a repo lands, but not while a unit has an open pull request", async () => {
+    const changed = await post("/api/repos/testbed/options", { route: "gh" });
+    expect(await changed.json()).toMatchObject({ repo: { forge: "gh" } });
 
     const unit = (db.prepare("SELECT id FROM units WHERE project_id = 'orders' ORDER BY id LIMIT 1").get() as { id: number }).id;
     saveMergeRequest(db, {
@@ -248,12 +247,48 @@ describe("daemon API", () => {
     const refused = await post("/api/repos/testbed/options", { route: "push" });
     expect(refused.status).toBe(409);
     expect((await refused.json()) as { error: string }).toMatchObject({ error: expect.stringContaining("orders U1") });
-    expect(await (await post("/api/repos/testbed/options", { route: "gh", url: "https://github.com/acme/tb2.git" })).json()).toMatchObject({
-      repo: { forge: "gh", url: "https://github.com/acme/tb2.git" },
-    });
 
     expect((await post("/api/repos/testbed/options", { route: "svn" })).status).toBe(400);
     expect((await post("/api/repos/testbed/options", { url: "  " })).status).toBe(400);
+  });
+
+  it("moves a repo to a new address only after checking it, copying its history, and finding no unit in flight", async () => {
+    const seed = join(boot.home, "seed");
+    mkdirSync(seed, { recursive: true });
+    writeFileSync(join(seed, "README.md"), "kame\n");
+    await git(["init", "--quiet", "-b", "main"], { cwd: seed });
+    await commitAll(seed, "init", { name: "t", email: "t@localhost" });
+    const origin = join(boot.home, "kame.git");
+    await git(["clone", "--quiet", "--bare", seed, origin]);
+    await post("/api/repos", { source: origin, land: "push" });
+    const target = join(boot.home, "github.git");
+    await git(["init", "--quiet", "--bare", "-b", "main", target]);
+
+    const plan = await post("/api/repos/kame/move-check", { url: target });
+    expect(await plan.json()).toMatchObject({ remote: "empty", commits: 1, blockers: [] });
+    expect((await (await post("/api/repos/kame/move-check", { url: join(boot.home, "nowhere.git") })).json()) as { blockers: string[] }).toMatchObject({
+      blockers: [expect.stringMatching(/cannot read/)],
+    });
+
+    addProject(db, { id: "kame", name: "kame", goal: "g", predicate: "p", repos: ["kame" as RepoId] });
+    const unit = addUnit(db, {
+      projectId: "kame" as ProjectId,
+      type: "work",
+      repoId: "kame" as RepoId,
+      goal: "x",
+      acceptance: ["y"],
+      timeboxSeconds: 60,
+      maxAttempts: 1,
+    });
+    transitionUnit(db, unit.id, "building");
+    const refused = await post("/api/repos/kame/options", { url: target });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ error: expect.stringContaining("kame U1"), plan: { blockers: [expect.any(String)] } });
+
+    transitionUnit(db, unit.id, "stuck");
+    const moved = await post("/api/repos/kame/options", { url: target });
+    expect(await moved.json()).toMatchObject({ repo: { url: target } });
+    expect(await git(["rev-parse", "main"], { gitDir: target })).toBe(await git(["rev-parse", "main"], { gitDir: origin }));
   });
 
   it("renames a unit and refuses an empty or over-long title", async () => {
@@ -392,6 +427,15 @@ describe("daemon API", () => {
     expect((await post("/api/projects", { ...body, id: "move-billing-to-the-new-rate-api" })).status).toBe(409);
     const auto = await post("/api/projects", { ...body, id: "billing-auto", merge: "auto" });
     expect(await auto.json()).toMatchObject({ project: { mergePolicy: "auto" } });
+  });
+
+  it("creates a project that stays open unless it is given a done-when and asked to close itself", async () => {
+    await post("/api/environments", { id: "dev", provider: "local-process", capacity: 1 });
+    const body = { goal: "Keep the docs fresh", repos: ["testbed"], environment: "dev" };
+    expect(await (await post("/api/projects", { ...body, id: "open-ended" })).json()).toMatchObject({ project: { standing: true } });
+    expect(await (await post("/api/projects", { ...body, id: "finite", predicate: "docs match the code" })).json()).toMatchObject({
+      project: { standing: false },
+    });
   });
 
   it("creates and edits environments and shows who holds and waits for their slots", async () => {

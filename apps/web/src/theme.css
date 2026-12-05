@@ -3069,3 +3069,49 @@ input:not([type="checkbox"], [type="radio"]) {
     font-size: 16px;
   }
 }
+
+.confirm {
+  inline-size: min(26rem, calc(100vw - 2.5rem));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg2);
+  color: var(--text);
+}
+.confirm::backdrop {
+  background: color-mix(in oklch, black 55%, transparent);
+}
+.confirm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+}
+.confirm-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+.confirm-text p {
+  margin: 0 0 8px;
+  line-height: 1.5;
+}
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.savebar {
+  position: sticky;
+  inset-block-end: 0;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 0;
+  background: var(--bg);
+  border-block-start: 1px solid transparent;
+}
+.savebar.dirty {
+  border-block-start-color: var(--amber);
+}

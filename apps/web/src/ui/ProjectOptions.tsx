@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { api, useApi, type ProjectDetail } from "../api";
 import { environmentChoices, type EnvironmentRow } from "../lib/environment-choices";
 import { useAction } from "./rows";
+import { SaveBar } from "./SaveBar";
 
 type Project = ProjectDetail["project"];
 
@@ -25,7 +26,7 @@ function Option({ title, help, children }: { title: string; help: ReactNode; chi
 
 const refsOf = (text: string) => text.split(/[\s,]+/).filter(Boolean);
 
-// The choices a project makes about itself, which are not tunable settings: how it merges, where it runs, whether it ever closes,
+// The choices a project makes about itself, which are not tunable settings: how it merges, where it runs, whether it closes itself,
 // and the issues it answers.
 export function ProjectOptions({ p, onSaved }: { p: Project; onSaved: () => void }) {
   const environments = useApi<EnvironmentRow[]>("/api/environments");
@@ -85,10 +86,10 @@ export function ProjectOptions({ p, onSaved }: { p: Project; onSaved: () => void
         </select>
       </Option>
       <Option
-        title="Never closes"
-        help="A standing project is never done: it takes work whenever you add it, and plans nothing until then. Off: it closes once its goal is met."
+        title="Never closes by itself"
+        help="On (the default): the project stays open, takes work whenever you add it, and plans nothing until then. Off: it closes itself once its goal is met. You can always close it by hand from the project page."
       >
-        <select aria-label="Never closes" value={standing ? "yes" : "no"} onChange={(e) => setStanding(e.target.value === "yes")} style={field}>
+        <select aria-label="Never closes by itself" value={standing ? "yes" : "no"} onChange={(e) => setStanding(e.target.value === "yes")} style={field}>
           <option value="no">Off</option>
           <option value="yes">On</option>
         </select>
@@ -106,36 +107,7 @@ export function ProjectOptions({ p, onSaved }: { p: Project; onSaved: () => void
           style={{ ...field, width: 260 }}
         />
       </Option>
-      <Option
-        title={p.state === "closed" ? "Closed" : "Close it"}
-        help={
-          p.state === "closed"
-            ? "Nothing runs for a closed project. Reopen it to plan and run work again; its units and history are all still here."
-            : "Stops its running agents and plans nothing more. Its units and history stay, and you can reopen it later."
-        }
-      >
-        <button
-          className="btn sm"
-          type="button"
-          disabled={action.busy}
-          onClick={() => {
-            if (p.state !== "closed" && !window.confirm(`Close ${p.name}? Its running agents are stopped.`)) return;
-            void action.run(async () => {
-              await api(`/api/projects/${p.id}/state`, { body: { state: p.state === "closed" ? "open" : "closed" } });
-              onSaved();
-            });
-          }}
-        >
-          {p.state === "closed" ? "Reopen" : "Close project"}
-        </button>
-      </Option>
-      <div style={{ display: "flex", gap: 10, alignItems: "center", padding: "10px 0" }}>
-        <button className="btn sm lamp" type="submit" disabled={!dirty || action.busy}>
-          Save
-        </button>
-        {saved && !dirty && <span className="s-pine">Saved.</span>}
-        {action.error && <span className="s-bell">{action.error}</span>}
-      </div>
+      <SaveBar dirty={dirty} busy={action.busy} saved={saved} error={action.error} />
     </form>
   );
 }

@@ -56,7 +56,7 @@ import {
   PROVIDERS,
   reapLeases,
   setProjectEnvironment,
-  setRepoUrl,
+  moveUpstream,
   setRepoForge,
   getRepo,
   type Forge,
@@ -142,11 +142,11 @@ import {
 const USAGE = `yagura — agent orchestration
 
   yagura repo add <git URL> [--id <id>] [--forge gh|glab | --land push]   mirror an existing repo; github.com lands through pull requests, hosts in forge.glab_hosts through merge requests; any other remote needs --forge or --land push
-  yagura project new <id> --goal <text> (--predicate <text> | --standing) --repo <id>... [--name <text>] [--issue <ref>...]
+  yagura project new <id> --goal <text> [--predicate <text>] --repo <id>... [--name <text>] [--issue <ref>...]
                   [--after <project>...] [--phase-gate] [--merge auto|human] [--env <id>]
   yagura unit add <project> --repo <id> [--title <text>] --goal <text> --accept <text>...
                   [--context <text>...] [--base <branch>] [--after <unit#>...] [--playbook <name>] [--timebox <seconds>] [--issue <ref>...] [--tag <tag>]
-  yagura repo set <id> [--url <url>] [--forge gh|glab | --land push]   gh and glab merge through pull/merge requests (forge.repo names the repo on the forge)
+  yagura repo set <id> [--url <url>] [--forge gh|glab | --land push]   a new url gets the repo's history copied to it first, and is refused while units build or when it has history of its own; gh and glab merge through pull/merge requests (forge.repo names the repo on the forge)
   yagura env add <id> --provider local-process|kube-namespace [--capacity 1] [--name <text>]
                [--context <kube context>] [--pool <ns,ns>] [--base-url http://{namespace}.apps]
   yagura env set <id> [--capacity <n>] [--name <text>] [--context <kube context>] [--pool <ns,ns> | --pool ""] [--base-url <url>]
@@ -422,7 +422,16 @@ async function main() {
       if (positionals[0] === "set" && positionals[1] && (values.url || values.forge || values.land)) {
         if (values.forge && values.land) fail("choose --forge or --land push, not both");
         const id = positionals[1] as RepoId;
-        if (values.url) setRepoUrl(db, id, values.url);
+        if (values.url && values.url !== getRepo(db, id).url) {
+          try {
+            const moved = await moveUpstream(db, boot, id, values.url);
+            console.log(
+              `copied ${moved.commits} commit${moved.commits === 1 ? "" : "s"} on ${moved.branch} (${moved.branches} branch${moved.branches === 1 ? "" : "es"}) to ${moved.to}`,
+            );
+          } catch (e) {
+            fail(e instanceof Error ? e.message : String(e));
+          }
+        }
         if (values.forge) setRepoForge(db, id, values.forge as Forge);
         if (values.land) setRepoForge(db, id, "none", true);
         console.log(`repo ${id}:${values.url ? ` url → ${values.url}` : ""}${values.forge || values.land ? ` lands ${describeRoute(getRepo(db, id))}` : ""}`);
@@ -504,14 +513,14 @@ async function main() {
         );
         return;
       }
-      if (positionals[0] !== "new" || !id || !values.goal || (!values.predicate && !values.standing) || !many(values.repo).length) fail(USAGE);
+      if (positionals[0] !== "new" || !id || !values.goal || !many(values.repo).length) fail(USAGE);
       const p = addProject(db, {
         id: id!,
         name: (values.name as string) ?? id!,
         goal: values.goal as string,
         predicate: (values.predicate as string | undefined) ?? "Standing project: never done.",
         repos: many(values.repo) as RepoId[],
-        standing: !!values.standing,
+        standing: !!values.standing || !values.predicate,
         refs: many(values.issue),
         after: many(values.after) as ProjectId[],
         phaseGate: !!values["phase-gate"],
