@@ -17,7 +17,7 @@ import { commitAll, git } from "./git.js";
 import type { HarnessAdapter, HarnessRun } from "./harness/adapter.js";
 import { parseClaudeLine } from "./harness/claude.js";
 import { layout } from "./paths.js";
-import { applyProposal, proposalRoutes } from "./proposal.js";
+import { applyProposal, proposalRoutes, proposedStanding } from "./proposal.js";
 import { editSpec, parseSpec, relevantSections, renderSpec } from "./spec.js";
 import { addProject, addRepo, getEnvironment, getProject, getRepo, listGates, listUnits, openStore, type Db } from "./store.js";
 import { createThread, getProposal, getThread, linkThreadProject, listDecisions, listMessages, listProposals, listQuestions } from "./threads.js";
@@ -187,6 +187,13 @@ describe("watchman turns", () => {
     expect(listMessages(db, t.id).at(-1)).toMatchObject({ role: "system", body: expect.stringContaining("restarted") });
   });
 
+  it("keeps a proposed project open unless it names an end", () => {
+    expect(proposedStanding({})).toBe(true);
+    expect(proposedStanding({ predicate: "tests pass" })).toBe(false);
+    expect(proposedStanding({ predicate: "tests pass", standing: true })).toBe(true);
+    expect(proposedStanding({ standing: false })).toBe(false);
+  });
+
   it("stores nothing when any record is invalid", () => {
     const t = createThread(db, { title: "t" });
     addRepo(db, { id: "r", url: "/nowhere", defaultBranch: "main" });
@@ -199,6 +206,18 @@ describe("watchman turns", () => {
     expect(attempt({ proposal: { summary: "s", projects: [{ id: "newp", goal: "g", predicate: "p", repos: ["r"], after: ["ghost"] }] } })).toThrow(
       /after ghost/,
     );
+    expect(
+      attempt({
+        proposal: {
+          summary: "s",
+          projects: [
+            { id: "open", goal: "g", repos: ["r"] },
+            { id: "next", goal: "g", predicate: "p", repos: ["r"], after: ["open"] },
+          ],
+        },
+      }),
+    ).toThrow(/never closes/);
+    expect(attempt({ proposal: { summary: "s", projects: [{ id: "ends", goal: "g", standing: false, repos: ["r"] }] } })).toThrow(/needs a predicate/);
     expect(listMessages(db, t.id)).toEqual([]);
     expect(listDecisions(db, t.id)).toEqual([]);
 

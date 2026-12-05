@@ -44,7 +44,8 @@ export const ProposalBody = z
             id: Slug,
             name: z.string().min(1).optional(),
             goal: z.string().min(1),
-            predicate: z.string().min(1),
+            predicate: z.string().min(1).optional(),
+            standing: z.boolean().optional(),
             repos: z.array(z.string()).min(1),
             environment: z.string().nullable().default(null),
             merge: z.enum(MERGE_POLICIES).default("human"),
@@ -73,6 +74,9 @@ export const ProposalBody = z
 export type ProposalBody = z.output<typeof ProposalBody>;
 
 export class ProposalInvalid extends Error {}
+
+// A project with no done condition never closes; one with a done condition closes itself when it is met, unless it is marked standing.
+export const proposedStanding = (p: { standing?: boolean; predicate?: string }): boolean => p.standing ?? !p.predicate;
 
 const isExisting = (r: ProposalBody["repos"][number]): r is ExistingRepo => "existing" in r;
 
@@ -180,6 +184,7 @@ export function validateProposal(db: Db, boot: Bootstrap, threadId: number, p: P
   }
   const routes = proposedRoutes(db, p);
   const earlier = new Set<string>();
+  const standingEarlier = new Set<string>();
   for (const proj of p.projects) {
     if (projectExists(proj.id) || earlier.has(proj.id)) throw new ProposalInvalid(`project ${proj.id} already exists`);
     for (const r of proj.repos)
@@ -194,9 +199,13 @@ export function validateProposal(db: Db, boot: Bootstrap, threadId: number, p: P
       if (proj.land === "push" && route.route === "pr")
         throw new ProposalInvalid(`${proj.id}: land "push", but repo ${r} lands ${route.describe}; drop land or ask the developer`);
     }
-    for (const a of proj.after)
+    if (!proposedStanding(proj) && !proj.predicate) throw new ProposalInvalid(`${proj.id}: a project that closes itself needs a predicate`);
+    for (const a of proj.after) {
+      if (standingEarlier.has(a))
+        throw new ProposalInvalid(`${proj.id}: after ${a}, which never closes, so ${proj.id} would never start; give ${a} a predicate or drop after`);
       if (!projectExists(a) && !earlier.has(a))
         throw new ProposalInvalid(`${proj.id}: after ${a}, which is neither an existing project nor listed earlier in this proposal`);
+    }
     if (proj.environment && !newEnvs.includes(proj.environment)) {
       if (!db.prepare("SELECT 1 FROM environments WHERE id = ?").get(proj.environment))
         throw new ProposalInvalid(`${proj.id}: environment ${proj.environment} does not exist`);
@@ -207,6 +216,7 @@ export function validateProposal(db: Db, boot: Bootstrap, threadId: number, p: P
     for (const u of proj.units)
       if (!proj.repos.includes(u.repo)) throw new ProposalInvalid(`${proj.id}: unit ${u.key} uses repo ${u.repo}, which is not one of the project's repos`);
     earlier.add(proj.id);
+    if (proposedStanding(proj)) standingEarlier.add(proj.id);
   }
   const linked = new Set(getThread(db, threadId).projects as string[]);
   for (const a of p.amend) {
@@ -287,7 +297,8 @@ export async function applyProposal(ctx: { db: Db; boot: Bootstrap }, proposalId
           id: p.id,
           name: p.name ?? p.id,
           goal: p.goal,
-          predicate: p.predicate,
+          predicate: p.predicate ?? "Standing project: never done.",
+          standing: proposedStanding(p),
           repos: p.repos as RepoId[],
           refs: withIssue(p).refs,
           after: p.after as ProjectId[],
@@ -359,7 +370,11 @@ export function describeProposal(body: ProposalBody): string {
       ...SKILL_PURPOSES.flatMap((k) => (p.skills[k]?.length ? [`${k} skills ${p.skills[k]!.join(", ")}`] : [])),
       p.references.length ? `references ${p.references.join(", ")}` : "",
     ];
-    lines.push(`- project ${p.id}: ${p.goal}`, `  done when: ${p.predicate}`, `  ${facts.filter(Boolean).join(" · ")}`);
+    lines.push(
+      `- project ${p.id}: ${p.goal}`,
+      proposedStanding(p) ? "  stays open until you close it" : `  done when: ${p.predicate}`,
+      `  ${facts.filter(Boolean).join(" · ")}`,
+    );
     for (const u of p.units) lines.push(`  - unit ${u.key}: ${u.title}`);
   }
   for (const a of body.amend) for (const u of a.units) lines.push(`- ${a.project} + unit ${u.key}: ${u.title}`);

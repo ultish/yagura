@@ -248,7 +248,7 @@ Reply to the developer in plain prose. Then end your final message with exactly 
       { "id": "vm2", "template": "spring-kube", "answers": { "REGISTRY_PULL": "vm2.internal:5000" } }
     ],
     "projects": [{
-      "id": "kafka-diff", "goal": "…", "predicate": "checkable done condition", "repos": ["kafka-diff"],
+      "id": "kafka-diff", "goal": "…", "predicate": "checkable done condition, or omit it for a project that stays open", "repos": ["kafka-diff"],
       "environment": null, "merge": "auto", "land": "pr", "after": [], "phaseGate": false,
       "spec": "# kafka-diff\\n\\n## Scope\\n…", "units": [],
       "skills": { "scaffold": ["setup-gradle"], "work": [] }, "references": ["billing"]
