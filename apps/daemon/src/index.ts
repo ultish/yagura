@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { createServer } from "node:https";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
@@ -20,11 +21,13 @@ import {
 import { daemonLog } from "./log.js";
 import { resolveAuth } from "./auth.js";
 import { createApp } from "./server.js";
+import { loadTls } from "./tls.js";
 
 export { createApp } from "./server.js";
 
 export async function startDaemon(cli: string[], opts: { debug?: boolean } = {}): Promise<void> {
   const boot = loadBootstrap();
+  const tls = loadTls(boot);
   const db = openStore(layout(boot).db);
   const release = acquireDaemonLock(boot);
   for (const line of await moveHomeLayout(db, boot).catch((e) => {
@@ -51,9 +54,14 @@ export async function startDaemon(cli: string[], opts: { debug?: boolean } = {})
   if (stale) log(`ended ${stale} watchman turn(s) left running by a previous process`);
   const webDir = fileURLToPath(new URL("../../web/dist", import.meta.url));
   const app = createApp({ db, boot, token, cli, webDir: existsSync(join(webDir, "index.html")) ? webDir : null });
-  const server = serve({ fetch: app.fetch, hostname: boot.bind, port: boot.port });
+  const server = serve({
+    fetch: app.fetch,
+    hostname: boot.bind,
+    port: boot.port,
+    ...(tls ? { createServer, serverOptions: tls } : {}),
+  });
   log(
-    `yagura daemon on http://${boot.bind}:${boot.port}${webDir && existsSync(join(webDir, "index.html")) ? "" : " (API only; build apps/web for the dashboard)"}${token ? ` (token in ${boot.tokenFile})` : ""}, home ${boot.home}`,
+    `yagura daemon on ${tls ? "https" : "http"}://${boot.bind}:${boot.port}${webDir && existsSync(join(webDir, "index.html")) ? "" : " (API only; build apps/web for the dashboard)"}${token ? ` (token in ${boot.tokenFile})` : ""}, home ${boot.home}`,
   );
 
   const abort = new AbortController();

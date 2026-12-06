@@ -1,19 +1,35 @@
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:fs";
+import { request } from "node:https";
 import { join } from "node:path";
 import { daemonPid, type Bootstrap } from "@yagura/core";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const logPath = (boot: Bootstrap) => join(boot.home, "daemon.log");
-const urlOf = (boot: Bootstrap) => `http://${boot.bind === "0.0.0.0" || boot.bind === "::" ? "127.0.0.1" : boot.bind}:${boot.port}`;
+const isHttps = (boot: Bootstrap) => Boolean(boot.httpsCert && boot.httpsKey);
+const urlOf = (boot: Bootstrap) =>
+  `${isHttps(boot) ? "https" : "http"}://${boot.bind === "0.0.0.0" || boot.bind === "::" ? "127.0.0.1" : boot.bind}:${boot.port}`;
 
 // The token file exists only when the daemon listens beyond localhost, where the API wants it; the dashboard keeps it once opened with ?token=.
 function signIn(boot: Bootstrap): string {
   if (!boot.auth || !existsSync(boot.tokenFile)) return "";
-  return `\nsign in: ${urlOf(boot)}/?token=${readFileSync(boot.tokenFile, "utf8").trim()}  (from another computer, replace the host with this machine's name)`;
+  return `\nsign in: ${urlOf(boot)}/?token=${readFileSync(boot.tokenFile, "utf8").trim()}  (${isHttps(boot) ? "in the browser, replace the host with a name your certificate covers" : "from another computer, replace the host with this machine's name"})`;
+}
+
+// Asks only whether something answers and sends no token, so a private CA or a hostname-only certificate must not fail it.
+function answeringHttps(url: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const probe = request(url, { agent: false, rejectUnauthorized: false, signal: AbortSignal.timeout(1000) }, (res) => {
+      res.destroy();
+      resolve(true);
+    });
+    probe.on("error", () => resolve(false));
+    probe.end();
+  });
 }
 
 async function answering(boot: Bootstrap): Promise<boolean> {
+  if (isHttps(boot)) return answeringHttps(urlOf(boot));
   try {
     await fetch(urlOf(boot), { signal: AbortSignal.timeout(1000) });
     return true;
