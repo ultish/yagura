@@ -15,6 +15,8 @@ export interface Bootstrap {
   port: number;
   tokenFile: string;
   auth: boolean;
+  httpsCert?: string;
+  httpsKey?: string;
 }
 
 const BootstrapFile = z
@@ -25,6 +27,8 @@ const BootstrapFile = z
     port: z.number().int().positive(),
     token_file: z.string(),
     auth: z.union([z.boolean(), z.enum(["on", "off"])]),
+    https_cert: z.string(),
+    https_key: z.string(),
   })
   .partial();
 
@@ -41,6 +45,8 @@ export function loadBootstrap(env: NodeJS.ProcessEnv = process.env): Bootstrap {
     port: env.YAGURA_PORT ? Number(env.YAGURA_PORT) : (file.port ?? 7300),
     tokenFile: env.YAGURA_TOKEN_FILE ?? file.token_file ?? join(home, "token"),
     auth: env.YAGURA_AUTH !== undefined ? env.YAGURA_AUTH !== "off" : file.auth !== false && file.auth !== "off",
+    httpsCert: env.YAGURA_HTTPS_CERT || file.https_cert,
+    httpsKey: env.YAGURA_HTTPS_KEY || file.https_key,
   };
 }
 

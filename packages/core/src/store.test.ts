@@ -423,6 +423,18 @@ describe("bootstrap", () => {
     expect(b.skillsDir).toMatch(/plugins\/yagura$/);
   });
 
+  it("takes the HTTPS files from the environment over yagura.yaml, and has none by default", () => {
+    const home = mkdtempSync(join(tmpdir(), "yagura-home-"));
+    const unset = loadBootstrap({ YAGURA_HOME: home });
+    expect([unset.httpsCert, unset.httpsKey]).toEqual([undefined, undefined]);
+    writeFileSync(join(home, "yagura.yaml"), "https_cert: /etc/y/cert.pem\nhttps_key: /etc/y/key.pem\n");
+    expect(loadBootstrap({ YAGURA_HOME: home })).toMatchObject({ httpsCert: "/etc/y/cert.pem", httpsKey: "/etc/y/key.pem" });
+    expect(loadBootstrap({ YAGURA_HOME: home, YAGURA_HTTPS_CERT: "/tmp/other.pem" })).toMatchObject({
+      httpsCert: "/tmp/other.pem",
+      httpsKey: "/etc/y/key.pem",
+    });
+  });
+
   it("requires auth unless YAGURA_AUTH=off or yaml says auth: off", () => {
     const home = mkdtempSync(join(tmpdir(), "yagura-home-"));
     expect(loadBootstrap({ YAGURA_HOME: home }).auth).toBe(true);

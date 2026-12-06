@@ -91,9 +91,24 @@ All settings are on the Settings page. Models default to the `claude` default. T
 
 The daemon listens on localhost. To open it from another machine, start it with `YAGURA_BIND=<hostname>` (or `0.0.0.0`) and `YAGURA_PORT`, and open that port in the firewall. Beyond localhost every request needs the token in `$YAGURA_HOME/token`; there is no user account. The dashboard shows a sign-in screen where you paste it, and the browser remembers it. `yagura start` and `yagura status` also print a link with the token in it. To turn the token off, start the daemon with `YAGURA_AUTH=off` (or set `auth: off` in `yagura.yaml`; the environment variable wins). The API then accepts requests without a token, the dashboard opens without the sign-in screen, and `yagura start` and `yagura status` print no sign-in link. The daemon logs a warning at startup when auth is off and it listens beyond localhost. The risk: anyone who can reach the port can read and change everything yagura manages, including running agents with your credentials. Use it only on a network you trust completely. The default stays token-required.
 
-Browser notifications need HTTPS, or Chrome's `unsafely-treat-insecure-origin-as-secure` flag for that address.
+Browser notifications need HTTPS (see below), or Chrome's `unsafely-treat-insecure-origin-as-secure` flag for that address.
 
 `yagura start` keeps running after you close the terminal. On a Mac, wrap it as `caffeinate -is yagura daemon` to keep the machine awake. For systemd, run `yagura daemon` in a user service.
+
+### HTTPS
+
+The daemon can serve HTTPS itself, with no reverse proxy. Point it at two PEM files, either with environment variables or in `$YAGURA_HOME/yagura.yaml` (the environment variable wins):
+
+| Environment variable | `yagura.yaml` | File                                                                                                         |
+| -------------------- | ------------- | ------------------------------------------------------------------------------------------------------------ |
+| `YAGURA_HTTPS_CERT`  | `https_cert`  | The certificate. If your issuer uses intermediates, put the full chain in this file, your certificate first. |
+| `YAGURA_HTTPS_KEY`   | `https_key`   | Its private key, without a passphrase.                                                                       |
+
+With both set, `YAGURA_PORT` answers HTTPS only. With neither, it answers plain HTTP. With one of the two, or a file the daemon cannot use, it exits and says which setting is wrong. Token rules are the same either way. Set the variables for `yagura status` too, or use `yagura.yaml`, so that it knows the address is `https://`.
+
+- The browser must trust the certificate's issuer. For a private CA, install its root certificate on each machine that opens the dashboard, and open the dashboard by a name the certificate covers.
+- The daemon reads the files at startup. After you renew the certificate, run `yagura restart`.
+- Set `yagura.url` to the `https://` address, for example `yagura set yagura.url '"https://yagura.corp.example.com:7300"'`.
 
 ### Giving the dashboard a name
 
@@ -110,6 +125,8 @@ http://yagura {
   reverse_proxy 127.0.0.1:7300
 }
 ```
+
+**Warning:** a daemon bound to localhost asks for no token, so anyone who can reach the proxy has full control of yagura, including running agents with your credentials. Put authentication on the proxy, or let only people you trust reach it.
 
 With nginx on RHEL, SELinux also needs `sudo setsebool -P httpd_can_network_connect 1` before it can proxy to a local port. To listen on 80 directly, run `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80`, save the same line in a file under `/etc/sysctl.d/`, and start yagura with `YAGURA_PORT=80`.
 

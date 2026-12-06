@@ -185,7 +185,7 @@ const USAGE = `yagura — agent orchestration
   yagura stop                            stop the background daemon
   yagura restart                         stop it, then start it
   yagura status                          whether it runs, its pid, URL, and log
-  yagura daemon [--debug]                run yagura in this terminal for every active project and serve the API (YAGURA_BIND/YAGURA_PORT); --debug (or YAGURA_DEBUG=1) also logs every git, gh and glab call, agent start and exit, evidence run, API change, and quiet poll
+  yagura daemon [--debug]                run yagura in this terminal for every active project and serve the API (YAGURA_BIND/YAGURA_PORT; HTTPS with YAGURA_HTTPS_CERT/YAGURA_HTTPS_KEY); --debug (or YAGURA_DEBUG=1) also logs every git, gh and glab call, agent start and exit, evidence run, API change, and quiet poll
   yagura drive <project>                 plan and run workers until nothing is left to do (without a daemon)
   yagura import <old home>               copy settings, repos, environments, templates, and conversations from an old home (projects and units stay behind)
   yagura andon <project> --reason <text> | --clear
