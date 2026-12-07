@@ -2439,7 +2439,7 @@ main.talk {
   flex-direction: column;
 }
 .talk-side {
-  width: 300px;
+  width: clamp(300px, 16.4vw, 420px);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -2447,6 +2447,10 @@ main.talk {
   overflow-x: hidden;
   overflow-y: auto;
   overflow-wrap: anywhere;
+}
+.talk-ledger .gh,
+.talk-bare-ledger .gh {
+  flex-wrap: wrap;
 }
 .talk-list {
   border-right: 1px solid var(--line);
