@@ -123,7 +123,7 @@ export function find(db: Db, query: string): FindResult {
   const messages = wordsClause("m.body", words);
   for (const r of db
     .prepare(
-      `SELECT m.id, m.thread_id, m.role, m.body, t.title FROM thread_messages m JOIN threads t ON t.id = m.thread_id WHERE ${messages.sql} ORDER BY m.id DESC LIMIT ${PER_KIND}`,
+      `SELECT m.id, m.thread_id, m.role, m.body, t.title FROM thread_messages m JOIN threads t ON t.id = m.thread_id WHERE m.withdrawn_at IS NULL AND (${messages.sql}) ORDER BY m.id DESC LIMIT ${PER_KIND}`,
     )
     .all(...messages.args) as Row[])
     hits.push({

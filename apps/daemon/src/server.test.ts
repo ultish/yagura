@@ -689,6 +689,33 @@ describe("watchman API", () => {
       expect(listMessages(db, thread.id).some((m) => m.body.includes("zulu"))).toBe(false);
     });
 
+    it("withdraws the running turn's message, keeps a queued one cancellable, and says when it is too late", async () => {
+      const a = createApp({ db, boot, token: "secret", adapters: fakeAdapters });
+      const thread = createThread(db, { title: "line one", autonomy: "propose" });
+      const first = addMessage(db, { threadId: thread.id, role: "human", body: "line one\nline two" });
+      const turn = beginTurn(db, thread.id, first.id, join(boot.home, "w.jsonl"));
+      const busy = (await (await send(a, thread.id, "behind it")).json()) as { turnId: number };
+      expect(busy.turnId).toBe(turn);
+      const withdraw = () => a.request(`/api/watchman-turns/${turn}/withdraw`, { method: "POST", headers: auth });
+
+      const res = await withdraw();
+      expect(await res.json()).toEqual({ texts: ["line one\nline two"] });
+      const view = (await (await a.request(`/api/threads/${thread.id}`, { headers: auth })).json()) as {
+        turnId: number | null;
+        queued: number[];
+        messages: { id: number; body: string }[];
+      };
+      expect(view.turnId).toBeNull();
+      expect(view.messages.map((m) => m.body)).toEqual(["behind it"]);
+      expect(view.queued).toEqual([view.messages[0]!.id]);
+
+      const late = await withdraw();
+      expect(late.status).toBe(409);
+      expect(((await late.json()) as { error: string }).error).toMatch(/too late/);
+      expect((await cancel(a, thread.id, view.queued[0]!)).status).toBe(200);
+      expect(listMessages(db, thread.id)).toEqual([]);
+    });
+
     it("refuses a message a turn is already running or has answered", async () => {
       const a = createApp({ db, boot, token: "secret", adapters: fakeAdapters });
       const thread = createThread(db, { title: "t", autonomy: "propose" });

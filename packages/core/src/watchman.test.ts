@@ -20,12 +20,24 @@ import { layout } from "./paths.js";
 import { applyProposal, proposalRoutes, proposedStanding } from "./proposal.js";
 import { editSpec, parseSpec, relevantSections, renderSpec } from "./spec.js";
 import { addProject, addRepo, getEnvironment, getProject, getRepo, listGates, listUnits, openStore, type Db } from "./store.js";
-import { createThread, getProposal, getThread, linkThreadProject, listDecisions, listMessages, listProposals, listQuestions } from "./threads.js";
+import {
+  createThread,
+  getProposal,
+  getThread,
+  linkThreadProject,
+  listDecisions,
+  listMessages,
+  listProposals,
+  listQuestions,
+  searchMessages,
+} from "./threads.js";
 import {
   assembleContext,
   clearWatchmanSession,
   parseReply,
   queueMessage,
+  runQueuedTurns,
+  withdrawTurn,
   renderWatchmanBrief,
   runWatchmanTurn,
   storeTurn,
@@ -564,6 +576,59 @@ describe("watchman turns", () => {
       expect(prompts()[1]).toMatchObject({ resumed: false });
       expect(sessions().map((x) => x.reason)).toEqual(["rolled", null]);
       expect(listMessages(db, t.id)[2]!.body).toMatch(/^New session: the last one reached 160k tokens of context \(it rolls at 150k\)/);
+    });
+
+    const startTurn = async (threadId: number, text: string) => {
+      process.env.FAKE_DELAY_MS = "20000";
+      const done = runWatchmanTurn(ctx, threadId, text);
+      let running = runningTurn(db, threadId);
+      for (let i = 0; i < 200 && !running?.pid; i++) {
+        await new Promise((r) => setTimeout(r, 20));
+        running = runningTurn(db, threadId);
+      }
+      delete process.env.FAKE_DELAY_MS;
+      return { done, id: running!.id };
+    };
+
+    it("withdraws what a running turn was answering, and the next turn never sees it even though a session was being resumed", async () => {
+      const t = createThread(db, { title: "t" });
+      await runWatchmanTurn(ctx, t.id, "prototype a chain");
+      const turn = await startTurn(t.id, "delete the zulu table\nand all of its backups");
+      queueMessage(db, t.id, "queued after");
+
+      expect(withdrawTurn(db, turn.id)).toEqual(["delete the zulu table\nand all of its backups"]);
+      expect((await turn.done).reply).toBeNull();
+      expect(listMessages(db, t.id).map((m) => m.role)).toEqual(["human", "watchman", "human"]);
+      expect(listMessages(db, t.id).at(-1)!.body).toBe("queued after");
+      expect(searchMessages(db, "zulu")).toEqual([]);
+
+      const resent = await runWatchmanTurn(ctx, t.id, "ignore timestamps");
+      expect(resent.problem).toBeNull();
+      const last = prompts().at(-1)!;
+      expect(last.resumed).toBe(false);
+      expect(last.prompt).toContain("## THE MESSAGE TO ANSWER\n[human #" + resent.human.id + "]\nignore timestamps");
+      expect(last.prompt).not.toContain("zulu");
+    });
+
+    it("returns every message one turn took, in order", async () => {
+      const t = createThread(db, { title: "t" });
+      queueMessage(db, t.id, "first part");
+      queueMessage(db, t.id, "second part");
+      process.env.FAKE_DELAY_MS = "20000";
+      const done = runQueuedTurns(ctx, t.id);
+      const id = runningTurn(db, t.id)!.id;
+      delete process.env.FAKE_DELAY_MS;
+      expect(withdrawTurn(db, id)).toEqual(["first part", "second part"]);
+      await done;
+      expect(listMessages(db, t.id)).toEqual([]);
+    });
+
+    it("says it is too late once the reply is stored, and keeps both", async () => {
+      const t = createThread(db, { title: "t" });
+      await runWatchmanTurn(ctx, t.id, "prototype a chain");
+      const id = listTurns(db)[0]!.id;
+      expect(() => withdrawTurn(db, id)).toThrow(/too late/);
+      expect(listMessages(db, t.id).map((m) => m.role)).toEqual(["human", "watchman"]);
     });
 
     it("retries rejected records inside the session with only the reason", async () => {

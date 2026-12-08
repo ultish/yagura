@@ -207,7 +207,7 @@ function Message({
           {clock(m.createdAt)}
         </div>
         {queued && (
-          <div style={{ fontSize: 11, marginTop: 3, color: "var(--amber)" }} title="Sent while the watchman was replying; it is answered right after this turn">
+          <div style={{ fontSize: 11, marginTop: 3, color: "var(--amber)" }} title="Sent while the watchman was replying and not read yet">
             queued
             <button
               type="button"
@@ -232,21 +232,39 @@ function Message({
   );
 }
 
+// Text taken back from the conversation goes ahead of what is already typed: it was written first.
+const joinText = (...parts: string[]) => parts.filter((p) => p.trim()).join("\n\n");
+
 export function Composer({
   threadId,
   busy,
+  turnId,
+  returned,
   initial,
   draftKey,
   onSent,
+  onStopped,
 }: {
   threadId: number | null;
   busy: boolean;
+  turnId: number | null;
+  returned: { text: string } | null;
   initial: string;
   draftKey: number;
   onSent: (sent: { threadId: number; created: boolean; messageId: number }) => void;
+  onStopped: () => void;
 }) {
   const [text, setText] = useState(initial);
   const action = useAction();
+  const stop = useAction();
+  const stopAndEdit = () =>
+    stop.run(async () => {
+      const { texts } = await api<{ texts: string[] }>(`/api/watchman-turns/${turnId}/withdraw`, { body: {} }).finally(onStopped);
+      setText((typed) => joinText(...texts, typed));
+    });
+  useEffect(() => {
+    if (returned) setText((typed) => joinText(returned.text, typed));
+  }, [returned]);
   // A touch screen would open its keyboard the moment the page loads.
   const touch = useMediaQuery("(pointer: coarse)");
   useEffect(() => {
@@ -254,6 +272,7 @@ export function Composer({
   }, [initial, draftKey]);
   const send = () =>
     action.run(async () => {
+      void stop.run(async () => {});
       const view = await api<ThreadView>(threadId === null ? "/api/threads" : `/api/threads/${threadId}/messages`, { body: { message: text } });
       setText("");
       onSent({ threadId: view.thread.id, created: threadId === null, messageId: Math.max(0, ...view.messages.map((m) => m.id)) });
@@ -263,7 +282,18 @@ export function Composer({
       {busy && (
         <div className="mono" style={{ fontSize: 12, color: "var(--amber)", display: "flex", gap: 8, alignItems: "center", marginBottom: 8 }}>
           <span className="pulse" style={{ width: 8, height: 8, borderRadius: 4, background: "var(--lamp)" }} />
-          the watchman is replying… messages you send now are answered next
+          <span style={{ flexGrow: 1 }}>the watchman is replying… messages you send now are answered next</span>
+          {turnId !== null && (
+            <button
+              type="button"
+              className="btn sm"
+              disabled={stop.busy}
+              title="Stop this reply and put the message it was answering back in the box"
+              onClick={() => void stopAndEdit()}
+            >
+              Stop and edit
+            </button>
+          )}
         </div>
       )}
       <MentionInput
@@ -275,9 +305,9 @@ export function Composer({
         disabled={action.busy}
         autoFocus={!touch}
       />
-      {action.error && (
-        <div className="s-bell" style={{ fontSize: 13, marginTop: 6 }}>
-          {action.error}
+      {(action.error || stop.error) && (
+        <div className="s-bell" role="alert" style={{ fontSize: 13, marginTop: 6 }}>
+          {action.error ?? stop.error}
         </div>
       )}
     </div>
@@ -329,11 +359,13 @@ export function Messages({
   view,
   target = null,
   onEdit,
+  onReturn,
 }: {
   threadId: number;
   view: { data: ThreadView | null; error: string | null; reload: () => void };
   target?: number | null;
   onEdit: (text: string) => void;
+  onReturn: (text: string) => void;
 }) {
   const cancel = useAction();
   const projects = useApi<ProjectSummary[]>("/api/projects");
@@ -376,6 +408,7 @@ export function Messages({
             onCancel={() =>
               cancel.run(async () => {
                 await api(`/api/threads/${threadId}/messages/${m.id}`, { method: "DELETE" });
+                onReturn(m.body);
                 view.reload();
               })
             }

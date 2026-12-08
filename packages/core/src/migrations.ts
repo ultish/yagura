@@ -39,6 +39,8 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   // Where a repo lives under the home (repos/<id>), so the watchman, the dashboard, and agents can say it. Existing repos get the new layout's path; the daemon moves their folders there when it starts.
   { version: 9, sql: "ALTER TABLE repos ADD COLUMN path TEXT NOT NULL DEFAULT ''; UPDATE repos SET path = 'repos/' || id;" },
+  // A message the developer took back to edit. The row stays because its turn refers to it, and so that its id is never given to a later message.
+  { version: 10, sql: "ALTER TABLE thread_messages ADD COLUMN withdrawn_at TEXT;" },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1)?.version ?? 1;

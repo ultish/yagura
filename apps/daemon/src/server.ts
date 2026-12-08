@@ -43,6 +43,9 @@ import {
   queueMessage,
   queuedMessages,
   cancelQueuedMessage,
+  withdrawTurn,
+  lastTurnWithdrawn,
+  NotWithdrawable,
   NotQueued,
   clearWatchmanSession,
   currentSession,
@@ -357,6 +360,14 @@ export function createApp(opts: ServerOptions): Hono {
   app.post("/api/watchman-turns/:id/stop", (c) => {
     const stopped = stopTurn(db, Number(c.req.param("id")));
     return stopped ? c.json({ stopped }) : c.json({ error: "that watchman turn is not running" }, 409);
+  });
+  app.post("/api/watchman-turns/:id/withdraw", (c) => {
+    try {
+      return c.json({ texts: withdrawTurn(db, Number(c.req.param("id"))) });
+    } catch (e) {
+      if (e instanceof NotWithdrawable) return c.json({ error: e.message }, 409);
+      throw e;
+    }
   });
   app.get("/api/agents", (c) => {
     const rows = db
@@ -845,6 +856,7 @@ export function createApp(opts: ServerOptions): Hono {
     thread: getThread(db, id),
     projects: getThread(db, id).projects.map((p) => projectSummary(db, p)),
     busy: busy(id),
+    turnId: runningTurn(db, id)?.id ?? null,
     messages: listMessages(db, id),
     decisions: listDecisions(db, id),
     questions: listQuestions(db, id),
@@ -856,7 +868,7 @@ export function createApp(opts: ServerOptions): Hono {
         : null;
     })(),
     sessionStarts: sessionStarts(db, id),
-    queued: busy(id) ? queuedMessages(db, id).map((m) => m.id) : [],
+    queued: busy(id) || lastTurnWithdrawn(db, id) ? queuedMessages(db, id).map((m) => m.id) : [],
   });
   const clearSession = (id: number) => {
     if (busy(id)) return false;
