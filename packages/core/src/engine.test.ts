@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -73,8 +74,19 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  for (const k of ["FAKE_PR_MERGED_BY_HAND", "FAKE_GH_BIN", "FAKE_JUDGE_CHANGES", "FAKE_BASE_MOVE", "FAKE_JUDGE", "FAKE_WORKER_STUCK", "FAKE_DOCTOR"])
+  for (const k of [
+    "FAKE_PR_MERGED_BY_HAND",
+    "FAKE_GH_BIN",
+    "FAKE_JUDGE_CHANGES",
+    "FAKE_BASE_MOVE",
+    "FAKE_JUDGE",
+    "FAKE_WORKER_STUCK",
+    "FAKE_DOCTOR",
+    "FAKE_JUDGE_LEAVES",
+    "FAKE_PIDS",
+  ])
     delete process.env[k];
+  execFileSync("chmod", ["-R", "u+w", root]);
 });
 
 let ghState: string;
@@ -199,6 +211,42 @@ describe("Engine", () => {
     expect(getUnit(db, a!.id).mergedSha).toBe(pr.mergeCommit);
     expect(await git(["log", "-1", "--format=%s", pr.mergeCommit], { gitDir: origin })).toBe("merged by hand");
     expect(db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'engine.error'").get()).toEqual({ n: 0 });
+  }, 60_000);
+
+  it("acts on the verdict when the judge's checkout cannot be removed, and starts the next round on a clean one", async () => {
+    onFakeGithub();
+    process.env.FAKE_JUDGE_LEAVES = "locked";
+    process.env.FAKE_JUDGE_CHANGES = "U2";
+    await new Engine(ctx, { projectId: project, tickMs: 50 }).runUntilIdle();
+
+    const u2 = workUnits().find((u) => u.seq === 2)!;
+    expect(states(u2.id)).toEqual(["building", "judging", "building", "judging", "ready", "merged"]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'engine.error'").get()).toEqual({ n: 0 });
+    const [first, second] = listAttempts(db, u2.id).filter((x) => x.role === "judge");
+    expect([first!.state, second!.state]).toEqual(["handed_off", "handed_off"]);
+    expect(existsSync(join(first!.worktreePath!, "locked/file"))).toBe(true);
+    expect(second!.worktreePath).not.toBe(first!.worktreePath);
+    const failed = db.prepare("SELECT data_json FROM events WHERE type = 'checkout.remove_failed' AND attempt_id = ?").get(first!.id) as { data_json: string };
+    expect(JSON.parse(failed.data_json).path).toBe(first!.worktreePath);
+  }, 60_000);
+
+  it("stops the processes a judge session and its runs left writing into the checkout", async () => {
+    process.env.FAKE_JUDGE_LEAVES = "processes";
+    process.env.FAKE_PIDS = join(root, "pids");
+    await new Engine(ctx, { projectId: project, tickMs: 50 }).runUntilIdle();
+    const pids = readFileSync(process.env.FAKE_PIDS, "utf8").trim().split("\n").map(Number);
+    expect(pids.length).toBeGreaterThanOrEqual(2);
+    const alive = pids.filter((pid) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    for (const pid of alive) process.kill(pid, "SIGKILL");
+    expect(alive).toEqual([]);
+    expect(workUnits().every((u) => u.state === "merged")).toBe(true);
   }, 60_000);
 
   it("sends a unit back to its own worker with the judge's findings, and merges it after the second judge approves", async () => {

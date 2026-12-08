@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, relative } from "node:path";
+import { stopProcessGroup } from "./cleanup.js";
 import type { Bootstrap } from "./config.js";
 import type { ArtifactId, AttemptId, ProjectId, Sha } from "./domain.js";
 import { git, headSha, restorePristine } from "./git.js";
@@ -66,6 +67,7 @@ export function runShell(
   cwd: string,
   env: NodeJS.ProcessEnv,
   timeoutSeconds: number,
+  opts: { reapLeftovers?: boolean } = {},
 ): Promise<{ exitCode: number | null; timedOut: boolean; stdout: Buffer; stderr: Buffer }> {
   return new Promise((resolve) => {
     const child = spawn("sh", ["-c", command], { cwd, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -91,8 +93,14 @@ export function runShell(
       kill("SIGTERM");
       setTimeout(() => kill("SIGKILL"), KILL_GRACE_MS).unref();
     }, timeoutSeconds * 1000);
-    child.on("close", (code) => {
+    // On exit, not close: a process left in the background can hold the output open, and close would wait for it.
+    let reaped = Promise.resolve();
+    child.on("exit", () => {
+      if (opts.reapLeftovers && child.pid) reaped = stopProcessGroup(child.pid);
+    });
+    child.on("close", async (code) => {
       clearTimeout(timer);
+      await reaped;
       resolve({ exitCode: code, timedOut, stdout: Buffer.concat(out), stderr: Buffer.concat(err) });
     });
   });
@@ -139,6 +147,7 @@ async function captureRun(db: Db, boot: Bootstrap, req: RunRequest): Promise<Evi
       YAGURA_SHA: sha,
     },
     req.timeoutSeconds ?? 300,
+    { reapLeftovers: attempt.role === "judge" },
   );
   const durationMs = Date.now() - started;
   if (attempt.role === "judge") await restorePristine(cwd, sha);

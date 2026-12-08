@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { removeCheckout } from "./cleanup.js";
 import type { Bootstrap } from "./config.js";
 import { TERMINAL_STATES, type RepoId, type UnitState } from "./domain.js";
 import { git, removeWorktree } from "./git.js";
@@ -10,7 +11,7 @@ import type { Db } from "./store.js";
 // Every attempt checks out the repo (a verification three times: head, trunk, and the pack), and nothing reads those
 // checkouts once the unit is finished: evidence is stored as artifacts, diffs come from the mirror, and a rework that
 // finds its worktree gone starts fresh. On a real repo each one is a full checkout, so they go as soon as the unit is done.
-export async function sweepWorktrees(db: Db, boot: Bootstrap): Promise<number> {
+export async function sweepWorktrees(db: Db, boot: Bootstrap, log: (line: string) => void = () => {}): Promise<number> {
   const reposRoot = join(boot.home, "repos");
   if (!existsSync(reposRoot)) return 0;
   const stateOf = db.prepare("SELECT state FROM units WHERE project_id = ? AND seq = ?");
@@ -26,8 +27,9 @@ export async function sweepWorktrees(db: Db, boot: Bootstrap): Promise<number> {
       if (row && !TERMINAL_STATES.has(row.state)) continue;
       const path = join(root, name);
       if (existsSync(mirror)) await removeWorktree(mirror, path).catch(() => undefined);
-      rmSync(path, { recursive: true, force: true });
-      removed++;
+      const error = await removeCheckout(path);
+      if (error === null) removed++;
+      else log(`✗ could not remove the checkout ${path}, will try again: ${error}`);
     }
     if (removed && existsSync(mirror)) await git(["worktree", "prune"], { gitDir: mirror }).catch(() => undefined);
   }

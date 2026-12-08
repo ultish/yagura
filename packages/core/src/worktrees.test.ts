@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -51,5 +51,29 @@ describe("sweepWorktrees", () => {
     expect(await sweepWorktrees(db, boot)).toBe(6);
     const left = names.filter((n) => existsSync(join(dir, n)));
     expect(left).toEqual(["my-proj-u3", "my-proj-u3.judge", "my-proj-u4", "my-proj-plan1"]);
+  });
+
+  it("removes the other checkouts when one cannot be removed, says so, and removes that one on a later sweep", async () => {
+    const home = mkdtempSync(join(tmpdir(), "yagura-sweep-"));
+    const boot = { home, skillsDir: "", bind: "", port: 0, tokenFile: "", auth: true } as Bootstrap;
+    const db = openStore(":memory:");
+    const dir = join(home, "repos", "r", "worktrees");
+    const names = ["gone-u1", "gone-u2", "gone-u3"];
+    for (const n of names) {
+      mkdirSync(join(dir, n, "sub"), { recursive: true });
+      writeFileSync(join(dir, n, "sub", "file"), "x");
+    }
+    const locked = join(dir, "gone-u2", "sub");
+    chmodSync(locked, 0o500);
+    const said: string[] = [];
+    try {
+      expect(await sweepWorktrees(db, boot, (line) => said.push(line))).toBe(2);
+      expect(names.filter((n) => existsSync(join(dir, n)))).toEqual(["gone-u2"]);
+      expect(said.join("\n")).toContain(join(dir, "gone-u2"));
+    } finally {
+      chmodSync(locked, 0o700);
+    }
+    expect(await sweepWorktrees(db, boot)).toBe(1);
+    expect(existsSync(join(dir, "gone-u2"))).toBe(false);
   });
 });
