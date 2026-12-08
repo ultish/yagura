@@ -184,6 +184,15 @@ describe("Ask the watch on a unit page", () => {
     expect(talkLink()).toBe("/talk/6");
   });
 
+  it("leaves the caret after the mention, on opening and on switching conversation", async () => {
+    say(5, "human", "@shop/U3 earlier");
+    await mount(null);
+    await click("Ask the watch");
+    expect([composer().selectionStart, composer().selectionEnd]).toEqual([9, 9]);
+    await click("New conversation");
+    expect([composer().selectionStart, composer().selectionEnd]).toEqual([9, 9]);
+  });
+
   it("starts a new conversation on request", async () => {
     say(5, "human", "@shop/U3 earlier");
     await mount(null);
