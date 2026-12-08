@@ -83,6 +83,7 @@ describe("store", () => {
     addGate(old, { projectId: "done" as ProjectId, kind: "report", question: "report", options: [] });
     old.prepare("UPDATE projects SET state = 'closed' WHERE id = 'done'").run();
     old.exec("ALTER TABLE repos DROP COLUMN path");
+    for (const t of ["attempts", "watchman_turns", "doctor_runs"]) old.exec(`ALTER TABLE ${t} DROP COLUMN context_estimated`);
     old.prepare("UPDATE schema_version SET version = 7").run();
     old.close();
     const upgraded = openStore(path);
@@ -204,6 +205,7 @@ describe("store", () => {
     });
     old.exec("ALTER TABLE units DROP COLUMN title");
     old.exec("ALTER TABLE repos DROP COLUMN path");
+    for (const t of ["attempts", "watchman_turns", "doctor_runs"]) old.exec(`ALTER TABLE ${t} DROP COLUMN context_estimated`);
     old.prepare("UPDATE schema_version SET version = 5").run();
     old.close();
     const upgraded = openStore(path);
