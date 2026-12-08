@@ -192,7 +192,8 @@ export type HarnessEvent =
   | { kind: "usage"; outputTokens: number; contextTokens: number }
   | { kind: "user_text"; text: string }
   | { kind: "final"; text: string; isError: boolean; stopReason: string | null; costUsd: number | null }
-  | { kind: "ignored"; type: string };
+  | { kind: "ignored"; type: string }
+  | { kind: "partial" };
 
 export interface Steer {
   id: number;

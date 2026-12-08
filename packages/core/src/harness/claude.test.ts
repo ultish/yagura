@@ -49,6 +49,7 @@ describe("claude command", () => {
         "--input-format",
         "stream-json",
         "--replay-user-messages",
+        "--include-partial-messages",
         "--permission-mode",
         "bypassPermissions",
         "--plugin-dir",
@@ -63,7 +64,7 @@ describe("claude command", () => {
 
   it("passes allowed and denied tools as one list each, always denies pull request commands, and lets only a worker push", () => {
     const run = { prompt: "p", bin: null, model: null, permissionMode: "dontAsk", pluginDirs: [], addDirs: ["/h/projects/a"], extraArgs: [] };
-    expect(claudeAdapter.command({ ...run, allowedTools: ["Skill", "Bash(yagura show:*)"], disallowedTools: ["Write", "Edit"] }).argv.slice(10)).toEqual([
+    expect(claudeAdapter.command({ ...run, allowedTools: ["Skill", "Bash(yagura show:*)"], disallowedTools: ["Write", "Edit"] }).argv.slice(11)).toEqual([
       "--add-dir",
       "/h/projects/a",
       "--allowed-tools",
@@ -181,5 +182,27 @@ describe("the watchman's tools (real transcripts, Haiku, dontAsk with yagura's a
     const events = read("claude-watchman-resume.jsonl");
     expect(events.filter((e) => e.kind === "session").map((e) => e.kind === "session" && e.sessionId)).toEqual([first?.kind === "session" && first.sessionId]);
     expect(calls(events)).toEqual(["Bash yagura git demo log -1 --pretty=format:%s: ran"]);
+  });
+});
+
+describe("partial messages", () => {
+  const usage = { input_tokens: 5, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 42 };
+  const stream = (event: object, parent: string | null = null) => JSON.stringify({ type: "stream_event", event, parent_tool_use_id: parent });
+
+  it("takes a request's input and cache tokens from the usage at the end of its response, and no output tokens", () => {
+    expect(parseClaudeLine(stream({ type: "message_delta", delta: {}, usage }))).toEqual([{ kind: "usage", outputTokens: 0, contextTokens: 1105 }]);
+  });
+
+  it("marks every other partial line, a subagent's usage included, as one not worth keeping", () => {
+    const lines = [
+      stream({ type: "message_start", message: { usage } }),
+      stream({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }),
+      stream({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "hi" } }),
+      stream({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: "{" } }),
+      stream({ type: "message_delta", delta: {}, usage: { output_tokens: 42 } }),
+      stream({ type: "message_delta", delta: {}, usage }, "toolu_sub"),
+      stream({ type: "message_stop" }),
+    ];
+    expect(lines.map((l) => parseClaudeLine(l))).toEqual(lines.map(() => [{ kind: "partial" }]));
   });
 });

@@ -83,6 +83,22 @@ async function startRound(unitId: UnitId, ctx: RunContext = { db, boot, adapters
 }
 
 describe("runWorkerRound", () => {
+  it("stores on the attempt the largest request an endpoint reports only at the end of each response", async () => {
+    const log = fileURLToPath(new URL("./harness/fixtures/claude-partial-zero-input.derived.jsonl", import.meta.url));
+    const replay: HarnessAdapter = { ...fake, command: () => ({ argv: ["/bin/cat", log], stdin: "" }) };
+    const unit = addUnit(db, {
+      projectId: project,
+      type: "work",
+      repoId: "testbed" as RepoId,
+      goal: "g",
+      acceptance: ["a"],
+      timeboxSeconds: 60,
+      maxAttempts: 1,
+    });
+    const attempt = await startRound(unit.id, { db, boot, adapters: { claude: replay }, cli });
+    expect(attempt.contextPeak).toBe(19577);
+  });
+
   it("runs an agent in the unit's own checkout and records a clean handoff", async () => {
     const { unit, attempt, paths } = await run("success");
     expect(unit.state).toBe("judging");
