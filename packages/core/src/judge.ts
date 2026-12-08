@@ -1,9 +1,10 @@
 import { readVerifyGuides, verifySection } from "./verify-guide.js";
 import { environmentSection } from "./actions.js";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { attemptRecorder, runAgentSession, write, type RunContext } from "./agent.js";
 import { checkoutUnit } from "./branch.js";
+import { removeCheckout } from "./cleanup.js";
 import { resolveSetting } from "./config.js";
 import type { Attempt, Sha, Unit, UnitId } from "./domain.js";
 import { baseWorktree, listEvidenceRuns } from "./evidence.js";
@@ -143,6 +144,27 @@ function changeRounds(db: Db, unitId: UnitId): number {
   return n;
 }
 
+// Removes a judge's head and base checkouts; false when either is left behind.
+async function removeCheckouts(db: Db, refs: Parameters<typeof recordEvent>[2], checkout: string): Promise<boolean> {
+  let gone = true;
+  for (const path of [checkout, baseWorktree(checkout)]) {
+    const error = await removeCheckout(path);
+    if (error === null) continue;
+    recordEvent(db, "checkout.remove_failed", refs, { path, error });
+    gone = false;
+  }
+  return gone;
+}
+
+// An earlier round's checkout that cannot be removed stays where it is for the sweeper, and this round takes the next name.
+async function clearedCheckout(db: Db, refs: Parameters<typeof recordEvent>[2], stem: string): Promise<string> {
+  for (let n = 1; n <= 20; n++) {
+    const checkout = n === 1 ? stem : `${stem}.${n}`;
+    if (await removeCheckouts(db, refs, checkout)) return checkout;
+  }
+  throw new Error(`could not clear a judge checkout at ${stem}, nor at 19 names after it`);
+}
+
 // One judge round of a judging unit: a fresh session on a fresh checkout of the head, then yagura acts on its verdict.
 export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<void> {
   const { db, boot } = ctx;
@@ -165,8 +187,8 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
   const baseSha = await resolveRef(mirror, `refs/remotes/origin/${unit.base ?? repo.defaultBranch}`);
   const diffBase = (await git(["merge-base", head, baseSha], { gitDir: mirror })) as Sha;
 
-  const checkout = `${paths.checkout(repo.id, project.id, unit.seq)}.judge`;
-  for (const dir of [checkout, baseWorktree(checkout)]) rmSync(dir, { recursive: true, force: true });
+  const refs = { projectId: project.id, unitId: unit.id };
+  const checkout = await clearedCheckout(db, refs, `${paths.checkout(repo.id, project.id, unit.seq)}.judge`);
   mkdirSync(dirname(checkout), { recursive: true });
   await checkoutUnit(mirror, checkout, unit.branch!);
   await git(["checkout", "--quiet", "--detach", head], { cwd: checkout });
@@ -223,6 +245,7 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
       cwd: checkout,
       env: {},
       timeboxSeconds: setting("timebox.judge_seconds"),
+      reapLeftovers: true,
       logPath: reminder ? paths.log(project.id, unit.seq, attempt.n).replace(/\.jsonl$/, ".resume.jsonl") : paths.log(project.id, unit.seq, attempt.n),
     });
   const first = await judge(brief, undefined);
@@ -240,7 +263,7 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
         stderrTail: session.stderrTail,
       });
   updateAttempt(db, attempt.id, { state: verdict ? "handed_off" : "failed", endedAt: now(), exitCode: session.exitCode, failureMode: mode });
-  for (const dir of [checkout, baseWorktree(checkout)]) rmSync(dir, { recursive: true, force: true });
+  await removeCheckouts(db, { ...refs, attemptId: attempt.id }, checkout);
   return applyVerdict(ctx, getUnit(db, unit.id), getAttempt(db, attempt.id));
 }
 

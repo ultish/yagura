@@ -455,7 +455,7 @@ export class Engine {
     if (this.inflight.size === 0) await reapLeases(this.db, this.ctx.boot);
     if (Date.now() - this.lastSweep > (this.opts.sweepMs ?? SWEEP_MS)) {
       this.lastSweep = Date.now();
-      const swept = await sweepWorktrees(this.db, this.ctx.boot);
+      const swept = await sweepWorktrees(this.db, this.ctx.boot, (line) => this.log(line));
       if (swept) this.log(`  removed ${swept} checkout(s) of finished units`);
     }
     const expired = await reapKept(this.db, this.ctx.boot);

@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
+import { stopProcessGroup } from "./cleanup.js";
 import type { Bootstrap } from "./config.js";
 import type { Attempt, HarnessEvent, ProjectId, Role, Unit } from "./domain.js";
 import type { HarnessAdapter, HarnessRun } from "./harness/adapter.js";
@@ -124,6 +125,8 @@ type SessionSpec = {
   env: Record<string, string>;
   timeboxSeconds: number;
   logPath: string;
+  // Stop what the session left running in its process group, for a checkout that is deleted when it ends.
+  reapLeftovers?: boolean;
 };
 
 const LIMIT_POLL_MS = 1000;
@@ -246,6 +249,11 @@ async function runOnce(
     setTimeout(() => killGroup("SIGKILL"), KILL_GRACE_MS).unref();
   }, s.timeboxSeconds * 1000);
 
+  let reaped = Promise.resolve();
+  child.on("exit", () => {
+    if (s.reapLeftovers && child.pid) reaped = stopProcessGroup(child.pid);
+  });
+
   let lineNo = -1;
   for await (const line of createInterface({ input: child.stdout })) {
     lineNo++;
@@ -292,6 +300,7 @@ async function runOnce(
       child.once("close", (code, signal) => resolve({ code, signal }));
     }
   });
+  await reaped;
   if (launchError) stderr = `${launchError}\n${stderr}`.slice(0, 4000);
   clearTimeout(timer);
   if (poll) clearInterval(poll);

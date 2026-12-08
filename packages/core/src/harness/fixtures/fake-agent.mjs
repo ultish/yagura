@@ -1,5 +1,5 @@
-import { execFileSync, execSync, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, execSync, spawn, spawnSync } from "node:child_process";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -306,6 +306,19 @@ async function engine(role) {
       const number = String(JSON.parse(readFileSync(process.env.FAKE_GH_STATE, "utf8")).prs.find((p) => p.head === branch).number);
       gh("ready", number);
       gh("merge", number, "--merge", "--subject", "merged by hand");
+    }
+    // FAKE_JUDGE_LEAVES=locked: the checkout holds a folder that cannot be deleted. FAKE_JUDGE_LEAVES=processes: the session and one of
+    // its runs leave a process writing into the checkout; their pids go to FAKE_PIDS.
+    if (process.env.FAKE_JUDGE_LEAVES === "locked") {
+      mkdirSync("locked", { recursive: true });
+      writeFileSync("locked/file", "x");
+      chmodSync("locked", 0o500);
+    }
+    if (process.env.FAKE_JUDGE_LEAVES === "processes") {
+      const writer = spawn("sh", ["-c", "i=0; while [ $i -lt 600 ]; do echo x >> leftover; i=$((i+1)); sleep 0.05; done"], { stdio: "ignore" });
+      writer.unref();
+      appendFileSync(process.env.FAKE_PIDS, `${writer.pid}\n`);
+      yg("evidence", "run", "--", `sleep 30 >/dev/null 2>&1 & echo $! >> '${process.env.FAKE_PIDS}'`);
     }
     if (asks && firstRound) {
       record([["judge", "changes", "--finding", `app:1 ${process.env.YAGURA_UNIT} must say it was fixed`]]);
