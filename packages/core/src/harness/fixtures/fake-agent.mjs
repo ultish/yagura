@@ -4,11 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const mode = process.env.FAKE_MODE;
-// FAKE_ZERO_USAGE: an endpoint that reports every input usage field as zero.
-const emit = (o) => {
-  if (process.env.FAKE_ZERO_USAGE && o.message?.usage) o.message.usage = { ...o.message.usage, input_tokens: 0 };
-  process.stdout.write(`${JSON.stringify(o)}\n`);
-};
+const emit = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
 
 // Records work the way a real agent does (§27): yagura commands through the CLI on PATH. A session without the CLI (tests of the
 // old parsers) gets null and reports in prose. FAKE_FORGET=<role> skips the commands until yagura's reminder resumes the session.
