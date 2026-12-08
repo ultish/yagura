@@ -24,6 +24,8 @@ export function Agents() {
   const [limit, setLimit] = useState(50);
   const { data, error, reload } = useApi<{ attempts: AgentRow[]; watchman: WatchmanTurnRow[]; caps: { maxParallelAgents: number; running: number } }>(
     `/api/agents?recent=${limit}`,
+    // A session's usage records no event, so nothing else would refresh a running agent's context.
+    { poll: 3000 },
   );
   const stop = useAction();
   const all = data?.attempts ?? [];

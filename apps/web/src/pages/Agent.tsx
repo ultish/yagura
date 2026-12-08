@@ -22,7 +22,7 @@ import { buildTimeline, type Step } from "../lib/timeline";
 import { OrderToggle, useTimeOrder } from "../ui/OrderToggle";
 import { Link } from "../ui/Link";
 import { PageHead } from "../ui/PageHead";
-import { contextShown } from "../lib/context";
+import { contextShown, contextUsed } from "../lib/context";
 import { RunningDot } from "../ui/Running";
 import { DiffView, RunView } from "../ui/evidence";
 import { NoteForm, useAction } from "../ui/rows";
@@ -427,7 +427,10 @@ const PROMPT_ROLE: Record<string, string> = { plan: "planner", work: "worker" };
 
 export function Agent({ attemptId }: { attemptId: number }) {
   const now = useNow(1000);
-  const { data: d, error } = useApi<AttemptDetail>(`/api/attempts/${attemptId}`);
+  // A session's usage records no event, so a running attempt is refetched to keep its context current.
+  const [running, setRunning] = useState(false);
+  const { data: d, error } = useApi<AttemptDetail>(`/api/attempts/${attemptId}`, { poll: running ? 3000 : undefined });
+  useEffect(() => setRunning(d?.attempt.state === "running"), [d]);
   const live = d?.attempt.state === "running" || d?.attempt.state === "queued";
   const lines = useLog(`/api/attempts/${attemptId}`, !!live);
   const timeline = useMemo(() => buildTimeline(lines), [lines]);
@@ -609,7 +612,7 @@ export function Agent({ attemptId }: { attemptId: number }) {
           }}
         >
           <div>
-            <Meter label="context" value={ctxPeak} max={window} text={`${tokens(ctxPeak)} of ${tokens(window)}`} />
+            <Meter label="context" value={ctxPeak} max={window} text={`${contextUsed(ctxPeak, tokens)} of ${tokens(window)}`} />
             <Meter label="timebox" value={elapsed} max={d.timeboxSeconds * 1000} text={`${duration(elapsed)} of ${duration(d.timeboxSeconds * 1000)}`} />
           </div>
           {d.kept.map((k) => (

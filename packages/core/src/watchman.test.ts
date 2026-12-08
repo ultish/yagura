@@ -159,6 +159,13 @@ describe("watchman turns", () => {
     expect(runs[0]!.prompt).toContain(`\`${join(boot.home, "projects")}/<project>/\` for each project in this thread`);
   });
 
+  it("stores on the turn the largest request an endpoint reports only at the end of each response", async () => {
+    ctx.adapters = { claude: { ...fake, command: () => ({ argv: ["/bin/cat", fixtures("claude-partial-zero-input.derived.jsonl")], stdin: "" }) } };
+    const t = createThread(db, { title: "t" });
+    await runWatchmanTurn(ctx, t.id, "hi");
+    expect(listTurns(db).map((turn) => turn.contextPeak)).toEqual([19577]);
+  });
+
   it("reports a turn that ended with an empty reply as no reply, storing nothing", async () => {
     const t = createThread(db, { title: "t" });
     const out = await runWatchmanTurn(ctx, t.id, "say nothing");

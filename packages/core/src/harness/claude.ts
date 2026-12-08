@@ -23,6 +23,8 @@ function limitEvent(info: RateLimitInfo | undefined, refused: boolean): HarnessE
   return { kind: "limit", status, resetsAt: typeof info?.resetsAt === "number" ? new Date(info.resetsAt * 1000).toISOString() : null };
 }
 
+const inputTokens = (u: Usage) => (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+
 export function parseClaudeLine(line: string): HarnessEvent[] {
   if (!line.trim()) return [];
   const o = JSON.parse(line) as Record<string, unknown>;
@@ -32,6 +34,13 @@ export function parseClaudeLine(line: string): HarnessEvent[] {
     const plugins: Record<string, string> = {};
     for (const p of (o.plugins as { name: string; version?: string }[] | undefined) ?? []) plugins[p.name] = p.version ?? "unknown";
     return [{ kind: "session", sessionId: String(o.session_id), model: (o.model as string) ?? null, plugins }];
+  }
+
+  // Some endpoints report input usage only here, at the end of a response. Output stays counted from the assistant lines.
+  if (o.type === "stream_event") {
+    const event = o.event as { type: string; usage?: Usage };
+    const contextTokens = event.type === "message_delta" && !parentId && event.usage ? inputTokens(event.usage) : 0;
+    return [contextTokens ? { kind: "usage", outputTokens: 0, contextTokens } : { kind: "partial" }];
   }
 
   if (o.type === "assistant") {
@@ -46,7 +55,7 @@ export function parseClaudeLine(line: string): HarnessEvent[] {
       events.push({
         kind: "usage",
         outputTokens: u.output_tokens ?? 0,
-        contextTokens: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0),
+        contextTokens: inputTokens(u),
       });
     // claude reports a refused request as an assistant message; a usage limit carries the window it hit.
     if (o.error === "rate_limit") events.push(limitEvent((o.api_error_params as { rate_limit_info?: RateLimitInfo } | undefined)?.rate_limit_info, true));
@@ -105,6 +114,7 @@ export const claudeAdapter: HarnessAdapter = {
       "--input-format",
       "stream-json",
       "--replay-user-messages",
+      "--include-partial-messages",
       "--permission-mode",
       run.permissionMode,
       ...run.pluginDirs.flatMap((d) => ["--plugin-dir", d]),

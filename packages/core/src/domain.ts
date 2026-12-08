@@ -384,7 +384,9 @@ export type HarnessEvent =
   | { kind: "final"; text: string; isError: boolean; stopReason: string | null; costUsd: number | null }
   // The account's usage window: `rejected` means the harness refused the request until `resetsAt` (ISO; null when it did not say).
   | { kind: "limit"; status: "allowed" | "allowed_warning" | "rejected"; resetsAt: string | null }
-  | { kind: "ignored"; type: string };
+  | { kind: "ignored"; type: string }
+  // A streaming fragment with nothing yagura needs: it is left out of the stored log.
+  | { kind: "partial" };
 
 const MENTION = /(?<![\w@])@(thread:\d+|repo:[a-z][a-z0-9-]*|[a-z][a-z0-9-]*(?:\/(?:U\d+(?:\.\d+)?|A\d+))?)/g;
 

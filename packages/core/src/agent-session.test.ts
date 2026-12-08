@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { runAgentSession, type SessionRecorder } from "./agent.js";
 import type { Bootstrap } from "./config.js";
@@ -91,5 +92,79 @@ describe("runAgentSession", () => {
       else process.env.CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH = before;
     }
     expect(readFileSync(join(root, "logs", "u2.1.stderr"), "utf8")).toBe("depth=1\n");
+  });
+});
+
+const fixture = (name: string) => fileURLToPath(new URL(`./harness/fixtures/${name}`, import.meta.url));
+
+async function replay(script: string, over: Partial<SessionRecorder> = {}) {
+  const root = mkdtempSync(join(tmpdir(), "yagura-session-"));
+  const boot: Bootstrap = { home: join(root, "home"), skillsDir: join(root, "skills"), bind: "", port: 0, tokenFile: "", auth: true };
+  const ctx = { db: openStore(layout(boot).db), boot, adapters: {}, cli: [] };
+  const bin = join(root, "claude");
+  writeFileSync(bin, `#!/bin/sh\n${script}\n`);
+  chmodSync(bin, 0o755);
+  const stored = { contextPeak: 0, tokensOut: 0 };
+  const logPath = join(root, "logs", "u1.1.jsonl");
+  await runAgentSession(ctx, {
+    recorder: { ...recorder, usage: (contextPeak, tokensOut) => Object.assign(stored, { contextPeak, tokensOut }), ...over },
+    adapter: claudeAdapter,
+    run: { prompt: "the brief", bin, model: null, permissionMode: "bypassPermissions", pluginDirs: [], addDirs: [], extraArgs: [] },
+    cwd: root,
+    env: {},
+    timeboxSeconds: 30,
+    logPath,
+  });
+  const lines = (path: string) => readFileSync(path, "utf8").split("\n").slice(0, -1);
+  return { stored, log: lines(logPath).map((l) => JSON.parse(l)), times: lines(join(root, "logs", "u1.1.times")) };
+}
+
+// The capture holds two requests: 2 + 7744 + 9597 = 17343 and 2 + 2234 + 17341 = 19577. Its result line adds them up to 36920.
+describe("context size from a claude log", () => {
+  it.each([
+    ["an endpoint that reports usage on assistant lines", "claude-partial.jsonl"],
+    ["an endpoint that reports zero input on assistant lines", "claude-partial-zero-input.derived.jsonl"],
+  ])("stores the largest single request for %s, and sums output tokens once", async (_, name) => {
+    const { stored, log, times } = await replay(`head -n1 >/dev/null\ncat '${fixture(name)}'`);
+    expect(stored).toEqual({ contextPeak: 19577, tokensOut: 20 });
+    expect(log.filter((l) => l.type === "stream_event").map((l) => l.event.type)).toEqual(["message_delta", "message_delta"]);
+    expect(log.map((l) => l.type).filter((t) => t !== "stream_event")).toEqual([
+      "system",
+      "system",
+      "assistant",
+      "rate_limit_event",
+      "user",
+      "system",
+      "assistant",
+      "result",
+    ]);
+    expect(times).toHaveLength(log.length);
+  });
+
+  it("stores no context size when only the result line has input usage", async () => {
+    const zeroed = `sed -e '/"type":"stream_event"/d' '${fixture("claude-partial-zero-input.derived.jsonl")}'`;
+    const { stored } = await replay(`head -n1 >/dev/null\n${zeroed}`);
+    expect(stored).toEqual({ contextPeak: 0, tokensOut: 20 });
+  });
+
+  it("points a delivered steering message at its line in the stored log, not in the harness's output", async () => {
+    const delta = JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "x" } } });
+    const echo = JSON.stringify({ type: "user", isReplay: true, message: { role: "user", content: [{ type: "text", text: "look left" }] } });
+    const done = JSON.stringify({ type: "result", result: "ok" });
+    const delivered: number[] = [];
+    let waiting = [{ id: 7, body: "look left" }];
+    const { log } = await replay(
+      `head -n1 >/dev/null\necho '{"type":"system","subtype":"status"}'\nhead -n1 >/dev/null\necho '${delta}'\necho '${delta}'\necho '${echo}'\necho '${done}'`,
+      {
+        steers: {
+          pending: () => waiting,
+          sent: () => (waiting = []),
+          delivered: (_, line) => delivered.push(line),
+          undelivered: () => {},
+        },
+      },
+    );
+    expect(delivered).toEqual([1]);
+    expect(log.map((l) => l.type)).toEqual(["system", "user", "result"]);
   });
 });

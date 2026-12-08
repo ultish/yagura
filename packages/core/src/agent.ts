@@ -256,15 +256,14 @@ async function runOnce(
 
   let lineNo = -1;
   for await (const line of createInterface({ input: child.stdout })) {
+    let events: HarnessEvent[] = [];
+    try {
+      events = s.adapter.parse(line);
+    } catch {}
+    if (events.some((e) => e.kind === "partial")) continue;
     lineNo++;
     appendFileSync(s.logPath, `${line}\n`);
     appendFileSync(logTimesPath(s.logPath), `${Date.now()}\n`);
-    let events: HarnessEvent[];
-    try {
-      events = s.adapter.parse(line);
-    } catch {
-      continue;
-    }
     for (const e of events) {
       if (e.kind === "session") {
         sessionId = e.sessionId;

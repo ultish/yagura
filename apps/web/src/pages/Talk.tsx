@@ -8,6 +8,7 @@ import { Composer, Messages, useFollowEnd } from "../ui/Conversation";
 import { Link } from "../ui/Link";
 import { Slideout } from "../ui/Slideout";
 import { useAction } from "../ui/rows";
+import { contextUsed } from "../lib/context";
 
 // An open conversation is alive (a filled lamp); a closed one is history (an empty ring).
 function StateDot({ open }: { open: boolean }) {
@@ -130,7 +131,7 @@ function ThreadControls({ threadId, v, busy, onChanged }: { threadId: number; v:
           style={{ fontSize: 12 }}
           title="The watchman's context at its last turn; a new session starts when it passes the roll point"
         >
-          session · {Math.round(v.session.contextPeak / 1000)}k of {Math.round(v.session.rollAt / 1000)}k
+          session · {contextUsed(v.session.contextPeak, (n) => `${Math.round(n / 1000)}k`)} of {Math.round(v.session.rollAt / 1000)}k
         </span>
       )}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
