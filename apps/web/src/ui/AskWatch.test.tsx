@@ -1,0 +1,221 @@
+// @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    disconnect() {}
+  },
+);
+Element.prototype.scrollTo = () => {};
+HTMLDialogElement.prototype.show = HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+  this.open = true;
+};
+HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+  this.open = false;
+};
+
+const { AskWatch } = await import("./AskWatch");
+const { parseMentions } = await import("@yagura/core/domain");
+
+interface Msg {
+  id: number;
+  threadId: number;
+  role: string;
+  body: string;
+}
+let messages: Msg[] = [];
+let proposals: object[] = [];
+let queued: number[] = [];
+let posts: { path: string; method: string; body: unknown }[] = [];
+
+const view = (id: number) => ({
+  thread: { id, title: `Talk ${id}`, state: "open", autonomy: "propose" },
+  busy: queued.length > 0,
+  projects: [],
+  messages: messages.filter((m) => m.threadId === id).map((m) => ({ ...m, createdAt: "2026-01-01T00:00:00Z", turnLog: null })),
+  decisions: [],
+  questions: [],
+  proposals: proposals.filter((p) => (p as { threadId: number }).threadId === id),
+  session: null,
+  sessionStarts: [],
+  queued,
+});
+
+const say = (threadId: number, role: string, body: string) => messages.push({ id: messages.length + 1, threadId, role, body });
+
+vi.stubGlobal("fetch", async (path: string, init: { method: string; body?: string }) => {
+  const body = init.body ? JSON.parse(init.body) : undefined;
+  if (init.method !== "GET") posts.push({ path, method: init.method, body });
+  let json: unknown = {};
+  let m: RegExpExecArray | null;
+  if ((m = /^\/api\/mentions\/([^/]+)\/messages$/.exec(path))) {
+    const token = decodeURIComponent(m[1]!);
+    json = messages
+      .filter((x) => parseMentions(x.body).includes(token))
+      .reverse()
+      .map((x) => ({ threadId: x.threadId, messageId: x.id }));
+  } else if (path === "/api/threads" && init.method === "POST") {
+    say(9, "human", body.message);
+    say(9, "watchman", "Looking at it now.");
+    json = view(9);
+  } else if ((m = /^\/api\/threads\/(\d+)\/messages$/.exec(path))) {
+    say(Number(m[1]), "human", body.message);
+    say(Number(m[1]), "watchman", "Noted.");
+    json = view(Number(m[1]));
+  } else if ((m = /^\/api\/threads\/(\d+)$/.exec(path))) json = view(Number(m[1]));
+  else if (path === "/api/projects") json = [];
+  else if (path.endsWith("/live-calls")) json = { calls: [], running: true };
+  return { ok: true, status: 200, json: async () => json };
+});
+
+let host: HTMLElement;
+let root: Root;
+
+const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+const panel = () => host.querySelector("dialog");
+const button = (name: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name)!;
+const click = async (name: string) => {
+  await act(async () => button(name).click());
+  await flush();
+};
+const composer = () => host.querySelector("textarea")!;
+const send = async (text: string) => {
+  const el = composer();
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, text);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => void el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  await flush();
+};
+const talkLink = () => [...host.querySelectorAll("a")].find((a) => a.textContent?.startsWith("Open on Talk"))!.getAttribute("href");
+
+const mount = async (origin: number | null) => {
+  await act(async () => root.render(createElement(AskWatch, { projectId: "shop", seq: 3, originThreadId: origin })));
+  await flush();
+};
+
+beforeEach(() => {
+  history.pushState(null, "", "/p/shop/u/3");
+  messages = [];
+  proposals = [];
+  queued = [];
+  posts = [];
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+describe("Ask the watch on a unit page", () => {
+  it("opens the latest conversation that mentions the unit, ahead of the one that started it", async () => {
+    say(4, "human", "how is @shop/U3 going?");
+    say(5, "human", "and @shop/U3 again");
+    say(6, "human", "about @shop/U30 only");
+    await mount(2);
+    expect(panel()).toBeNull();
+    await click("Ask the watch");
+    expect(talkLink()).toBe("/talk/5");
+    expect(panel()!.textContent).toContain("again");
+    expect(composer().value).toBe("@shop/U3 ");
+  });
+
+  it("falls back to the conversation whose proposal started the unit", async () => {
+    say(2, "watchman", "Here is the plan.");
+    await mount(2);
+    await click("Ask the watch");
+    expect(talkLink()).toBe("/talk/2");
+    expect(panel()!.textContent).toContain("Here is the plan.");
+  });
+
+  it("creates a new conversation on first send, shows the reply on the unit page, and returns to it", async () => {
+    await mount(null);
+    await click("Ask the watch");
+    expect(composer().value).toBe("@shop/U3 ");
+    expect(posts).toEqual([]);
+    await send("@shop/U3 why is it stuck?");
+    expect(posts).toEqual([{ path: "/api/threads", method: "POST", body: { message: "@shop/U3 why is it stuck?" } }]);
+    expect(panel()!.textContent).toContain("Looking at it now.");
+    expect(location.pathname).toBe("/p/shop/u/3");
+    await click("Close ask the watch");
+    expect(panel()).toBeNull();
+    await click("Ask the watch");
+    expect(talkLink()).toBe("/talk/9");
+  });
+
+  it("returns to the conversation sent to even when the message dropped the mention", async () => {
+    await mount(null);
+    await click("Ask the watch");
+    await send("a question with no mention");
+    await click("Close ask the watch");
+    await click("Ask the watch");
+    expect(talkLink()).toBe("/talk/9");
+  });
+
+  it("returns to a new conversation whose only mention is one of the unit's runs", async () => {
+    await mount(null);
+    await click("Ask the watch");
+    await send("@shop/U3.1 what failed in that attempt?");
+    await click("Close ask the watch");
+    await click("Ask the watch");
+    expect(talkLink()).toBe("/talk/9");
+  });
+
+  it("keeps to the conversation sent to until a newer message elsewhere mentions the unit", async () => {
+    say(4, "human", "@shop/U3 older");
+    say(5, "human", "@shop/U3 newer");
+    await mount(null);
+    await click("Ask the watch");
+    await send("About proposal 7: smaller please");
+    await click("Close ask the watch");
+    await click("Ask the watch");
+    expect(talkLink()).toBe("/talk/5");
+    await click("Close ask the watch");
+    say(6, "human", "@shop/U3 from another tab");
+    await click("Ask the watch");
+    expect(talkLink()).toBe("/talk/6");
+  });
+
+  it("leaves the caret after the mention, on opening and on switching conversation", async () => {
+    say(5, "human", "@shop/U3 earlier");
+    await mount(null);
+    await click("Ask the watch");
+    expect([composer().selectionStart, composer().selectionEnd]).toEqual([9, 9]);
+    await click("New conversation");
+    expect([composer().selectionStart, composer().selectionEnd]).toEqual([9, 9]);
+  });
+
+  it("starts a new conversation on request", async () => {
+    say(5, "human", "@shop/U3 earlier");
+    await mount(null);
+    await click("Ask the watch");
+    await click("New conversation");
+    expect(panel()!.textContent).not.toContain("earlier");
+    await send("@shop/U3 fresh");
+    expect(posts.map((p) => p.path)).toEqual(["/api/threads"]);
+    expect(talkLink()).toBe("/talk/9");
+  });
+
+  it("applies and edits a proposal, and cancels a queued message", async () => {
+    say(5, "watchman", "Proposal for @shop/U3");
+    say(5, "human", "waiting");
+    queued = [2];
+    proposals = [{ id: 7, threadId: 5, messageId: 1, state: "pending", body: { summary: "Add a retry" }, result: null }];
+    await mount(null);
+    await click("Ask the watch");
+    expect(panel()!.textContent).toContain("the watchman is replying");
+    await click("Go");
+    await click("cancel");
+    expect(posts.map((p) => `${p.method} ${p.path}`)).toEqual(["POST /api/proposals/7/apply", "DELETE /api/threads/5/messages/2"]);
+    await click("Edit");
+    expect(composer().value).toBe("About proposal 7: ");
+  });
+});

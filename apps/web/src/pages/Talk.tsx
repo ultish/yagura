@@ -1,239 +1,13 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { MessagesSquare, PanelRight } from "lucide-react";
-import { api, navigate, useApi, useQuery, type Proposal, type ProjectSummary, type Thread, type ThreadMessage, type ThreadView } from "../api";
-import { atEnd } from "../lib/follow";
-import { clock } from "../lib/format";
-import { Inline, Markdown } from "../lib/markdown";
+import { api, navigate, useApi, useQuery, type ProjectSummary, type Thread, type ThreadView } from "../api";
 import { needsYou } from "../lib/scene";
-import { hasStarted, startedBy } from "../lib/proposal-result";
+import { startedBy } from "../lib/proposal-result";
 import { PANELS, useMediaQuery } from "../lib/media";
+import { Composer, Messages, useFollowEnd } from "../ui/Conversation";
 import { Link } from "../ui/Link";
 import { Slideout } from "../ui/Slideout";
-import { MentionInput } from "../ui/MentionInput";
-import { LiveTurnCalls, TurnCallsFor } from "../ui/TurnCalls";
 import { useAction } from "../ui/rows";
-
-const ROLE = {
-  human: { label: "you", color: "var(--info)" },
-  watchman: { label: "watchman", color: "var(--amber)" },
-  system: { label: "yagura", color: "var(--pine)" },
-} as const;
-
-interface ProposalBody {
-  summary: string;
-  repos?: { id: string; description?: string; existing?: string; forge?: string; land?: string }[];
-  environments?: (
-    | { id: string; template: string; answers?: Record<string, string> }
-    | { id: string; provider?: string; capacity?: number; presets?: string[]; values?: { name: string; value: string }[] }
-  )[];
-  projects?: {
-    id: string;
-    goal: string;
-    predicate: string;
-    merge?: string;
-    minTier?: string;
-    after?: string[];
-    environment?: string | null;
-    units?: { key: string; title?: string; goal: string }[];
-  }[];
-  amend?: { project: string; units: { key: string; title?: string; goal: string }[] }[];
-}
-
-function Outcome({ result }: { result: unknown }) {
-  const s = startedBy(result);
-  if (!hasStarted(s)) return null;
-  return (
-    <div className="facts" style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--line2)" }}>
-      <span>Started:</span>
-      {s.projects.map((id) => (
-        <Link key={`p${id}`} to={`/p/${id}`}>
-          project {id}
-        </Link>
-      ))}
-      {s.units.map((u) => (
-        <Link key={`u${u.project}${u.seq}`} to={`/p/${u.project}/u/${u.seq}`}>
-          {u.project} U{u.seq}
-        </Link>
-      ))}
-      {s.environments.map((id) => (
-        <Link key={`e${id}`} to={`/e/${id}`}>
-          environment {id}
-        </Link>
-      ))}
-      {s.repos.map((id) => (
-        <Link key={`r${id}`} to={`/repos#${id}`}>
-          repo {id}
-        </Link>
-      ))}
-    </div>
-  );
-}
-
-function ProposalCard({ p, onEdit }: { p: Proposal & { routes?: Record<string, { text: string; ok: boolean }> }; onEdit: (text: string) => void }) {
-  const action = useAction();
-  const body = p.body as ProposalBody;
-  const pending = p.state === "pending";
-  const tone = pending ? "var(--bad-border)" : p.state === "applied" ? "var(--ok-border)" : "var(--btnline)";
-  return (
-    <div style={{ marginTop: 12, border: `1px solid ${tone}`, borderRadius: 6, padding: "14px 16px", background: "var(--bg)" }}>
-      <div className="mono" style={{ fontSize: 12, color: pending ? "var(--bell-text)" : p.state === "applied" ? "var(--pine)" : "var(--muted)" }}>
-        PROPOSAL {p.id} · {pending ? "WAITING FOR YOU" : p.state.toUpperCase()}
-      </div>
-      <div style={{ fontSize: 15, marginTop: 6 }}>
-        <Inline text={body.summary} />
-      </div>
-      <ul style={{ margin: "8px 0 0", paddingLeft: 18, fontSize: 14, display: "flex", flexDirection: "column", gap: 4 }}>
-        {body.repos?.map((r) => (
-          <li key={`r${r.id}`}>
-            {r.existing ? "existing" : "new"} repo <span className="mono">{r.id}</span>
-            {r.existing ? `: ${r.existing}` : r.description ? `: ${r.description}` : ""}
-            {r.forge ? ` · forge ${r.forge}` : r.land === "push" ? " · pushes to its default branch" : ""}
-          </li>
-        ))}
-        {body.environments?.map((e) => (
-          <li key={`e${e.id}`}>
-            environment <span className="mono">{e.id}</span>
-            {"template" in e ? (
-              <>
-                {" "}
-                from template <span className="mono">{e.template}</span>
-                {e.answers && Object.keys(e.answers).length ? (
-                  <div className="facts" style={{ marginTop: 2 }}>
-                    {Object.entries(e.answers).map(([k, v]) => (
-                      <span key={k} className="mono">
-                        {k}={v}
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-              </>
-            ) : (
-              <>
-                {" "}
-                ({e.provider ?? "local-process"}, {e.capacity ?? 1} {(e.capacity ?? 1) === 1 ? "slot" : "slots"})
-                <div className="facts" style={{ marginTop: 2 }}>
-                  {e.values?.map((v) => (
-                    <span key={v.name} className="mono">
-                      {v.name}={v.value}
-                    </span>
-                  ))}
-                  {e.presets?.map((p) => (
-                    <span key={p}>preset {p}</span>
-                  ))}
-                </div>
-              </>
-            )}
-          </li>
-        ))}
-        {body.projects?.map((pr) => (
-          <li key={`p${pr.id}`}>
-            project <b>{pr.id}</b>: <Inline text={pr.goal} />
-            <div className="facts" style={{ marginTop: 2 }}>
-              <span>
-                done when: <Inline text={pr.predicate} />
-              </span>
-              <span>merge {pr.merge ?? "human"}</span>
-              {p.routes?.[pr.id] && <span className={p.routes[pr.id]!.ok ? undefined : "s-bell"}>{p.routes[pr.id]!.text}</span>}
-              <span>≥ {pr.minTier ?? "unit-verified"}</span>
-              {pr.after?.length ? <span>after {pr.after.join(", ")}</span> : null}
-              {pr.units?.length ? <span>{pr.units.length} starting units</span> : null}
-            </div>
-          </li>
-        ))}
-        {body.amend?.map((a) =>
-          a.units.map((u) => (
-            <li key={`a${a.project}${u.key}`}>
-              {a.project} + <Inline text={u.title ?? u.goal} />
-            </li>
-          )),
-        )}
-      </ul>
-      {p.state === "applied" && <Outcome result={p.result} />}
-      {p.state === "failed" && (
-        <div className="s-bell" style={{ fontSize: 13, marginTop: 8 }}>
-          {String((p.result as { error?: string } | null)?.error ?? "failed")}
-        </div>
-      )}
-      {pending && (
-        <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-          <button className="btn bell" type="button" disabled={action.busy} onClick={() => action.run(() => api(`/api/proposals/${p.id}/apply`, { body: {} }))}>
-            Go
-          </button>
-          <button className="btn" type="button" onClick={() => onEdit(`About proposal ${p.id}: `)}>
-            Edit
-          </button>
-          <button className="btn" type="button" disabled={action.busy} onClick={() => action.run(() => api(`/api/proposals/${p.id}/discard`, { body: {} }))}>
-            Discard
-          </button>
-        </div>
-      )}
-      {action.error && (
-        <div className="s-bell" style={{ fontSize: 13, marginTop: 8 }}>
-          {action.error}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Message({
-  m,
-  proposals,
-  known,
-  queued,
-  target,
-  onEdit,
-  onCancel,
-}: {
-  target: boolean;
-  m: ThreadMessage;
-  proposals: Proposal[];
-  known: ReadonlySet<string>;
-  queued: boolean;
-  onEdit: (t: string) => void;
-  onCancel: () => void;
-}) {
-  const r = ROLE[m.role];
-  return (
-    <div
-      id={`m${m.id}`}
-      className="talk-msg"
-      style={{
-        padding: "14px 0",
-        borderTop: "1px solid var(--line2)",
-        ...(target ? { boxShadow: "inset 3px 0 0 var(--lamp)", paddingLeft: 12, background: "var(--mention-bg)" } : {}),
-      }}
-    >
-      <div className="mono talk-msg-who" style={{ fontSize: 12, color: r.color, paddingTop: 3 }}>
-        {r.label}
-        <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
-          {clock(m.createdAt)}
-        </div>
-        {queued && (
-          <div style={{ fontSize: 11, marginTop: 3, color: "var(--amber)" }} title="Sent while the watchman was replying; it is answered right after this turn">
-            queued
-            <button
-              type="button"
-              className="btn"
-              style={{ marginLeft: 6, fontSize: 11, padding: "0 6px" }}
-              title="Remove this message before the watchman reads it"
-              onClick={onCancel}
-            >
-              cancel
-            </button>
-          </div>
-        )}
-      </div>
-      <div className="talk-msg-body" style={{ fontSize: 15, lineHeight: 1.55, color: m.role === "system" ? "var(--soft)" : "var(--text)" }}>
-        {m.role === "watchman" && m.turnLog && <TurnCallsFor messageId={m.id} />}
-        <Markdown text={m.body} known={known} />
-        {proposals.map((p) => (
-          <ProposalCard key={p.id} p={p} onEdit={onEdit} />
-        ))}
-      </div>
-    </div>
-  );
-}
 
 // An open conversation is alive (a filled lamp); a closed one is history (an empty ring).
 function StateDot({ open }: { open: boolean }) {
@@ -519,63 +293,6 @@ function Ledger({ v, controls, bare }: { v: ThreadView; controls: ReactNode; bar
   );
 }
 
-function Composer({
-  threadId,
-  busy,
-  initial,
-  draftKey,
-  onSent,
-}: {
-  threadId: number | null;
-  busy: boolean;
-  initial: string;
-  draftKey: number;
-  onSent: () => void;
-}) {
-  const [text, setText] = useState(initial);
-  const action = useAction();
-  // A touch screen would open its keyboard the moment the page loads.
-  const touch = useMediaQuery("(pointer: coarse)");
-  useEffect(() => {
-    setText(initial);
-  }, [initial, draftKey]);
-  const send = () =>
-    action.run(async () => {
-      if (threadId === null) {
-        const r = await api<{ thread: Thread }>("/api/threads", { body: { message: text } });
-        navigate(`/talk/${r.thread.id}`);
-      } else await api(`/api/threads/${threadId}/messages`, { body: { message: text } });
-      setText("");
-      onSent();
-    });
-  return (
-    <div style={{ padding: "14px var(--talk-pad) 20px", borderTop: "1px solid var(--line)", flexShrink: 0, background: "var(--bg2)" }}>
-      {busy && (
-        <div className="mono" style={{ fontSize: 12, color: "var(--amber)", display: "flex", gap: 8, alignItems: "center", marginBottom: 8 }}>
-          <span className="pulse" style={{ width: 8, height: 8, borderRadius: 4, background: "var(--lamp)" }} />
-          the watchman is replying… messages you send now are answered next
-        </div>
-      )}
-      <MentionInput
-        value={text}
-        onChange={setText}
-        onSubmit={() => void send()}
-        label="Message the watchman"
-        placeholder="Message the watchman"
-        disabled={action.busy}
-        autoFocus={!touch}
-      />
-      {action.error && (
-        <div className="s-bell" style={{ fontSize: 13, marginTop: 6 }}>
-          {action.error}
-        </div>
-      )}
-    </div>
-  );
-}
-
-const SHOWN = 40;
-
 export function Talk({ threadId }: { threadId: number | null }) {
   const query = useQuery();
   const say = query.get("say") ?? "";
@@ -584,50 +301,15 @@ export function Talk({ threadId }: { threadId: number | null }) {
   const [panel, setPanel] = useState<"list" | "records" | null>(null);
   useEffect(() => setPanel(null), [threadId, narrow]);
   const busy = view.data?.busy ?? false;
-  const cancel = useAction();
-  const projects = useApi<ProjectSummary[]>("/api/projects");
-  const known = useMemo(() => new Set((projects.data ?? []).map((p) => p.project.id as string)), [projects.data]);
   const [draft, setDraft] = useState({ text: say, key: 0 });
-  const [all, setAll] = useState(false);
-  const column = useRef<HTMLDivElement>(null);
-  const following = useRef(true);
   // A link to one message (from search) opens the thread at that message, not at its end.
   const target = Number(query.get("m")) || null;
-  const loaded = !!view.data;
-  const pane = useRef<HTMLDivElement>(null);
-  const toEnd = () => pane.current?.scrollTo({ top: pane.current.scrollHeight });
-  useEffect(() => {
-    const el = pane.current;
-    if (!el) return;
-    const onScroll = () => {
-      following.current = atEnd({ scrollY: el.scrollTop, viewport: el.clientHeight, height: el.scrollHeight });
-    };
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
-  }, []);
-  // Every growth of the conversation (a reply, the watchman's live calls, a proposal) keeps the end in view while the reader follows it.
-  useEffect(() => {
-    following.current = !target;
-    if (target || !loaded || !column.current) return;
-    toEnd();
-    const watch = new ResizeObserver(() => following.current && toEnd());
-    watch.observe(column.current);
-    return () => watch.disconnect();
-  }, [threadId, target, loaded]);
-  // New data follows too: a background tab draws no frames, so the size watcher alone would only catch up when it is shown.
-  useLayoutEffect(() => {
-    if (following.current && !target) toEnd();
-  }, [view.data, target]);
-  useEffect(() => {
-    if (target && loaded) document.getElementById(`m${target}`)?.scrollIntoView({ block: "center" });
-  }, [target, loaded]);
+  const { pane, column, followEnd } = useFollowEnd(threadId, target, view.data);
   useEffect(() => {
     setDraft({ text: say, key: Date.now() });
   }, [say, threadId]);
 
   const v = view.data;
-  const older = target !== null && v !== null && !v.messages.slice(-SHOWN).some((m) => m.id === target);
-  const messages = v ? (all || older ? v.messages : v.messages.slice(-SHOWN)) : [];
   return (
     <main className="talk">
       {!narrow && <ThreadList current={threadId} />}
@@ -699,57 +381,7 @@ export function Talk({ threadId }: { threadId: number | null }) {
                 </div>
               )}
               <div ref={column} style={{ flexGrow: 1, padding: "0 var(--talk-pad)" }}>
-                {view.error && (
-                  <div className="s-bell" style={{ padding: "12px 0" }}>
-                    {view.error}
-                  </div>
-                )}
-                {v && v.messages.length > messages.length && (
-                  <button
-                    type="button"
-                    className="mono"
-                    onClick={() => setAll(true)}
-                    style={{ fontSize: 11.5, padding: "10px 0", background: "none", border: 0, color: "var(--amber)", cursor: "pointer" }}
-                  >
-                    {v.messages.length - messages.length} earlier messages · show
-                  </button>
-                )}
-                {messages.map((m) => (
-                  <Fragment key={m.id}>
-                    {v!.sessionStarts.indexOf(m.id) > 0 && (
-                      <div className="mono muted session-mark" role="separator">
-                        new session
-                      </div>
-                    )}
-                    <Message
-                      m={m}
-                      target={m.id === target}
-                      proposals={v!.proposals.filter((p) => p.messageId === m.id)}
-                      known={known}
-                      queued={v!.queued.includes(m.id)}
-                      onEdit={(t) => setDraft({ text: t, key: Date.now() })}
-                      onCancel={() =>
-                        cancel.run(async () => {
-                          await api(`/api/threads/${threadId}/messages/${m.id}`, { method: "DELETE" });
-                          view.reload();
-                        })
-                      }
-                    />
-                  </Fragment>
-                ))}
-                {cancel.error && (
-                  <div className="s-bell" style={{ fontSize: 13, padding: "6px 0" }}>
-                    {cancel.error}
-                  </div>
-                )}
-                {busy && threadId !== null && (
-                  <div style={{ display: "flex", gap: 16, padding: "14px 0", borderTop: "1px solid var(--line2)" }}>
-                    <div style={{ width: 86, flexShrink: 0 }} />
-                    <div style={{ flexGrow: 1, minWidth: 0 }}>
-                      <LiveTurnCalls threadId={threadId} />
-                    </div>
-                  </div>
-                )}
+                <Messages threadId={threadId} view={view} target={target} onEdit={(t) => setDraft({ text: t, key: Date.now() })} />
               </div>
             </>
           )}
@@ -759,9 +391,9 @@ export function Talk({ threadId }: { threadId: number | null }) {
           busy={busy}
           initial={draft.text}
           draftKey={draft.key}
-          onSent={() => {
-            following.current = true;
-            toEnd();
+          onSent={(sent) => {
+            if (sent.created) navigate(`/talk/${sent.threadId}`);
+            followEnd();
           }}
         />
       </section>

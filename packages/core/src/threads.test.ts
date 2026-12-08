@@ -93,7 +93,8 @@ describe("thread store", () => {
 describe("mentions", () => {
   it("links messages to the projects, units, and attempts they mention, and suggests completions", async () => {
     const { addRepo, addProject, addUnit, createAttempt } = await import("./store.js");
-    const { messagesMentioning, parseMentions, suggestMentions } = await import("./mentions.js");
+    const { messagesMentioning, suggestMentions } = await import("./mentions.js");
+    const { parseMentions } = await import("./domain.js");
     addRepo(db, { id: "r", url: "/r", defaultBranch: "main" });
     addProject(db, { id: "kafka-diff", name: "k", goal: "g", predicate: "p", repos: ["r" as never] });
     const u = addUnit(db, {
