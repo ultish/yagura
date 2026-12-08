@@ -13,8 +13,8 @@ describe("contextShown", () => {
 
 describe("contextText", () => {
   it("marks an estimate and only an estimate", () => {
-    expect(contextText(41000, true)).toBe("≈41k");
-    expect(contextText(41000, false)).toBe("41k");
+    expect(contextText(41000, true)).toBe("≈41.0k");
+    expect(contextText(41000, false)).toBe("41.0k");
     expect(contextText(0, true)).toBe("–");
   });
 });
