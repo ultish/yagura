@@ -54,6 +54,8 @@ export interface Proposal {
 
 type Row = Record<string, unknown>;
 
+export const UNTITLED = "New conversation";
+
 export function createThread(db: Db, t: { title: string; autonomy?: ThreadAutonomy }): Thread {
   const at = now();
   const id = Number(
@@ -130,6 +132,7 @@ export function addMessage(db: Db, m: { threadId: number; role: MessageRole; bod
   );
   db.prepare("INSERT INTO search (body, kind, ref_id, project_id) VALUES (?, 'message', ?, NULL)").run(m.body, String(id));
   const mentions = indexMentions(db, id, m.body);
+  if (m.role === "human") db.prepare("UPDATE threads SET title = ? WHERE id = ? AND title = ?").run(m.body.trim().slice(0, 60), m.threadId, UNTITLED);
   // Naming a project, one of its units, or one of its agents is saying the conversation is about it, so the watchman may propose changes to it.
   if (m.role === "human")
     for (const projectId of new Set(mentions.flatMap((x) => (x.projectId ? [x.projectId] : [])))) linkThreadProject(db, m.threadId, projectId);
@@ -156,9 +159,14 @@ export function getMessage(db: Db, id: number): ThreadMessage {
 
 export function listMessages(db: Db, threadId: number, opts: { lastN?: number } = {}): ThreadMessage[] {
   const rows = db
-    .prepare("SELECT * FROM (SELECT * FROM thread_messages WHERE thread_id = ? ORDER BY id DESC LIMIT ?) ORDER BY id")
+    .prepare("SELECT * FROM (SELECT * FROM thread_messages WHERE thread_id = ? AND withdrawn_at IS NULL ORDER BY id DESC LIMIT ?) ORDER BY id")
     .all(threadId, opts.lastN ?? -1) as Row[];
   return rows.map(toMessage);
+}
+
+export function unindexMessage(db: Db, messageId: number): void {
+  db.prepare("DELETE FROM search WHERE kind = 'message' AND ref_id = ?").run(String(messageId));
+  db.prepare("DELETE FROM message_refs WHERE message_id = ?").run(messageId);
 }
 
 export function searchMessages(db: Db, query: string, threadId?: number): (ThreadMessage & { snippet: string })[] {

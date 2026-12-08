@@ -32,11 +32,14 @@ interface Msg {
 let messages: Msg[] = [];
 let proposals: object[] = [];
 let queued: number[] = [];
+let turnId: number | null = null;
+let finished = false;
 let posts: { path: string; method: string; body: unknown }[] = [];
 
 const view = (id: number) => ({
   thread: { id, title: `Talk ${id}`, state: "open", autonomy: "propose" },
-  busy: queued.length > 0,
+  busy: turnId !== null || queued.length > 0,
+  turnId,
   projects: [],
   messages: messages.filter((m) => m.threadId === id).map((m) => ({ ...m, createdAt: "2026-01-01T00:00:00Z", turnLog: null })),
   decisions: [],
@@ -68,6 +71,14 @@ vi.stubGlobal("fetch", async (path: string, init: { method: string; body?: strin
     say(Number(m[1]), "human", body.message);
     say(Number(m[1]), "watchman", "Noted.");
     json = view(Number(m[1]));
+  } else if ((m = /^\/api\/watchman-turns\/(\d+)\/withdraw$/.exec(path))) {
+    if (finished) return { ok: false, status: 409, json: async () => ({ error: "too late: that reply had already finished" }) };
+    const taken = messages.filter((x) => x.role === "human" && !queued.includes(x.id));
+    messages = messages.filter((x) => !taken.includes(x));
+    turnId = null;
+    json = { texts: taken.map((x) => x.body) };
+  } else if ((m = /^\/api\/threads\/(\d+)\/messages\/(\d+)$/.exec(path))) {
+    messages = messages.filter((x) => x.id !== Number(m![2]));
   } else if ((m = /^\/api\/threads\/(\d+)$/.exec(path))) json = view(Number(m[1]));
   else if (path === "/api/projects") json = [];
   else if (path.endsWith("/live-calls")) json = { calls: [], running: true };
@@ -85,12 +96,16 @@ const click = async (name: string) => {
   await flush();
 };
 const composer = () => host.querySelector("textarea")!;
-const send = async (text: string) => {
+const type = async (text: string) => {
   const el = composer();
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, text);
     el.dispatchEvent(new Event("input", { bubbles: true }));
   });
+};
+const send = async (text: string) => {
+  const el = composer();
+  await type(text);
   await act(async () => void el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
   await flush();
 };
@@ -106,6 +121,8 @@ beforeEach(() => {
   messages = [];
   proposals = [];
   queued = [];
+  turnId = null;
+  finished = false;
   posts = [];
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -217,5 +234,46 @@ describe("Ask the watch on a unit page", () => {
     expect(posts.map((p) => `${p.method} ${p.path}`)).toEqual(["POST /api/proposals/7/apply", "DELETE /api/threads/5/messages/2"]);
     await click("Edit");
     expect(composer().value).toBe("About proposal 7: ");
+  });
+
+  it("stops the reply and puts the withdrawn text back ahead of what was already typed", async () => {
+    say(5, "human", "@shop/U3 fix the\nretry loop");
+    turnId = 11;
+    await mount(null);
+    await click("Ask the watch");
+    await type("and add a test");
+    await click("Stop and edit");
+    expect(posts.map((p) => `${p.method} ${p.path}`)).toEqual(["POST /api/watchman-turns/11/withdraw"]);
+    expect(composer().value).toBe("@shop/U3 fix the\nretry loop\n\nand add a test");
+    expect(panel()!.querySelector(".talk-msg")).toBeNull();
+    expect(button("Stop and edit")).toBeUndefined();
+  });
+
+  it("says it was too late when the reply finished first, and leaves the composer alone", async () => {
+    say(5, "human", "@shop/U3 early");
+    turnId = 11;
+    finished = true;
+    await mount(null);
+    await click("Ask the watch");
+    await type("typed");
+    await click("Stop and edit");
+    expect(panel()!.textContent).toContain("too late");
+    expect(panel()!.textContent).toContain("early");
+    expect(composer().value).toBe("typed");
+  });
+
+  it("returns a cancelled queued message to the composer without losing what was typed", async () => {
+    say(5, "human", "@shop/U3 first");
+    say(5, "human", "line one\nline two");
+    turnId = 11;
+    queued = [2];
+    await mount(null);
+    await click("Ask the watch");
+    await type("draft");
+    queued = [];
+    await click("cancel");
+    expect(composer().value).toBe("line one\nline two\n\ndraft");
+    expect(panel()!.textContent).not.toContain("line two" + "queued");
+    expect(panel()!.querySelectorAll(".talk-msg")).toHaveLength(1);
   });
 });

@@ -303,6 +303,7 @@ export function Talk({ threadId }: { threadId: number | null }) {
   useEffect(() => setPanel(null), [threadId, narrow]);
   const busy = view.data?.busy ?? false;
   const [draft, setDraft] = useState({ text: say, key: 0 });
+  const [returned, setReturned] = useState<{ text: string } | null>(null);
   // A link to one message (from search) opens the thread at that message, not at its end.
   const target = Number(query.get("m")) || null;
   const { pane, column, followEnd } = useFollowEnd(threadId, target, view.data);
@@ -382,7 +383,13 @@ export function Talk({ threadId }: { threadId: number | null }) {
                 </div>
               )}
               <div ref={column} style={{ flexGrow: 1, padding: "0 var(--talk-pad)" }}>
-                <Messages threadId={threadId} view={view} target={target} onEdit={(t) => setDraft({ text: t, key: Date.now() })} />
+                <Messages
+                  threadId={threadId}
+                  view={view}
+                  target={target}
+                  onEdit={(t) => setDraft({ text: t, key: Date.now() })}
+                  onReturn={(text) => setReturned({ text })}
+                />
               </div>
             </>
           )}
@@ -390,6 +397,9 @@ export function Talk({ threadId }: { threadId: number | null }) {
         <Composer
           threadId={threadId}
           busy={busy}
+          turnId={v?.turnId ?? null}
+          returned={returned}
+          onStopped={view.reload}
           initial={draft.text}
           draftKey={draft.key}
           onSent={(sent) => {

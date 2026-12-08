@@ -242,6 +242,7 @@ export interface TurnCalls {
 export interface ThreadView {
   thread: Thread;
   busy: boolean;
+  turnId: number | null;
   projects: ProjectSummary[];
   messages: ThreadMessage[];
   decisions: ThreadDecision[];

@@ -24,6 +24,7 @@ function Conversation({
   const view = useApi<ThreadView>(threadId === null ? null : `/api/threads/${threadId}`);
   const { pane, column, followEnd } = useFollowEnd(threadId, null, view.data);
   const [draft, setDraft] = useState({ text: mention, key: 0 });
+  const [returned, setReturned] = useState<{ text: string } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const touch = useMediaQuery("(pointer: coarse)");
   // The composer's own autoFocus runs before the dialog is shown, which then focuses its close button.
@@ -56,7 +57,7 @@ function Conversation({
           ) : (
             <>
               {v && v.thread.state !== "open" && <p className="muted">This conversation is closed. Writing in it reopens it.</p>}
-              <Messages threadId={threadId} view={view} onEdit={(text) => setDraft({ text, key: Date.now() })} />
+              <Messages threadId={threadId} view={view} onEdit={(text) => setDraft({ text, key: Date.now() })} onReturn={(text) => setReturned({ text })} />
             </>
           )}
         </div>
@@ -65,6 +66,9 @@ function Conversation({
         <Composer
           threadId={threadId}
           busy={v?.busy ?? false}
+          turnId={v?.turnId ?? null}
+          returned={returned}
+          onStopped={view.reload}
           initial={draft.text}
           draftKey={draft.key}
           onSent={(sent) => {

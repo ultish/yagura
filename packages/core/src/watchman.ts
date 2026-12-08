@@ -2,7 +2,19 @@ import { getPromptText, promptPlugin } from "./prompts.js";
 import { watchmanGuardSettings } from "./watchman-guard.js";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { assertThreadFree, beginTurn, currentSession, endSession, endTurn, getTurn, markSeen, runningTurn, turnRecorder } from "./turns.js";
+import {
+  assertThreadFree,
+  beginTurn,
+  currentSession,
+  endSession,
+  endTurn,
+  getTurn,
+  markSeen,
+  runningTurn,
+  stopTurn,
+  turnRecorder,
+  turnWithdrawn,
+} from "./turns.js";
 import { z } from "zod";
 import { runAgentSession, write, type RunContext, type SessionRecorder } from "./agent.js";
 import { resolveSetting } from "./config.js";
@@ -28,13 +40,15 @@ import {
 } from "./proposal.js";
 import { editSpec, readSpec, relevantSections, renderSpec, writeSpec, type Spec } from "./spec.js";
 import { generateStatus } from "./status.js";
-import { getEnvironment, getProject, getRepo, recordEvent, type Db } from "./store.js";
+import { getEnvironment, getProject, getRepo, now, recordEvent, type Db } from "./store.js";
 import { describeRoute } from "./route.js";
 import {
   addDecision,
   addMessage,
   addProposal,
   addQuestion,
+  unindexMessage,
+  UNTITLED,
   getDecision,
   getQuestion,
   getThread,
@@ -656,19 +670,51 @@ export function queuedMessages(db: Db, threadId: number): ThreadMessage[] {
 }
 
 export class NotQueued extends Error {}
+export class NotWithdrawable extends Error {}
+const WITHDRAWN = "you stopped the watchman to edit your message";
+
+const issueMessages = (db: Db, threadId: number): Set<number> => {
+  const row = db.prepare("SELECT issue_messages_json AS j FROM forge_issues WHERE thread_id = ?").get(threadId) as { j: string } | undefined;
+  return new Set(row ? (JSON.parse(row.j) as number[]) : []);
+};
 
 export function cancelQueuedMessage(db: Db, threadId: number, messageId: number): void {
   const m = listMessages(db, threadId).find((x) => x.id === messageId);
   if (!m) throw new Error(`message ${messageId} not found in thread ${threadId}`);
+  if (issueMessages(db, threadId).has(messageId)) throw new NotQueued(`message ${messageId} can no longer be cancelled: it is a comment from the forge issue`);
   if (!queuedMessages(db, threadId).some((x) => x.id === messageId))
     throw new NotQueued(
       `message ${messageId} can no longer be cancelled: ${m.role === "human" ? "a turn has already taken it" : "only a queued message can be cancelled"}`,
     );
   db.transaction(() => {
-    db.prepare("DELETE FROM search WHERE kind = 'message' AND ref_id = ?").run(String(messageId));
-    db.prepare("DELETE FROM message_refs WHERE message_id = ?").run(messageId);
+    unindexMessage(db, messageId);
     db.prepare("DELETE FROM thread_messages WHERE id = ?").run(messageId);
   })();
+}
+
+// Stops a running turn and takes back the developer's messages it was answering, returning their text in order. The harness
+// session has already read them, so it ends: the next turn starts from yagura's records, which no longer hold them.
+export function withdrawTurn(db: Db, turnId: number): string[] {
+  const turn = getTurn(db, turnId);
+  const { threadId, messageId } = turn;
+  const replied = listMessages(db, threadId).some((m) => m.role === "watchman" && m.id > messageId);
+  if (turn.state !== "running" || replied) throw new NotWithdrawable("too late: that reply had already finished, so your message stays");
+  const before = (db.prepare("SELECT MAX(message_id) AS m FROM watchman_turns WHERE thread_id = ? AND id < ?").get(threadId, turnId) as { m: number | null }).m;
+  const fromIssue = issueMessages(db, threadId);
+  const taken = listMessages(db, threadId).filter((m) => m.role === "human" && m.id > (before ?? 0) && m.id <= messageId && !fromIssue.has(m.id));
+  if (!taken.length) throw new NotWithdrawable("this reply answers a comment from the forge issue, which cannot be withdrawn");
+  db.transaction(() => {
+    for (const m of taken) {
+      unindexMessage(db, m.id);
+      db.prepare("UPDATE thread_messages SET withdrawn_at = ? WHERE id = ?").run(now(), m.id);
+      // A thread named after the withdrawn text would show it to the next turn.
+      db.prepare("UPDATE threads SET title = ? WHERE id = ? AND title = ?").run(UNTITLED, threadId, m.body.trim().slice(0, 60));
+    }
+    endSession(db, threadId, "cleared");
+    recordEvent(db, "watchman.withdrawn", {}, { thread: threadId, turn: turnId, messages: taken.map((m) => m.id) });
+  })();
+  stopTurn(db, turnId, WITHDRAWN);
+  return taken.map((m) => m.body);
 }
 
 export function queueMessage(db: Db, threadId: number, text: string): ThreadMessage {
@@ -783,6 +829,7 @@ export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: s
     if (!parsed.records) return { stored: null, body: parsed.body, problem: parsed.error };
     try {
       if (parsed.records.proposal) await inspectProposalRepos(parsed.records.proposal);
+      if (withdrawn()) return { stored: null, body: parsed.body, problem: WITHDRAWN };
       return { stored: storeTurn(ctx, threadId, { body: parsed.body, records: parsed.records, turnLog: log }), body: parsed.body, problem: null };
     } catch (e) {
       if (e instanceof ProposalInvalid) return { stored: null, body: parsed.body, problem: `proposal: ${e.message}` };
@@ -792,6 +839,8 @@ export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: s
   };
 
   const out: TurnResult = { human, reply: null, proposal: null, applied: null, problem: null };
+  const withdrawn = () => turnWithdrawn(db, turnId);
+  const discard = () => ({ ...out, problem: WITHDRAWN });
   let first = await ask(brief.text, logPath, session?.harnessSessionId);
   if (first.lost) {
     endSession(db, threadId, "lost");
@@ -800,6 +849,7 @@ export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: s
     write(paths.turnBrief(threadId, human.id), brief.text);
     first = await ask(brief.text, logPath);
   }
+  if (withdrawn()) return discard();
   if (!first.text) {
     out.problem = first.problem;
     addMessage(db, { threadId, role: "system", body: first.problem!, turnLog: logPath });
@@ -810,6 +860,7 @@ export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: s
   const harnessSession = live ? currentSession<Seen>(db, threadId)?.harnessSessionId : undefined;
   let log = logPath;
   let result = await attemptStore(first.text, log);
+  if (withdrawn()) return discard();
   if (!result.stored) {
     recordEvent(db, "watchman.records_rejected", {}, { thread: threadId, message: human.id, reason: result.problem });
     const retryLog = paths.turnLog(threadId, human.id).replace(/\.jsonl$/, ".retry.jsonl");
@@ -818,6 +869,7 @@ export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: s
       : await ask(renderRetry(brief.text, first.text, result.problem!), retryLog);
     if (retry.text) [result, log] = [await attemptStore(retry.text, retryLog), retryLog];
   }
+  if (withdrawn()) return discard();
   if (result.stored) {
     out.reply = result.stored.message;
     out.proposal = result.stored.proposal;

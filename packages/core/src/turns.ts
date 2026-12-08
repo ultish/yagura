@@ -115,6 +115,16 @@ export function stopTurn(db: Db, id: number, reason = "you stopped the watchman"
   return true;
 }
 
+export function turnWithdrawn(db: Db, turnId: number): boolean {
+  return db.prepare("SELECT 1 FROM events WHERE type = 'watchman.withdrawn' AND json_extract(data_json, '$.turn') = ?").get(turnId) !== undefined;
+}
+
+// What was sent behind a withdrawn reply waits for the developer's next message, and can still be cancelled until then.
+export function lastTurnWithdrawn(db: Db, threadId: number): boolean {
+  const last = (db.prepare("SELECT MAX(id) AS id FROM watchman_turns WHERE thread_id = ?").get(threadId) as { id: number | null }).id;
+  return last !== null && turnWithdrawn(db, last);
+}
+
 export function turnRecorder(db: Db, turn: { id: number; threadId: number; messageId: number }): SessionRecorder {
   const { id, threadId, messageId } = turn;
   return {
@@ -124,6 +134,8 @@ export function turnRecorder(db: Db, turn: { id: number; threadId: number; messa
       recordEvent(db, "watchman.started", {}, { thread: threadId, message: messageId, pid });
     },
     session: (e) => {
+      // A killed process can still report its session, which holds the withdrawn text and must never be resumed.
+      if (turnWithdrawn(db, id)) return;
       db.prepare("UPDATE watchman_turns SET model = ?, session_id = ? WHERE id = ?").run(e.model, attachSession(db, threadId, e.sessionId), id);
     },
     usage: (contextPeak) => db.prepare("UPDATE watchman_turns SET context_peak = ? WHERE id = ?").run(contextPeak, id),
@@ -178,7 +190,10 @@ export function markSeen(db: Db, sessionId: number, seen: unknown): void {
 export function sessionStarts(db: Db, threadId: number): number[] {
   return (
     db
-      .prepare("SELECT MIN(message_id) AS m FROM watchman_turns WHERE thread_id = ? AND session_id IS NOT NULL GROUP BY session_id ORDER BY m")
+      .prepare(
+        `SELECT MIN(w.message_id) AS m FROM watchman_turns w JOIN thread_messages x ON x.id = w.message_id AND x.withdrawn_at IS NULL
+         WHERE w.thread_id = ? AND w.session_id IS NOT NULL GROUP BY w.session_id ORDER BY m`,
+      )
       .all(threadId) as { m: number }[]
   ).map((r) => r.m);
 }

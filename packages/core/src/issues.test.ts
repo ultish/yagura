@@ -16,7 +16,8 @@ import { addProject, addRepo, getRepo, getUnit, listUnits, openStore, setMergePo
 import { Engine } from "./engine.js";
 import { commitAll, git } from "./git.js";
 import { addDecision, getThread, listMessages, listProposals } from "./threads.js";
-import { runWatchmanTurn } from "./watchman.js";
+import { cancelQueuedMessage, queueMessage, runWatchmanTurn, withdrawTurn } from "./watchman.js";
+import { beginTurn, endTurn, runningTurn } from "./turns.js";
 
 const fixtures = (f: string) => fileURLToPath(new URL(`./harness/fixtures/${f}`, import.meta.url));
 const tsx = pathToFileURL(join(dirname(createRequire(import.meta.url).resolve("tsx/package.json")), "dist/loader.mjs")).href;
@@ -157,6 +158,30 @@ describe("forge issues (§30, fake gh)", () => {
     await cycle();
     expect(listUnits(db, project)).toHaveLength(1);
     expect(posted(3).at(-1)!.body.split("\n\n")[1]).toBe("Declined by @ultish: nothing will be built for this.");
+  }, 60_000);
+
+  it("never withdraws or cancels a comment that came from the issue", async () => {
+    await cycle();
+    open(6, "stranger", "what does it do?");
+    await pollIssues(ctx, repo());
+    const [row] = listIssues(db, "testbed" as RepoId);
+    const ids = () => listMessages(db, row!.threadId).map((m) => m.id);
+    const [fromIssue] = ids();
+    expect(() => cancelQueuedMessage(db, row!.threadId, fromIssue!)).toThrow(/issue/);
+
+    const onlyComment = beginTurn(db, row!.threadId, fromIssue!, join(ctx.boot.home, "a.jsonl"));
+    expect(() => withdrawTurn(db, onlyComment)).toThrow(/issue/);
+    expect(runningTurn(db, row!.threadId)?.id).toBe(onlyComment);
+    expect(ids()).toEqual([fromIssue]);
+    endTurn(db, onlyComment, "failed");
+
+    comment(6, "stranger", "and another thing");
+    await pollIssues(ctx, repo());
+    const second = ids()[1]!;
+    const mine = queueMessage(db, row!.threadId, "my private note");
+    const mixed = beginTurn(db, row!.threadId, mine.id, join(ctx.boot.home, "b.jsonl"));
+    expect(withdrawTurn(db, mixed)).toEqual(["my private note"]);
+    expect(ids()).toEqual([fromIssue, second]);
   }, 60_000);
 
   it("keeps the developer's dashboard conversation off the issue, and posts again once the issue speaks", async () => {
