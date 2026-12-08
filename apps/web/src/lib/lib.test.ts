@@ -1,6 +1,6 @@
 import { byTime } from "./sort";
 import { atEnd } from "./follow";
-import { depLine } from "./units";
+import { depLine, elsewhereAfter } from "./units";
 import { proofLine } from "./proof";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -485,6 +485,21 @@ describe("role glyphs", () => {
       "arbiter",
     ])
       expect(AGENT_EMOJI[role], role).toBeTruthy();
+  });
+});
+
+describe("elsewhereAfter", () => {
+  it("names the other projects' units a unit comes after, with those that merged or dropped said so", () => {
+    const u = unit({ id: 2 as never, seq: 2 });
+    const d = detail([u], {
+      elsewhere: [
+        { unitId: 2, name: "lib/U3", state: "building" },
+        { unitId: 2, name: "api/U1", state: "merged" },
+        { unitId: 9, name: "lib/U4", state: "waiting" },
+      ],
+    } as never);
+    expect(elsewhereAfter(d, u)).toBe("after lib/U3, api/U1 (merged)");
+    expect(elsewhereAfter(d, unit({ id: 5 as never, seq: 5 }))).toBeNull();
   });
 });
 

@@ -1,6 +1,7 @@
 import { findAction } from "./actions.js";
 import { inCheckout, runIn } from "./actionrun.js";
 import type { Bootstrap } from "./config.js";
+import { TERMINAL_STATES } from "./domain.js";
 import type { EnvironmentId, ProjectId, PublicationKind, PublicationState, RepoId, Sha, Unit, UnitId } from "./domain.js";
 import { valueMap } from "./envvalues.js";
 import { getProject, getUnit, listUnits, now, recordEvent, type Db } from "./store.js";
@@ -87,16 +88,19 @@ const contract = (db: Db, unit: Unit) => {
   return { environmentId, version: find("version"), publish: find("publish-snapshot"), available: find("snapshot-available") };
 };
 
-// A merged unit needs a test build when its repo can publish and a later unit comes after it.
+// A merged unit needs a test build when its repo can publish and a later unit, in any project, comes after it.
 export function needsTestBuild(db: Db, unit: Unit): boolean {
   if (unit.type !== "work" || unit.state !== "merged" || !unit.mergedSha) return false;
   if (!contract(db, unit).publish) return false;
-  return listUnits(db, unit.projectId).some((u) => u.after.includes(unit.id));
+  return !!db.prepare("SELECT 1 FROM unit_deps WHERE depends_on = ?").get(unit.id);
 }
 
-// Publish again only when the try at this commit failed and the publish actions changed since (the developer or the doctor fixed them).
+// Looked for from both ends: the project's own units, and the other projects' units its unfinished units come after,
+// whose project may be closed, stopped, or outside the engine's scope. Publish again only when the try at this commit failed and the publish actions changed since (the developer or the doctor fixed them).
 export function publishDue(db: Db, projectId: ProjectId): Unit[] {
-  return listUnits(db, projectId).filter((u) => {
+  const own = listUnits(db, projectId);
+  const elsewhere = new Set(own.filter((u) => !TERMINAL_STATES.has(u.state)).flatMap((u) => u.after.filter((id) => !own.some((o) => o.id === id))));
+  return [...own, ...[...elsewhere].map((id) => getUnit(db, id))].filter((u) => {
     if (!needsTestBuild(db, u)) return false;
     const pub = testBuildOf(db, u);
     if (!pub) return true;

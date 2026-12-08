@@ -66,6 +66,7 @@ import {
   getUnitBySeq,
   layout,
   listDeps,
+  unitName,
   listEvidenceRuns,
   listGates,
   listProjects,
@@ -331,6 +332,10 @@ export function createApp(opts: ServerOptions): Hono {
       units: listUnits(db, id).map((u) => unitView(db, u)),
       threads: threadsForProject(db, id),
       deps: listDeps(db, id),
+      elsewhere: listDeps(db, id).flatMap((d) => {
+        const on = getUnit(db, d.dependsOn);
+        return on.projectId === id ? [] : [{ unitId: d.unitId, name: unitName(on, id), state: on.state }];
+      }),
       gates: listGates(db, id),
       waiting: r.waiting.map((w) => ({ unitId: w.unit.id, reason: w.reason })),
       skills: projectSkillChecks(db, boot, id),

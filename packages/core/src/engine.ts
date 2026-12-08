@@ -34,6 +34,7 @@ import {
   transitionUnit,
   updateAttempt,
   type Db,
+  unitName,
 } from "./store.js";
 import { activeHold } from "./limits.js";
 import { answerIssue, listIssues, pollIssues, watchedRepos } from "./issues.js";
@@ -299,9 +300,9 @@ export class Engine {
       if (this.inflight.has(key)) continue;
       this.start(
         key,
-        `publish U${u.seq} (${u.repoId})`,
+        `publish ${unitName(u, project.id)} (${u.repoId})`,
         () => publishTestBuild(this.ctx, u.id),
-        (e) => this.log(`✗ publish U${u.seq}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`),
+        (e) => this.log(`✗ publish ${unitName(u, project.id)}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`),
       );
     }
   }

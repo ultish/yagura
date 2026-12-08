@@ -295,8 +295,8 @@ function DependenciesTab({ story }: { story: UnitStory }) {
           {story.dependencies.map((e) => (
             <tr key={`${e.direction}${e.other.id}`}>
               <td>
-                <Link to={`/p/${story.projectId}/u/${e.other.seq}`}>
-                  U{e.other.seq}
+                <Link to={`/p/${e.other.projectId}/u/${e.other.seq}`}>
+                  {e.other.name}
                   {e.other.repoId ? ` · ${e.other.repoId}` : ""}
                 </Link>
                 <div className="muted">{clip(e.other.title, 70)}</div>

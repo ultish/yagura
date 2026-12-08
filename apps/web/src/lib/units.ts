@@ -46,6 +46,14 @@ export function waitingReason(d: ProjectDetail, u: UnitView): string | null {
   return d.waiting.find((w) => w.unitId === u.id)?.reason ?? null;
 }
 
+// A unit of another project has no row here to draw a line to, so it is named under the unit that comes after it.
+export function elsewhereAfter(d: ProjectDetail, u: UnitView): string | null {
+  const named = (d.elsewhere ?? [])
+    .filter((e) => e.unitId === u.id)
+    .map((e) => (e.state === "merged" || e.state === "dropped" ? `${e.name} (${e.state})` : e.name));
+  return named.length ? `after ${named.join(", ")}` : null;
+}
+
 export function stages(d: ProjectDetail, u: UnitView, now: number): Stage[] {
   const builder = running(u.attempts.filter((a) => a.role !== "judge" && a.role !== "lead"));
   const judge = runningJudge(u);

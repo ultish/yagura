@@ -2,7 +2,7 @@ import type { ProjectDetail, UnitView } from "../api";
 import { navigate } from "../api";
 import { sha } from "../lib/format";
 import { GitMerge, Hammer, Map as MapIcon, ShieldCheck } from "lucide-react";
-import { type Light, type Stage, depLine, isBuild, stages } from "../lib/units";
+import { type Light, type Stage, depLine, elsewhereAfter, isBuild, stages } from "../lib/units";
 import { Castle, SceneDefs } from "./Tower";
 
 const XS = { plan: 456, work: 636, judge: 816, merge: 996 } as const;
@@ -126,6 +126,7 @@ export function Beacons({ d, now }: { d: ProjectDetail; now: number }) {
         const lastReached = st.reduce((acc, s, i) => (reached(s.light) ? i : acc), 0);
         const ember = st.findIndex((s) => s.light === "ember");
         const landed = u.state === "merged";
+        const elsewhere = elsewhereAfter(d, u);
         return (
           <g key={u.id}>
             <g
@@ -141,6 +142,11 @@ export function Beacons({ d, now }: { d: ProjectDetail; now: number }) {
                 {u.title.length > 44 ? `${u.title.slice(0, 43)}…` : u.title}
                 {d.repos.length > 1 && u.repoId && <tspan style={{ ...mono, fontSize: 11.5, fill: "var(--muted)" }}>{`  ${u.repoId}`}</tspan>}
               </text>
+              {elsewhere && (
+                <text x="36" y={y + 23} style={{ ...mono, fontSize: 11.5, fill: "var(--muted)" }}>
+                  {elsewhere}
+                </text>
+              )}
             </g>
             <path d={`M${xs[0]} ${y} L${landed ? 1166 : xs[lastReached]} ${y}`} style={{ stroke: "var(--seg-lit)" }} strokeWidth="2.5" />
             {ember > 0 && <path d={`M${xs[ember - 1]} ${y} L${xs[ember]} ${y}`} style={{ stroke: "var(--seg-ember)" }} strokeWidth="2.5" />}

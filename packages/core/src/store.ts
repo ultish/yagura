@@ -362,6 +362,35 @@ export function getUnitBySeq(db: Db, projectId: ProjectId, seq: number): Unit {
   return getUnit(db, r.id);
 }
 
+// How a unit is named from inside a project: U3 for its own, project/U3 for another's.
+export const unitName = (unit: Pick<Unit, "projectId" | "seq">, from: ProjectId): string =>
+  unit.projectId === from ? `U${unit.seq}` : `${unit.projectId}/U${unit.seq}`;
+
+export function resolveUnitRef(db: Db, from: ProjectId, ref: string): Unit {
+  const m = /^(?:([^/]+)\/)?U?(\d+)$/i.exec(ref);
+  if (!m) throw new Error(`"${ref}" is not a unit; name one as U3 or project/U3`);
+  const projectId = (m[1] ?? from) as ProjectId;
+  if (!db.prepare("SELECT 1 FROM projects WHERE id = ?").get(projectId)) throw new Error(`there is no project ${projectId}`);
+  const row = db.prepare("SELECT id FROM units WHERE project_id = ? AND seq = ?").get(projectId, Number(m[2])) as { id: UnitId } | undefined;
+  if (!row) throw new Error(`there is no unit ${projectId}/U${m[2]}`);
+  return getUnit(db, row.id);
+}
+
+// Why a unit of `from` could never start if it came after `on`.
+export function cannotComeAfter(db: Db, from: ProjectId, on: Unit): string | null {
+  if (on.state === "dropped") return `${unitName(on, from)}, which was dropped`;
+  if (on.projectId === from || on.state === "merged" || getProject(db, on.projectId).state !== "framing") return null;
+  const seen = new Set<ProjectId>();
+  const queue = [...getProject(db, on.projectId).after];
+  for (const id of queue) {
+    if (id === from) return `${unitName(on, from)}, but project ${on.projectId} only starts once ${from} closes`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    queue.push(...getProject(db, id).after);
+  }
+  return null;
+}
+
 export function listUnits(db: Db, projectId: ProjectId): Unit[] {
   const after = new Map<UnitId, UnitId[]>();
   for (const d of db
@@ -651,6 +680,13 @@ export function listDeps(db: Db, projectId: ProjectId): UnitDepRow[] {
       depends_on: UnitId;
     }[]
   ).map((r) => ({ unitId: r.unit_id, dependsOn: r.depends_on }));
+}
+
+export function listAllDeps(db: Db): UnitDepRow[] {
+  return (db.prepare("SELECT unit_id, depends_on FROM unit_deps ORDER BY unit_id, depends_on").all() as { unit_id: UnitId; depends_on: UnitId }[]).map((r) => ({
+    unitId: r.unit_id,
+    dependsOn: r.depends_on,
+  }));
 }
 
 export interface Gate {

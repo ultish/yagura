@@ -10,7 +10,7 @@ import type { ProjectId } from "./domain.js";
 import { addDetachedWorktree, ensureMirror, removeWorktree, resolveRef } from "./git.js";
 import { layout } from "./paths.js";
 import { applyDelta, PlanRejected, WORK_PLAYBOOKS, type PlanDelta } from "./plan.js";
-import { generateStatus } from "./status.js";
+import { generateStatus, otherProjectsUnits } from "./status.js";
 import {
   addUnit,
   createAttempt,
@@ -121,6 +121,7 @@ export async function runPlanner(ctx: RunContext, projectId: ProjectId): Promise
       project: { id: project.id, goal: project.goal, predicate: project.predicate, standing: project.standing },
       repos: checkouts.map(({ id, path, trunkSha }) => ({ id, path, trunkSha })),
       status,
+      others: otherProjectsUnits(db, projectId),
       playbooks: WORK_PLAYBOOKS,
       standing: standingFor(db, projectId, "planner"),
       timeboxMinutes: setting("timebox.work_seconds") / 60,

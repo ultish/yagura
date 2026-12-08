@@ -506,7 +506,7 @@ function nowOf(
     case "waiting": {
       const before = s.deps.filter((d) => d.direction === "needs" && d.other.state !== "merged");
       return before.length
-        ? { headline: `Waiting for ${before.map((d) => `U${d.other.seq}`).join(", ")} to merge.`, detail: [] }
+        ? { headline: `Waiting for ${before.map((d) => d.other.name).join(", ")} to merge.`, detail: [] }
         : { headline: "Queued. A worker starts when an agent slot is free.", detail: reason ? [reason] : [] };
     }
     case "building": {

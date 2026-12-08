@@ -1,6 +1,6 @@
-import { isBuild, spendsAttempt, type Attempt, type FailureMode, type ProjectId, type Unit } from "./domain.js";
+import { isBuild, spendsAttempt, type Attempt, type FailureMode, type ProjectId, type Unit, type UnitId } from "./domain.js";
 import { needsTestBuild, testBuildOf } from "./publish.js";
-import { listUnits, type Db } from "./store.js";
+import { getProject, getUnit, listUnits, unitName, type Db } from "./store.js";
 
 export interface Readiness {
   ready: Unit[];
@@ -13,22 +13,29 @@ export interface Readiness {
 export function readiness(db: Db, projectId: ProjectId): Readiness {
   const units = listUnits(db, projectId);
   const byId = new Map(units.map((u) => [u.id, u]));
+  const find = (id: UnitId) => byId.get(id) ?? getUnit(db, id);
+  const name = (on: Unit) => unitName(on, projectId);
+  const halted = (on: Unit) => {
+    if (on.projectId === projectId) return "";
+    const p = getProject(db, on.projectId);
+    return p.state === "closed" || p.state === "paused" ? `; project ${p.id} is ${p.state}` : p.andonReason ? `; project ${p.id} is stopped` : "";
+  };
   const result: Readiness = { ready: [], waiting: [], stuck: [] };
   for (const u of units) {
     if (u.state !== "waiting" || !isBuild(u)) continue;
-    const open = u.after.map((id) => byId.get(id)!).filter((on) => on.state !== "merged");
+    const open = u.after.map(find).filter((on) => on.state !== "merged");
     const dropped = open.find((on) => on.state === "dropped");
-    if (dropped) result.stuck.push({ unit: u, reason: `comes after U${dropped.seq}, which was dropped` });
-    else if (open.length) result.waiting.push({ unit: u, reason: `waiting for U${open[0]!.seq} to merge (now ${open[0]!.state})` });
+    if (dropped) result.stuck.push({ unit: u, reason: `comes after ${name(dropped)}, which was dropped` });
+    else if (open.length) result.waiting.push({ unit: u, reason: `waiting for ${name(open[0]!)} to merge (now ${open[0]!.state}${halted(open[0]!)})` });
     else {
       const build = u.after
-        .map((id) => byId.get(id)!)
+        .map(find)
         .filter((on) => needsTestBuild(db, on))
         .map((on) => ({ on, pub: testBuildOf(db, on) }))
         .find(({ pub }) => pub?.state !== "published");
       if (!build) result.ready.push(u);
-      else if (build.pub?.state === "failed") result.waiting.push({ unit: u, reason: `U${build.on.seq}'s test build failed: ${build.pub.reason}` });
-      else result.waiting.push({ unit: u, reason: `waiting for U${build.on.seq}'s test build` });
+      else if (build.pub?.state === "failed") result.waiting.push({ unit: u, reason: `${name(build.on)}'s test build failed: ${build.pub.reason}` });
+      else result.waiting.push({ unit: u, reason: `waiting for ${name(build.on)}'s test build` });
     }
   }
   result.ready.sort((a, b) => a.seq - b.seq);
