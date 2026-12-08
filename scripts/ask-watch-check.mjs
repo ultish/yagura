@@ -130,6 +130,33 @@ const narrow = `(async () => {
   return { ...shape, closed, applied: true, url: location.pathname };
 })()`;
 
+const reopen = `(async () => {
+  ${helpers}
+  const send = async (text) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(composer(), text);
+    composer().dispatchEvent(new Event("input", { bubbles: true }));
+    composer().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await until("the send", () => composer().value === "" && /^\\/talk\\/\\d+$/.test(talk()));
+  };
+  const again = async () => {
+    button("Close ask the watch").click();
+    await until("the panel to close", () => !panel());
+    await open();
+    return talk();
+  };
+  await open();
+  button("New conversation").click();
+  await until("a new conversation", () => talk()?.startsWith("/talk?say="));
+  await send("@shop/U1.1 what failed in that attempt?");
+  const sent = talk();
+  const afterRunMention = await again();
+  await send("and without a mention");
+  const afterPlain = await again();
+  const other = await (await fetch("/api/threads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: "@shop/U1 from another tab" }) })).json();
+  const afterNewer = await again();
+  return { sent, afterRunMention, afterPlain, other: "/talk/" + other.thread.id, afterNewer };
+})()`;
+
 let failed = 0;
 function check(name, width, script, expect, env = {}) {
   const run = spawnSync(
@@ -186,5 +213,10 @@ check(
   }),
   { TOUCH: "1" },
 );
+check("reopen", 1440, reopen, (m) => ({
+  "returns after a run mention only": m.afterRunMention === m.sent,
+  "returns after a message with no mention": m.afterPlain === m.sent,
+  "a newer mention elsewhere wins": m.afterNewer === m.other && m.other !== m.sent,
+}));
 console.log(`screenshots in ${out}`);
 process.exit(failed ? 1 : 0);

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { Bootstrap } from "./config.js";
-import { type MentionKind, type ProjectId } from "./domain.js";
+import { parseMentions, type MentionKind, type ProjectId } from "./domain.js";
 import { layout } from "./paths.js";
 import { generateStatus } from "./status.js";
 import { lastDrainEventId } from "./planner.js";
@@ -12,12 +12,6 @@ export interface Mention {
   kind: MentionKind;
   ref: string;
   projectId: ProjectId | null;
-}
-
-const MENTION = /(?<![\w@])@(thread:\d+|repo:[a-z][a-z0-9-]*|[a-z][a-z0-9-]*(?:\/(?:U\d+(?:\.\d+)?|A\d+))?)/g;
-
-export function parseMentions(text: string): string[] {
-  return [...new Set([...text.matchAll(MENTION)].map((m) => m[1]!.replace(/[-.]+$/, "")))];
 }
 
 const exists = (db: Db, sql: string, ...args: unknown[]) => !!db.prepare(sql).get(...args);

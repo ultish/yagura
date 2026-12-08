@@ -78,13 +78,13 @@ export function AskWatch({ projectId, seq, originThreadId }: { projectId: string
   const narrow = useMediaQuery(PANELS);
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<Chosen | null>(null);
-  // Kept only for a message sent without the mention, which the search below cannot find again.
-  const unfindable = useRef<number | null>(null);
+  const lastSent = useRef<{ threadId: number; messageId: number } | null>(null);
   const show = async () => {
     setOpen(true);
-    if (unfindable.current !== null) return setChosen({ threadId: unfindable.current, key: 0 });
-    const hits = await api<{ threadId: number }[]>(`/api/mentions/${encodeURIComponent(token)}/messages`).catch(() => []);
-    setChosen({ threadId: hits[0]?.threadId ?? originThreadId, key: 0 });
+    const [latest] = await api<{ threadId: number; messageId: number }[]>(`/api/mentions/${encodeURIComponent(token)}/messages`).catch(() => []);
+    const sent = lastSent.current;
+    const mentionedSince = latest && (!sent || latest.messageId > sent.messageId);
+    setChosen({ threadId: mentionedSince ? latest.threadId : (sent?.threadId ?? originThreadId), key: 0 });
   };
   const close = () => {
     setOpen(false);
@@ -103,12 +103,9 @@ export function AskWatch({ projectId, seq, originThreadId }: { projectId: string
               key={chosen.key}
               threadId={chosen.threadId}
               mention={`@${token} `}
-              onNew={() => {
-                unfindable.current = null;
-                setChosen({ threadId: null, key: chosen.key + 1 });
-              }}
-              onSent={({ threadId, text }) => {
-                unfindable.current = new RegExp(`@${token}(?![\\w/])`).test(text) ? null : threadId;
+              onNew={() => setChosen({ threadId: null, key: chosen.key + 1 })}
+              onSent={({ threadId, messageId }) => {
+                lastSent.current = { threadId, messageId };
                 setChosen({ threadId, key: chosen.key });
               }}
             />

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, useApi, type Proposal, type ProjectSummary, type Thread, type ThreadMessage, type ThreadView } from "../api";
+import { api, useApi, type Proposal, type ProjectSummary, type ThreadMessage, type ThreadView } from "../api";
 import { atEnd } from "../lib/follow";
 import { clock } from "../lib/format";
 import { Inline, Markdown } from "../lib/markdown";
@@ -243,7 +243,7 @@ export function Composer({
   busy: boolean;
   initial: string;
   draftKey: number;
-  onSent: (sent: { threadId: number; created: boolean; text: string }) => void;
+  onSent: (sent: { threadId: number; created: boolean; messageId: number }) => void;
 }) {
   const [text, setText] = useState(initial);
   const action = useAction();
@@ -254,11 +254,9 @@ export function Composer({
   }, [initial, draftKey]);
   const send = () =>
     action.run(async () => {
-      let id = threadId;
-      if (id === null) id = (await api<{ thread: Thread }>("/api/threads", { body: { message: text } })).thread.id;
-      else await api(`/api/threads/${id}/messages`, { body: { message: text } });
+      const view = await api<ThreadView>(threadId === null ? "/api/threads" : `/api/threads/${threadId}/messages`, { body: { message: text } });
       setText("");
-      onSent({ threadId: id, created: threadId === null, text });
+      onSent({ threadId: view.thread.id, created: threadId === null, messageId: Math.max(0, ...view.messages.map((m) => m.id)) });
     });
   return (
     <div style={{ padding: "14px var(--talk-pad) 20px", borderTop: "1px solid var(--line)", flexShrink: 0, background: "var(--bg2)" }}>

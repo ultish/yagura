@@ -385,3 +385,9 @@ export type HarnessEvent =
   // The account's usage window: `rejected` means the harness refused the request until `resetsAt` (ISO; null when it did not say).
   | { kind: "limit"; status: "allowed" | "allowed_warning" | "rejected"; resetsAt: string | null }
   | { kind: "ignored"; type: string };
+
+const MENTION = /(?<![\w@])@(thread:\d+|repo:[a-z][a-z0-9-]*|[a-z][a-z0-9-]*(?:\/(?:U\d+(?:\.\d+)?|A\d+))?)/g;
+
+export function parseMentions(text: string): string[] {
+  return [...new Set([...text.matchAll(MENTION)].map((m) => m[1]!.replace(/[-.]+$/, "")))];
+}

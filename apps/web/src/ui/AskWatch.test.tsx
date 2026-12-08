@@ -21,6 +21,7 @@ HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
 };
 
 const { AskWatch } = await import("./AskWatch");
+const { parseMentions } = await import("@yagura/core/domain");
 
 interface Msg {
   id: number;
@@ -56,7 +57,7 @@ vi.stubGlobal("fetch", async (path: string, init: { method: string; body?: strin
   if ((m = /^\/api\/mentions\/([^/]+)\/messages$/.exec(path))) {
     const token = decodeURIComponent(m[1]!);
     json = messages
-      .filter((x) => new RegExp(`@${token}(?!\\d)`).test(x.body))
+      .filter((x) => parseMentions(x.body).includes(token))
       .reverse()
       .map((x) => ({ threadId: x.threadId, messageId: x.id }));
   } else if (path === "/api/threads" && init.method === "POST") {
@@ -157,6 +158,30 @@ describe("Ask the watch on a unit page", () => {
     await click("Close ask the watch");
     await click("Ask the watch");
     expect(talkLink()).toBe("/talk/9");
+  });
+
+  it("returns to a new conversation whose only mention is one of the unit's runs", async () => {
+    await mount(null);
+    await click("Ask the watch");
+    await send("@shop/U3.1 what failed in that attempt?");
+    await click("Close ask the watch");
+    await click("Ask the watch");
+    expect(talkLink()).toBe("/talk/9");
+  });
+
+  it("keeps to the conversation sent to until a newer message elsewhere mentions the unit", async () => {
+    say(4, "human", "@shop/U3 older");
+    say(5, "human", "@shop/U3 newer");
+    await mount(null);
+    await click("Ask the watch");
+    await send("About proposal 7: smaller please");
+    await click("Close ask the watch");
+    await click("Ask the watch");
+    expect(talkLink()).toBe("/talk/5");
+    await click("Close ask the watch");
+    say(6, "human", "@shop/U3 from another tab");
+    await click("Ask the watch");
+    expect(talkLink()).toBe("/talk/6");
   });
 
   it("starts a new conversation on request", async () => {
