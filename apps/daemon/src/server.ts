@@ -852,7 +852,12 @@ export function createApp(opts: ServerOptions): Hono {
     session: (() => {
       const current = currentSession(db, id);
       return current
-        ? { startedAt: current.startedAt, contextPeak: current.lastContextPeak, rollAt: resolveSetting(db, "watchman.session_roll_tokens").value }
+        ? {
+            startedAt: current.startedAt,
+            contextPeak: current.lastContextPeak,
+            contextEstimated: current.lastContextEstimated,
+            rollAt: resolveSetting(db, "watchman.session_roll_tokens").value,
+          }
         : null;
     })(),
     sessionStarts: sessionStarts(db, id),

@@ -701,7 +701,7 @@ export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: s
     addMessage(db, {
       threadId,
       role: "system",
-      body: `New session: the last one reached ${k(session.lastContextPeak)} tokens of context (it rolls at ${k(roll)}). The watchman starts fresh from yagura's records; nothing recorded was lost.`,
+      body: `New session: the last one reached ${session.lastContextEstimated ? "≈" : ""}${k(session.lastContextPeak)} tokens of context (it rolls at ${k(roll)}). The watchman starts fresh from yagura's records; nothing recorded was lost.`,
     });
     session = null;
   }

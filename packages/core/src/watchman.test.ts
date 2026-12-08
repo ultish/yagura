@@ -552,11 +552,19 @@ describe("watchman turns", () => {
     it("rolls to a new session once a turn's context passes the threshold", async () => {
       const t = createThread(db, { title: "t" });
       await runWatchmanTurn(ctx, t.id, "prototype a chain");
-      db.prepare("UPDATE watchman_turns SET context_peak = 160000").run();
+      db.prepare("UPDATE watchman_turns SET context_peak = 160000, context_estimated = 0").run();
       await runWatchmanTurn(ctx, t.id, "ignore timestamps");
       expect(prompts()[1]).toMatchObject({ resumed: false });
       expect(sessions().map((x) => x.reason)).toEqual(["rolled", null]);
       expect(listMessages(db, t.id)[2]!.body).toMatch(/^New session: the last one reached 160k tokens of context \(it rolls at 150k\)/);
+    });
+
+    it("rolls on the estimated context when the harness reports no input usage", async () => {
+      const t = createThread(db, { title: "t" });
+      await runWatchmanTurn(ctx, t.id, `prototype a chain ${"x".repeat(640_000)}`);
+      await runWatchmanTurn(ctx, t.id, "ignore timestamps");
+      expect(sessions().map((x) => x.reason)).toEqual(["rolled", null]);
+      expect(listMessages(db, t.id)[2]!.body).toMatch(/^New session: the last one reached ≈1\d\dk tokens of context/);
     });
 
     it("retries rejected records inside the session with only the reason", async () => {

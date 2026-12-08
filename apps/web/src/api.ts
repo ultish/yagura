@@ -246,7 +246,7 @@ export interface ThreadView {
   decisions: ThreadDecision[];
   questions: ThreadQuestion[];
   proposals: (Proposal & { routes?: Record<string, { text: string; ok: boolean }> })[];
-  session: { startedAt: string; contextPeak: number; rollAt: number } | null;
+  session: { startedAt: string; contextPeak: number; contextEstimated: boolean; rollAt: number } | null;
   sessionStarts: number[];
   queued: number[];
 }
@@ -430,6 +430,7 @@ export interface WatchmanTurnRow {
   state: "running" | "done" | "failed" | "stopped";
   model: string | null;
   contextPeak: number;
+  contextEstimated: boolean;
   startedAt: string;
   endedAt: string | null;
 }

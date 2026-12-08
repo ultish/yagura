@@ -14,6 +14,7 @@ export interface ThreadSession<S = unknown> {
   harnessSessionId: string;
   seen: S | null;
   lastContextPeak: number;
+  lastContextEstimated: boolean;
   startedAt: IsoTime;
 }
 
@@ -26,6 +27,7 @@ export interface WatchmanTurn {
   state: TurnState;
   model: string | null;
   contextPeak: number;
+  contextEstimated: boolean;
   costUsd: number;
   sessionId: number | null;
   logPath: string;
@@ -45,6 +47,7 @@ const toTurn = (r: Row): WatchmanTurn => ({
   state: r.state as TurnState,
   model: (r.model as string | null) ?? null,
   contextPeak: r.context_peak as number,
+  contextEstimated: r.context_estimated === 1,
   costUsd: (r.cost_usd as number | undefined) ?? 0,
   sessionId: (r.session_id as number | null) ?? null,
   logPath: r.log_path as string,
@@ -126,7 +129,17 @@ export function turnRecorder(db: Db, turn: { id: number; threadId: number; messa
     session: (e) => {
       db.prepare("UPDATE watchman_turns SET model = ?, session_id = ? WHERE id = ?").run(e.model, attachSession(db, threadId, e.sessionId), id);
     },
-    usage: (contextPeak) => db.prepare("UPDATE watchman_turns SET context_peak = ? WHERE id = ?").run(contextPeak, id),
+    usage: (contextPeak, _tokensOut, estimated) =>
+      db.prepare("UPDATE watchman_turns SET context_peak = ?, context_estimated = ? WHERE id = ?").run(contextPeak, estimated ? 1 : 0, id),
+    carried: (harnessSessionId) =>
+      (
+        db
+          .prepare(
+            `SELECT COALESCE(MAX(w.context_peak), 0) AS peak FROM watchman_turns w JOIN thread_sessions s ON s.id = w.session_id
+             WHERE s.thread_id = ? AND s.harness_session_id = ?`,
+          )
+          .get(threadId, harnessSessionId) as { peak: number }
+      ).peak,
     cost: (usd) => db.prepare("UPDATE watchman_turns SET cost_usd = cost_usd + ? WHERE id = ?").run(usd, id),
     finished: (skills) => {
       const missing = missingSkills("watchman", skills);
@@ -139,8 +152,9 @@ export function turnRecorder(db: Db, turn: { id: number; threadId: number; messa
 export function currentSession<S>(db: Db, threadId: number): ThreadSession<S> | null {
   const r = db
     .prepare(
-      `SELECT s.*, (SELECT context_peak FROM watchman_turns WHERE session_id = s.id ORDER BY id DESC LIMIT 1) AS peak
-       FROM thread_sessions s WHERE s.thread_id = ? AND s.ended_at IS NULL`,
+      `SELECT s.*, w.context_peak AS peak, w.context_estimated AS estimated
+       FROM thread_sessions s LEFT JOIN watchman_turns w ON w.id = (SELECT MAX(id) FROM watchman_turns WHERE session_id = s.id)
+       WHERE s.thread_id = ? AND s.ended_at IS NULL`,
     )
     .get(threadId) as Row | undefined;
   if (!r) return null;
@@ -150,6 +164,7 @@ export function currentSession<S>(db: Db, threadId: number): ThreadSession<S> | 
     harnessSessionId: r.harness_session_id as string,
     seen: r.seen_json ? (JSON.parse(r.seen_json as string) as S) : null,
     lastContextPeak: (r.peak as number | null) ?? 0,
+    lastContextEstimated: r.estimated === 1,
     startedAt: r.started_at as IsoTime,
   };
 }

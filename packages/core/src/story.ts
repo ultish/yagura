@@ -90,6 +90,7 @@ export interface StoryAgent {
   endedAt: IsoTime | null;
   costUsd: number;
   contextPeak: number;
+  contextEstimated: boolean;
   outcome: string;
   tone: "pine" | "amber" | "bell" | "muted";
   counted: boolean;
@@ -597,6 +598,7 @@ function agentsOf(db: Db, unit: Unit, attempts: Attempt[], planner: { unit: Unit
       endedAt: a.endedAt,
       costUsd: a.costUsd,
       contextPeak: a.contextPeak,
+      contextEstimated: a.contextEstimated,
       outcome,
       tone,
       counted,

@@ -1,3 +1,4 @@
+import { contextText } from "../lib/context";
 import { useEffect, useRef, useState } from "react";
 import { api, navigate, useApi, useNow, type AgentRow, type BellItem, type ProjectSummary, type Thread } from "../api";
 import { PANELS, useMediaQuery } from "../lib/media";
@@ -114,7 +115,7 @@ function Lanterns({ now }: { now: number }) {
             </span>
             <span className="mono muted" style={{ display: "block", fontSize: 12 }}>
               {a.startedAt ? duration(now - Date.parse(a.startedAt)) : "starting"}
-              {a.contextPeak ? ` · ctx ${tokens(a.contextPeak)}` : ""} · {a.unit.title.slice(0, 48)}
+              {a.contextPeak ? ` · ctx ${contextText(a.contextPeak, a.contextEstimated)}` : ""} · {a.unit.title.slice(0, 48)}
             </span>
           </span>
         </Link>

@@ -211,6 +211,7 @@ export interface DoctorRun {
   model: string | null;
   harness: string;
   contextPeak: number;
+  contextEstimated: boolean;
   costUsd: number;
   report: DoctorReport | null;
   logPath: string;
@@ -328,6 +329,7 @@ export interface Attempt {
   tokensIn: number;
   tokensOut: number;
   contextPeak: number;
+  contextEstimated: boolean;
   costUsd: number;
   sessionId: string | null;
   resumesAttemptId: AttemptId | null;

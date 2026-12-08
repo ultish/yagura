@@ -397,6 +397,7 @@ function toAttempt(r: Record<string, unknown>): Attempt {
     tokensIn: r.tokens_in as number,
     tokensOut: r.tokens_out as number,
     contextPeak: r.context_peak as number,
+    contextEstimated: r.context_estimated === 1,
     costUsd: (r.cost_usd as number | undefined) ?? 0,
     sessionId: (r.session_id as string | null) ?? null,
     resumesAttemptId: (r.resumes_attempt_id as AttemptId | null) ?? null,
@@ -467,6 +468,7 @@ const ATTEMPT_COLUMNS = {
   tokensIn: "tokens_in",
   tokensOut: "tokens_out",
   contextPeak: "context_peak",
+  contextEstimated: "context_estimated",
   startedAt: "started_at",
   endedAt: "ended_at",
   pluginVersions: "plugin_versions_json",
@@ -483,7 +485,9 @@ export function updateAttempt(db: Db, id: AttemptId, patch: Partial<Pick<Attempt
   const entries = Object.entries(patch) as [keyof typeof ATTEMPT_COLUMNS, unknown][];
   if (!entries.length) return;
   const sets = entries.map(([k]) => `${ATTEMPT_COLUMNS[k]} = ?`).join(", ");
-  const values = entries.map(([k, v]) => (k === "pluginVersions" || k === "skills" || k === "missingSkills" ? JSON.stringify(v) : v));
+  const values = entries.map(([k, v]) =>
+    k === "pluginVersions" || k === "skills" || k === "missingSkills" ? JSON.stringify(v) : typeof v === "boolean" ? Number(v) : v,
+  );
   db.prepare(`UPDATE attempts SET ${sets} WHERE id = ?`).run(...values, id);
 }
 

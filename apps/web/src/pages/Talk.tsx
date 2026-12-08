@@ -130,7 +130,8 @@ function ThreadControls({ threadId, v, busy, onChanged }: { threadId: number; v:
           style={{ fontSize: 12 }}
           title="The watchman's context at its last turn; a new session starts when it passes the roll point"
         >
-          session · {Math.round(v.session.contextPeak / 1000)}k of {Math.round(v.session.rollAt / 1000)}k
+          session · {v.session.contextEstimated ? "≈" : ""}
+          {Math.round(v.session.contextPeak / 1000)}k of {Math.round(v.session.rollAt / 1000)}k
         </span>
       )}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

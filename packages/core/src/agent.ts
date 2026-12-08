@@ -5,6 +5,7 @@ import { appendFileSync, chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { stopProcessGroup } from "./cleanup.js";
+import { CHARS_PER_TOKEN, carriedChars, estimatedTokens } from "./context-estimate.js";
 import type { Bootstrap } from "./config.js";
 import type { Attempt, HarnessEvent, ProjectId, Role, Unit } from "./domain.js";
 import type { HarnessAdapter, HarnessRun } from "./harness/adapter.js";
@@ -62,7 +63,9 @@ export interface SessionRecorder {
   env: Record<string, string>;
   started(pid: number | null): void;
   session(e: Extract<HarnessEvent, { kind: "session" }>): void;
-  usage(contextPeak: number, tokensOut: number): void;
+  usage(contextPeak: number, tokensOut: number, estimated: boolean): void;
+  // The context size already recorded for a harness session this one resumes, whose text an estimate must include.
+  carried?(harnessSessionId: string): number;
   cost(usd: number): void;
   finished(skills: string[]): string[];
   steers?: SteerChannel;
@@ -99,7 +102,9 @@ export function attemptRecorder(
       recordEvent(db, "attempt.started", refs, { pid, role: s.role });
     },
     session: (e) => updateAttempt(db, s.attempt.id, { pluginVersions: e.plugins, model: e.model, sessionId: e.sessionId }),
-    usage: (contextPeak, tokensOut) => updateAttempt(db, s.attempt.id, { contextPeak, tokensOut }),
+    usage: (contextPeak, tokensOut, contextEstimated) => updateAttempt(db, s.attempt.id, { contextPeak, tokensOut, contextEstimated }),
+    carried: (sessionId) =>
+      (db.prepare("SELECT COALESCE(MAX(context_peak), 0) AS peak FROM attempts WHERE session_id = ?").get(sessionId) as { peak: number }).peak,
     cost: (usd) => db.prepare("UPDATE attempts SET cost_usd = cost_usd + ? WHERE id = ?").run(usd, s.attempt.id),
     steers: steerChannel(db, s.attempt.id),
     limited: (until) => {
@@ -139,10 +144,12 @@ export async function runAgentSession(ctx: RunContext, s: SessionSpec): Promise<
   write(logTimesPath(s.logPath), "");
   write(logStderrPath(s.logPath), "");
   write(logCmdPath(s.logPath), "");
-  const usage = { contextPeak: 0, tokensOut: 0 };
+  const usage: SessionUsage = { reportedPeak: 0, chars: 0, tokensOut: 0 };
+  const carried = (s.run.resume ? (s.recorder.carried?.(s.run.resume) ?? 0) : 0) * CHARS_PER_TOKEN;
   const skills: string[] = [];
   let run = s.run;
   for (;;) {
+    if (run === s.run) usage.chars = carried;
     const once = await runOnce(ctx, s, run, usage, skills);
     if (!once.refused || !s.recorder.limited) {
       const missing = s.recorder.finished(skills);
@@ -170,11 +177,19 @@ async function waitOutHold(db: Db, harness: string, stopped: () => boolean): Pro
   }
 }
 
+type SessionUsage = { reportedPeak: number; chars: number; tokensOut: number };
+
+// An endpoint that reports no input usage at all leaves only the session's own text to size the context by.
+function recordUsage(recorder: SessionRecorder, u: SessionUsage): void {
+  const estimated = u.reportedPeak === 0;
+  recorder.usage(estimated ? estimatedTokens(u.chars) : u.reportedPeak, u.tokensOut, estimated);
+}
+
 async function runOnce(
   ctx: RunContext,
   s: SessionSpec,
   run: HarnessRun,
-  usage: { contextPeak: number; tokensOut: number },
+  usage: SessionUsage,
   skills: string[],
 ): Promise<{ result: Omit<SessionResult, "skills" | "missingSkills">; sessionId: string | null; refused: { resetsAt: string | null } | null }> {
   const bin = ctx.cli.length ? installCliShim(ctx) : null;
@@ -254,6 +269,8 @@ async function runOnce(
     if (s.reapLeftovers && child.pid) reaped = stopProcessGroup(child.pid);
   });
 
+  usage.chars += run.prompt.length;
+  let heard = false;
   let lineNo = -1;
   for await (const line of createInterface({ input: child.stdout })) {
     lineNo++;
@@ -266,14 +283,16 @@ async function runOnce(
       continue;
     }
     for (const e of events) {
+      usage.chars += carriedChars(e);
+      if (e.kind === "text" || e.kind === "tool_call" || e.kind === "tool_result" || e.kind === "usage") heard = true;
       if (e.kind === "session") {
         sessionId = e.sessionId;
         s.recorder.session(e);
       }
       if (e.kind === "usage") {
-        usage.contextPeak = Math.max(usage.contextPeak, e.contextTokens);
+        usage.reportedPeak = Math.max(usage.reportedPeak, e.contextTokens);
         usage.tokensOut += e.outputTokens;
-        s.recorder.usage(usage.contextPeak, usage.tokensOut);
+        recordUsage(s.recorder, usage);
       }
       if (e.kind === "limit" && e.status === "rejected") refused = { resetsAt: e.resetsAt };
       if (e.kind === "tool_call") {
@@ -283,7 +302,10 @@ async function runOnce(
       }
       if (e.kind === "user_text") {
         const i = inFlight.findIndex((m) => m.body === e.text.trim());
-        if (i >= 0) s.recorder.steers?.delivered(inFlight.splice(i, 1)[0]!.id, lineNo);
+        if (i >= 0) {
+          usage.chars += e.text.length;
+          s.recorder.steers?.delivered(inFlight.splice(i, 1)[0]!.id, lineNo);
+        }
       }
       if (e.kind === "final") {
         final = e;
@@ -301,6 +323,7 @@ async function runOnce(
     }
   });
   await reaped;
+  if (heard && usage.reportedPeak === 0) recordUsage(s.recorder, usage);
   if (launchError) stderr = `${launchError}\n${stderr}`.slice(0, 4000);
   clearTimeout(timer);
   if (poll) clearInterval(poll);

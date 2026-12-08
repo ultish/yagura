@@ -1,3 +1,4 @@
+import { contextText } from "../lib/context";
 import { gateOptionLabel } from "../lib/gates";
 import { proofLine } from "../lib/proof";
 import { Info } from "lucide-react";
@@ -259,7 +260,7 @@ function AgentsTab({ story, order }: { story: UnitStory; order: TimeOrder }) {
                 {a.startedAt && a.endedAt ? duration(Date.parse(a.endedAt) - Date.parse(a.startedAt)) : "—"}
               </td>
               <td className="num mono" data-label="Context">
-                {a.contextPeak > 0 ? tokens(a.contextPeak) : "–"}
+                {contextText(a.contextPeak, a.contextEstimated)}
               </td>
               <td className="num mono" data-label="Cost">
                 ${a.costUsd.toFixed(2)}

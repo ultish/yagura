@@ -39,6 +39,13 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   // Where a repo lives under the home (repos/<id>), so the watchman, the dashboard, and agents can say it. Existing repos get the new layout's path; the daemon moves their folders there when it starts.
   { version: 9, sql: "ALTER TABLE repos ADD COLUMN path TEXT NOT NULL DEFAULT ''; UPDATE repos SET path = 'repos/' || id;" },
+  // Whether a context peak was estimated from the session's text because the model endpoint reported no input usage.
+  {
+    version: 10,
+    sql: ["attempts", "watchman_turns", "doctor_runs"]
+      .map((t) => `ALTER TABLE ${t} ADD COLUMN context_estimated INTEGER NOT NULL DEFAULT 0 CHECK (context_estimated IN (0, 1));`)
+      .join(" "),
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1)?.version ?? 1;

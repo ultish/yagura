@@ -37,6 +37,7 @@ const toRun = (r: Record<string, unknown>): DoctorRun => ({
   model: (r.model as string | null) ?? null,
   harness: r.harness as string,
   contextPeak: r.context_peak as number,
+  contextEstimated: r.context_estimated === 1,
   costUsd: r.cost_usd as number,
   report: r.report_json ? (JSON.parse(r.report_json as string) as DoctorReport) : null,
   logPath: r.log_path as string,
@@ -170,7 +171,15 @@ function doctorRecorder(db: Db, id: number, token: string): SessionRecorder {
     env: { YAGURA_DOCTOR_RUN: String(id), YAGURA_DOCTOR_TOKEN: token, YAGURA_ROLE: "doctor" },
     started: (pid) => db.prepare("UPDATE doctor_runs SET pid = ? WHERE id = ?").run(pid, id),
     session: (e) => db.prepare("UPDATE doctor_runs SET model = ?, session_id = ? WHERE id = ?").run(e.model, e.sessionId, id),
-    usage: (contextPeak) => db.prepare("UPDATE doctor_runs SET context_peak = MAX(context_peak, ?) WHERE id = ?").run(contextPeak, id),
+    // A reported size replaces an estimate even when it is smaller.
+    usage: (contextPeak, _tokensOut, estimated) =>
+      db
+        .prepare(
+          "UPDATE doctor_runs SET context_peak = CASE WHEN context_estimated > @estimated THEN @peak ELSE MAX(context_peak, @peak) END, context_estimated = @estimated WHERE id = @id",
+        )
+        .run({ peak: contextPeak, estimated: estimated ? 1 : 0, id }),
+    carried: (sessionId) =>
+      (db.prepare("SELECT COALESCE(MAX(context_peak), 0) AS peak FROM doctor_runs WHERE session_id = ?").get(sessionId) as { peak: number }).peak,
     cost: (usd) => db.prepare("UPDATE doctor_runs SET cost_usd = cost_usd + ? WHERE id = ?").run(usd, id),
     finished: (skills) => missingSkills("doctor", skills),
   };

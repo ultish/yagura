@@ -22,7 +22,7 @@ import { buildTimeline, type Step } from "../lib/timeline";
 import { OrderToggle, useTimeOrder } from "../ui/OrderToggle";
 import { Link } from "../ui/Link";
 import { PageHead } from "../ui/PageHead";
-import { contextShown } from "../lib/context";
+import { contextShown, contextText } from "../lib/context";
 import { RunningDot } from "../ui/Running";
 import { DiffView, RunView } from "../ui/evidence";
 import { NoteForm, useAction } from "../ui/rows";
@@ -427,8 +427,13 @@ const PROMPT_ROLE: Record<string, string> = { plan: "planner", work: "worker" };
 
 export function Agent({ attemptId }: { attemptId: number }) {
   const now = useNow(1000);
-  const { data: d, error } = useApi<AttemptDetail>(`/api/attempts/${attemptId}`);
+  const { data: d, error, reload } = useApi<AttemptDetail>(`/api/attempts/${attemptId}`);
   const live = d?.attempt.state === "running" || d?.attempt.state === "queued";
+  useEffect(() => {
+    if (!live) return;
+    const t = setInterval(reload, 3000);
+    return () => clearInterval(t);
+  }, [live, reload]);
   const lines = useLog(`/api/attempts/${attemptId}`, !!live);
   const timeline = useMemo(() => buildTimeline(lines), [lines]);
   const [stopping, setStopping] = useState(false);
@@ -466,7 +471,7 @@ export function Agent({ attemptId }: { attemptId: number }) {
   const status = statusOf(d, now, timeline.lastActivity);
   const start = a.startedAt ? Date.parse(a.startedAt) : timeline.startedAt;
   const elapsed = a.startedAt ? (a.endedAt ? Date.parse(a.endedAt) : now) - Date.parse(a.startedAt) : 0;
-  const ctxPeak = contextShown(a.contextPeak, timeline.contextPeak);
+  const context = contextShown(a.contextPeak, a.contextEstimated, timeline.contextPeak);
   const window = /1m|\[1m\]/.test(a.model ?? "") ? 1_000_000 : 200_000;
   const tabs: { key: "log" | "diff" | "run"; label: string }[] = [
     { key: "log", label: "Log" },
@@ -609,7 +614,12 @@ export function Agent({ attemptId }: { attemptId: number }) {
           }}
         >
           <div>
-            <Meter label="context" value={ctxPeak} max={window} text={`${tokens(ctxPeak)} of ${tokens(window)}`} />
+            <Meter
+              label="context"
+              value={context.peak}
+              max={window}
+              text={`${context.peak ? contextText(context.peak, context.estimated) : tokens(0)} of ${tokens(window)}`}
+            />
             <Meter label="timebox" value={elapsed} max={d.timeboxSeconds * 1000} text={`${duration(elapsed)} of ${duration(d.timeboxSeconds * 1000)}`} />
           </div>
           {d.kept.map((k) => (

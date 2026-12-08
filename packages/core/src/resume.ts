@@ -16,7 +16,7 @@ export function chooseResume(attempts: Attempt[], opts: { enabled: boolean; canR
   if (!opts.canResume) return fresh(`ran on ${last.harness}, which cannot resume`);
   if (!last.sessionId || !last.worktreePath || !last.branch || !last.baseSha) return fresh("left no session to resume");
   const share = last.contextPeak / contextWindow(last.model);
-  if (share > opts.maxContext) return fresh(`peaked at ${Math.round(share * 100)}% of its context window`);
+  if (share > opts.maxContext) return fresh(`peaked at ${last.contextEstimated ? "≈" : ""}${Math.round(share * 100)}% of its context window`);
   return { resume: last, fresh: null };
 }
 

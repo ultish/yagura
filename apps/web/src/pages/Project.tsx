@@ -1,3 +1,4 @@
+import { contextText } from "../lib/context";
 import { gateOptionLabel } from "../lib/gates";
 import { Fragment, useState } from "react";
 import { api, navigate, useApi, useNow, type ProjectDetail, type UnitView } from "../api";
@@ -37,7 +38,7 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
         <b>{modelName(last.model)}</b> · try {u.attempts.length} of {u.maxAttempts}
         {last.skills.length ? (last.missingSkills.length ? ` · skills ✕ ${last.missingSkills.join(", ")}` : " · skills ✓") : ""}
       </span>
-      {last.contextPeak > 0 && <span>ctx {tokens(last.contextPeak)}</span>}
+      {last.contextPeak > 0 && <span>ctx {contextText(last.contextPeak, last.contextEstimated)}</span>}
       {last.branch && <span>{last.branch}</span>}
       {u.mergedSha && <span>merged {sha(u.mergedSha, 10)}</span>}
     </>

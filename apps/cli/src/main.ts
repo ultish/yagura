@@ -965,7 +965,7 @@ async function main() {
       for (const a of listAttempts(db, u.id)) {
         const verdict = a.role === "judge" ? getRecord(db, a.id, "judge") : null;
         console.log(
-          `  attempt ${a.n} (${a.role ?? "?"}): ${a.state} ${verdict?.verdict ?? a.handoffStatus ?? ""} ${a.failureMode ?? ""} · ${a.model ?? "?"} · $${a.costUsd.toFixed(2)} · ctx peak ${a.contextPeak} · ${a.headSha?.slice(0, 10) ?? ""}` +
+          `  attempt ${a.n} (${a.role ?? "?"}): ${a.state} ${verdict?.verdict ?? a.handoffStatus ?? ""} ${a.failureMode ?? ""} · ${a.model ?? "?"} · $${a.costUsd.toFixed(2)} · ctx peak ${a.contextEstimated ? "≈" : ""}${a.contextPeak} · ${a.headSha?.slice(0, 10) ?? ""}` +
             (verdict?.findings.length ? `\n    findings: ${verdict.findings.join(" / ")}` : "") +
             (a.missingSkills.length ? `\n    skipped required skills: ${a.missingSkills.join(", ")}` : ""),
         );

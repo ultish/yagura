@@ -1,8 +1,9 @@
+import { contextText } from "../lib/context";
 import { useState } from "react";
 import { api, useApi, useNow, type AgentRow, type WatchmanTurnRow } from "../api";
 import { roleOf } from "../lib/units";
 import { RoleLabel } from "../ui/RoleIcon";
-import { duration, modelName, tokens, usd, when } from "../lib/format";
+import { duration, modelName, usd, when } from "../lib/format";
 import { Link } from "../ui/Link";
 import { RunningDot } from "../ui/Running";
 import { Inline } from "../lib/markdown";
@@ -24,6 +25,8 @@ export function Agents() {
   const [limit, setLimit] = useState(50);
   const { data, error, reload } = useApi<{ attempts: AgentRow[]; watchman: WatchmanTurnRow[]; caps: { maxParallelAgents: number; running: number } }>(
     `/api/agents?recent=${limit}`,
+    // A session's usage records no event, so a running agent's context only moves by asking again.
+    { poll: 3000 },
   );
   const stop = useAction();
   const all = data?.attempts ?? [];
@@ -51,7 +54,7 @@ export function Agents() {
         <StatusCell tone={tone}>{result}</StatusCell>
         <td className="tbl-dim">{modelName(t.model)}</td>
         <td className="tbl-num">{usd(t.costUsd)}</td>
-        <td className="tbl-num">{t.contextPeak > 0 ? tokens(t.contextPeak) : "–"}</td>
+        <td className="tbl-num">{contextText(t.contextPeak, t.contextEstimated)}</td>
         <td className="tbl-num">{when(t.startedAt, t.endedAt, false)}</td>
         {withStop && (
           <td className="tbl-num">
@@ -114,7 +117,7 @@ export function Agents() {
         </StatusCell>
         <td className="tbl-dim">{modelName(a.model)}</td>
         <td className="tbl-num">{usd(a.costUsd)}</td>
-        <td className="tbl-num">{a.contextPeak > 0 ? tokens(a.contextPeak) : "–"}</td>
+        <td className="tbl-num">{contextText(a.contextPeak, a.contextEstimated)}</td>
         <td className="tbl-num">{when(a.startedAt, a.endedAt, false)}</td>
       </TableRow>
     );
