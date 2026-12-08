@@ -16,6 +16,7 @@ import { RoleIcon } from "../ui/RoleIcon";
 import { FACTS, useMediaQuery } from "../lib/media";
 import { GuideNotice } from "../ui/GuideNotice";
 import { Slideout } from "../ui/Slideout";
+import { AskWatch } from "../ui/AskWatch";
 import { Link } from "../ui/Link";
 import { PageHead, usePinnedHeight } from "../ui/PageHead";
 import { RunningDot } from "../ui/Running";
@@ -676,6 +677,7 @@ export function Unit({ projectId, seq }: { projectId: string; seq: number }) {
         <div className="page-status mono">
           <span className={`s-${tone}`}>{u.state}</span> · {story.now.headline}
         </div>
+        <AskWatch key={`${projectId}/${u.seq}`} projectId={projectId} seq={u.seq} originThreadId={story.origin?.threadId ?? null} />
       </PageHead>
       {narrow && (
         <>

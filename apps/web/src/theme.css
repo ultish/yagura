@@ -2476,6 +2476,16 @@ main.talk {
     --talk-pad: 16px;
   }
 }
+.talk-live {
+  display: flex;
+  gap: 16px;
+  padding: 14px 0;
+  border-block-start: 1px solid var(--line2);
+}
+.talk-live-gutter {
+  inline-size: 86px;
+  flex-shrink: 0;
+}
 .talk-bar {
   flex-shrink: 0;
   display: flex;
@@ -3118,4 +3128,75 @@ input:not([type="checkbox"], [type="radio"]) {
 }
 .savebar.dirty {
   border-block-start-color: var(--amber);
+}
+
+/* The unit page's watchman panel (ui/AskWatch.tsx): non-modal beside the page where there is room, modal over it below PANELS. */
+.ask-watch-open {
+  margin-block-start: 8px;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.slideout.ask-panel {
+  --talk-pad: 16px;
+  position: fixed;
+  inset-inline-start: auto;
+  inline-size: var(--ask-w);
+}
+/* Beside the page it starts below the sticky nav, which would otherwise paint over its head. */
+.slideout.ask-panel:not([data-modal]) {
+  inset-block-start: var(--nav-h);
+  block-size: calc(100dvh - var(--nav-h));
+}
+:root {
+  --ask-w: clamp(360px, 30vw, 520px);
+}
+.ask-panel .slideout-body {
+  min-block-size: 0;
+  overflow: hidden;
+  gap: 0;
+  padding: 0;
+}
+.ask-tools {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 16px;
+  border-block-end: 1px solid var(--line);
+}
+.ask-title {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.ask-panel .talk-msg {
+  flex-direction: column;
+  gap: 4px;
+}
+.ask-panel .talk-msg-who {
+  inline-size: auto;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.ask-panel .talk-msg-who > div {
+  margin-block-start: 0;
+}
+.ask-panel .talk-live-gutter {
+  display: none;
+}
+@media (max-width: 900px) {
+  .slideout.ask-panel {
+    inline-size: 100vw;
+    border-inline-start: 0;
+  }
+}
+/* Wide enough for both: the page gives the panel its own column instead of lying under it. */
+@media (min-width: 1280px) {
+  main.story:has(.ask-panel[open]) {
+    padding-inline-end: var(--ask-w);
+  }
 }
