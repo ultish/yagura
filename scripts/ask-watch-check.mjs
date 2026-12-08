@@ -69,15 +69,16 @@ const helpers = `
   const composer = () => panel()?.querySelector("textarea");
   const talk = () => [...(panel()?.querySelectorAll("a") ?? [])].find((a) => a.textContent.startsWith("Open on Talk"))?.getAttribute("href");
   const open = async () => { document.querySelector(".ask-watch-open").click(); await until("the composer", composer); };
+  const caretAtEnd = () => composer().selectionStart === composer().value.length && composer().selectionEnd === composer().value.length;
   const sideways = () => [document.documentElement.scrollWidth - document.documentElement.clientWidth, ...[...panel().querySelectorAll(".talk-pane, .slideout-body")].map((e) => e.scrollWidth - e.clientWidth)];
 `;
 
 const first = `(async () => {
   ${helpers}
   await open();
+  await sleep(100);
   const prefill = composer().value, before = talk(), focused = document.activeElement === composer();
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(composer(), prefill + "why is this stuck?");
-  composer().dispatchEvent(new Event("input", { bubbles: true }));
+  document.execCommand("insertText", false, "why is this stuck?");
   composer().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await until("the replying state", () => panel().textContent.includes("the watchman is replying"));
   await until("the reply", () => panel().textContent.includes("Here is the plan."));
@@ -119,7 +120,7 @@ const narrow = `(async () => {
   await open();
   await sleep(600);
   const box = panel().getBoundingClientRect();
-  const shape = { thread: talk(), modal: panel().matches(":modal"), left: box.left, width: box.width, viewport: document.documentElement.clientWidth, sideways: sideways() };
+  const shape = { prefill: composer().value, caret: caretAtEnd(), focused: document.activeElement === composer(), thread: talk(), modal: panel().matches(":modal"), left: box.left, width: box.width, viewport: document.documentElement.clientWidth, sideways: sideways() };
   button("Close ask the watch").click();
   await until("the panel to close", () => !panel());
   const closed = { dialogs: document.querySelectorAll("dialog.ask-panel").length, sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth };
@@ -145,8 +146,12 @@ const reopen = `(async () => {
     return talk();
   };
   await open();
+  await sleep(100);
+  const caretOnSaved = caretAtEnd();
   button("New conversation").click();
   await until("a new conversation", () => talk()?.startsWith("/talk?say="));
+  await sleep(100);
+  const caretOnNew = composer().value === "@shop/U1 " && caretAtEnd();
   await send("@shop/U1.1 what failed in that attempt?");
   const sent = talk();
   const afterRunMention = await again();
@@ -154,7 +159,7 @@ const reopen = `(async () => {
   const afterPlain = await again();
   const other = await (await fetch("/api/threads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message: "@shop/U1 from another tab" }) })).json();
   const afterNewer = await again();
-  return { sent, afterRunMention, afterPlain, other: "/talk/" + other.thread.id, afterNewer };
+  return { caretOnSaved, caretOnNew, sent, afterRunMention, afterPlain, other: "/talk/" + other.thread.id, afterNewer };
 })()`;
 
 let failed = 0;
@@ -205,6 +210,7 @@ check(
   390,
   narrow,
   (m) => ({
+    "caret is after the mention without focus": m.prefill === "@shop/U1 " && m.caret && !m.focused,
     "covers the page": m.modal && m.left === 0 && m.width === m.viewport,
     "no sideways scroll": m.sideways.every((n) => n <= 0),
     "closes cleanly": m.closed.dialogs === 0 && m.closed.sideways <= 0,
@@ -214,6 +220,8 @@ check(
   { TOUCH: "1" },
 );
 check("reopen", 1440, reopen, (m) => ({
+  "caret is after the mention on open": m.caretOnSaved,
+  "caret is after the mention on switching": m.caretOnNew,
   "returns after a run mention only": m.afterRunMention === m.sent,
   "returns after a message with no mention": m.afterPlain === m.sent,
   "a newer mention elsewhere wins": m.afterNewer === m.other && m.other !== m.sent,

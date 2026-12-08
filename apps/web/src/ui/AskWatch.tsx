@@ -27,9 +27,14 @@ function Conversation({
   const box = useRef<HTMLDivElement>(null);
   const touch = useMediaQuery("(pointer: coarse)");
   // The composer's own autoFocus runs before the dialog is shown, which then focuses its close button.
+  // A textarea mounted with text keeps its caret at the start, ahead of the mention.
   useEffect(() => {
-    if (touch) return;
-    const t = setTimeout(() => box.current?.querySelector("textarea")?.focus(), 0);
+    const t = setTimeout(() => {
+      const input = box.current?.querySelector("textarea");
+      if (!input) return;
+      input.setSelectionRange(input.value.length, input.value.length);
+      if (!touch) input.focus();
+    }, 0);
     return () => clearTimeout(t);
   }, [touch]);
   const v = view.data;
