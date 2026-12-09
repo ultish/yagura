@@ -2075,18 +2075,35 @@ b .role-icon,
   gap: 8px;
 }
 
+.item .goal {
+  position: relative;
+  isolation: isolate;
+}
+.goal-cover {
+  position: absolute;
+  inset: 0;
+}
+.goal-cover:focus-visible {
+  outline: none;
+}
+.goal :is(a:not(.goal-cover), button) {
+  position: relative;
+  z-index: 1;
+}
 .goal-link {
-  cursor: pointer;
   color: var(--amber);
   text-underline-offset: 3px;
 }
-.goal-link:hover {
+.goal-cover:hover + .goal-link {
   color: var(--amber-hover);
   text-decoration: underline;
 }
-.goal-link:focus-visible {
+.goal-cover:focus-visible + .goal-link {
   outline: 1px solid var(--amber);
   outline-offset: 2px;
+}
+svg a:hover {
+  text-decoration: none;
 }
 .beacon-label text {
   fill: var(--amber) !important;

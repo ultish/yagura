@@ -1,8 +1,8 @@
 import type { ProjectDetail, UnitView } from "../api";
-import { navigate } from "../api";
 import { sha } from "../lib/format";
 import { GitMerge, Hammer, Map as MapIcon, ShieldCheck } from "lucide-react";
 import { type Light, type Stage, depLine, elsewhereAfter, isBuild, stages } from "../lib/units";
+import { Link } from "../ui/Link";
 import { Castle, SceneDefs } from "./Tower";
 
 const XS = { plan: 456, work: 636, judge: 816, merge: 996 } as const;
@@ -129,14 +129,7 @@ export function Beacons({ d, now }: { d: ProjectDetail; now: number }) {
         const elsewhere = elsewhereAfter(d, u);
         return (
           <g key={u.id}>
-            <g
-              role="link"
-              tabIndex={0}
-              className="beacon-label"
-              style={{ cursor: "pointer" }}
-              onClick={() => navigate(`/p/${d.project.id}/u/${u.seq}`)}
-              onKeyDown={(e) => e.key === "Enter" && navigate(`/p/${d.project.id}/u/${u.seq}`)}
-            >
+            <Link className="beacon-label" to={`/p/${d.project.id}/u/${u.seq}`} tabIndex={0}>
               <text x="36" y={y + 5} style={{ fontFamily: "Zen Kaku Gothic New, sans-serif", fontSize: 15, fill: "var(--text)" }}>
                 <tspan style={{ ...mono, fontSize: 12.5, fill: "var(--muted)" }}>U{u.seq} </tspan>
                 {u.title.length > 44 ? `${u.title.slice(0, 43)}…` : u.title}
@@ -147,26 +140,26 @@ export function Beacons({ d, now }: { d: ProjectDetail; now: number }) {
                   {elsewhere}
                 </text>
               )}
-            </g>
+            </Link>
             <path d={`M${xs[0]} ${y} L${landed ? 1166 : xs[lastReached]} ${y}`} style={{ stroke: "var(--seg-lit)" }} strokeWidth="2.5" />
             {ember > 0 && <path d={`M${xs[ember - 1]} ${y} L${xs[ember]} ${y}`} style={{ stroke: "var(--seg-ember)" }} strokeWidth="2.5" />}
             {!landed && <path d={`M${xs[Math.max(lastReached, ember)]} ${y} L${xs[3]} ${y}`} style={{ stroke: "var(--seg-dark)" }} strokeWidth="2.5" />}
             {st.map((s) => {
-              const go = s.href;
-              return (
-                <g
-                  key={s.name}
-                  role={go ? "link" : undefined}
-                  aria-label={go ? `U${u.seq} ${s.name}: open` : undefined}
-                  tabIndex={go ? 0 : undefined}
-                  style={go ? { cursor: "pointer" } : undefined}
-                  onClick={go ? () => navigate(go) : undefined}
-                  onKeyDown={go ? (e) => e.key === "Enter" && navigate(go) : undefined}
-                >
-                  <title>{go ? (s.name === "work" || s.name === "judge" ? `Open the ${s.name} agent run` : `Open U${u.seq}`) : `${s.name}: no run yet`}</title>
+              const beacon = (
+                <>
+                  <title>
+                    {s.href ? (s.name === "work" || s.name === "judge" ? `Open the ${s.name} agent run` : `Open U${u.seq}`) : `${s.name}: no run yet`}
+                  </title>
                   <circle cx={XS[s.name]} cy={y} r="20" fill="transparent" />
                   <Beacon x={XS[s.name]} y={y} stage={s} />
-                </g>
+                </>
+              );
+              return s.href ? (
+                <Link key={s.name} to={s.href} tabIndex={0} aria-label={`U${u.seq} ${s.name}: open`}>
+                  {beacon}
+                </Link>
+              ) : (
+                <g key={s.name}>{beacon}</g>
               );
             })}
           </g>
@@ -187,16 +180,12 @@ export function Beacons({ d, now }: { d: ProjectDetail; now: number }) {
         const line = depLine(d, dep);
         // Drawn from the unit being waited on to the one that builds on it, so the dashes travel the way the release will.
         const path = `M${XS.merge - 6} ${y2 + 6} C ${XS.merge - 90} ${y2 + 40} ${XS.plan + 100} ${y1 - 30} ${XS.plan + 6} ${y1 - 4}`;
-        const open = () => navigate(`/p/${d.project.id}/u/${a.seq}?tab=deps`);
         return (
-          <g
+          <Link
             key={`${dep.unitId}-${dep.dependsOn}`}
-            role="link"
+            to={`/p/${d.project.id}/u/${a.seq}?tab=deps`}
             tabIndex={0}
             aria-label={`${line.label}: open its dependencies`}
-            style={{ cursor: "pointer" }}
-            onClick={open}
-            onKeyDown={(e) => e.key === "Enter" && open()}
           >
             <title>{line.label}</title>
             <path d={path} fill="none" stroke="transparent" strokeWidth="16" />
@@ -220,7 +209,7 @@ export function Beacons({ d, now }: { d: ProjectDetail; now: number }) {
                 {line.label}
               </text>
             )}
-          </g>
+          </Link>
         );
       })}
     </svg>

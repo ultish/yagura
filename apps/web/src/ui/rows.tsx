@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { api, navigate, useNow, type BellItem } from "../api";
 import { gateOptionLabel, ifUnanswered } from "../lib/gates";
 import { Inline } from "../lib/markdown";
@@ -24,26 +24,17 @@ export function useAction(): { busy: boolean; error: string | null; run: (fn: ()
   };
 }
 
-// The goal text opens `to` too, so a row is clickable where it reads, not only at its small label. A goal can hold
-// its own links (mentions), so this is a link-role element and clicks that start on an inner link or button are left to it.
+// A goal can hold its own links (mentions), and an anchor cannot hold another, so the row's link lies over the title
+// instead of around it, and the title's own links sit above it.
 function GoalLink({ to, children }: { to: string; children: ReactNode }) {
-  const go = (e: { target: EventTarget; button?: number; metaKey?: boolean; ctrlKey?: boolean }) => {
-    if ((e.target as HTMLElement).closest("a, button")) return;
-    if (e.button || e.metaKey || e.ctrlKey) return;
-    navigate(to);
-  };
+  const id = useId();
   return (
-    <span
-      className="goal-link"
-      role="link"
-      tabIndex={0}
-      onClick={go}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") go(e);
-      }}
-    >
-      {children}
-    </span>
+    <>
+      <Link className="goal-cover" to={to} tabIndex={0} aria-labelledby={id} />
+      <span className="goal-link" id={id}>
+        {children}
+      </span>
+    </>
   );
 }
 
