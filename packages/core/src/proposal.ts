@@ -333,6 +333,7 @@ export async function applyProposal(ctx: { db: Db; boot: Bootstrap }, proposalId
       const addUnits = (project: ProjectId, units: z.output<typeof PlanUnit>[]) => {
         const { added } = applyDelta(db, project, PlanDelta.parse({ add: units.map(withIssue) }), null, made);
         added.forEach((u, i) => made.set(`${project}/${units[i]!.key}`, u));
+        for (const u of added) db.prepare("UPDATE units SET origin_proposal_id = ? WHERE id = ?").run(proposalId, u.id);
         return added.map((u) => `U${u.seq}`);
       };
       const out: ApplyProposalResult = { repos: [], environments: created, projects: [], units: {} };

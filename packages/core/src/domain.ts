@@ -300,6 +300,8 @@ export interface Unit {
   timeboxSeconds: number;
   maxAttempts: number;
   createdByDrainId: DrainId | null;
+  // The applied proposal that made this unit; null for units from planning rounds, by hand, or from before it was recorded and not derivable.
+  originProposalId: number | null;
   createdAt: IsoTime;
   updatedAt: IsoTime;
 }
