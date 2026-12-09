@@ -85,7 +85,7 @@ Log in with `glab auth login --hostname <host>`, then add the host to the `forge
 
 ### Models and budget
 
-All settings are on the Settings page. Models default to the `claude` default. To pick one per role, set `role.worker.model`, `role.judge.model`, `role.lead.model`, `role.planner.model` and `role.doctor.model`. `project.budget_usd` caps what one project can spend.
+All settings are on the Settings page. Models default to the `claude` default. To pick one per role, set `role.worker.model`, `role.judge.model`, `role.lead.model`, `role.planner.model` and `role.doctor.model`. `project.budget_usd` caps what one project can spend. `model.context_windows` maps model names to context window sizes, one `pattern=tokens` entry each (`*` matches any text, the most specific entry wins, for example `my-llm-*=500000`); yagura uses it to decide whether a sent-back worker has room to resume. A model that matches nothing is guessed as 1M if its name has `1m`, else 200k.
 
 ### Reaching the dashboard from another machine
 

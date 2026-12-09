@@ -171,6 +171,15 @@ export const SETTING_DOCS: Record<SettingKey, SettingDoc> = {
     example: "0.6",
     advanced: true,
   },
+  "model.context_windows": {
+    group: "Agents and models",
+    emptyMeans: "guess from the model name: 1M if it has 1m in it, else 200k",
+    title: "Context window by model",
+    help: "How many tokens of context a model has, one entry per model as name=tokens. A * matches any text, and the most specific entry wins. yagura uses it to decide whether a sent-back worker still has room to resume.",
+    example: "my-llm-*=500000",
+    lines: true,
+    advanced: true,
+  },
   "gates.timeout_hours": {
     group: "Time limits and tries",
     title: "Hours before an unanswered question takes its default",
