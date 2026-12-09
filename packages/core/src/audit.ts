@@ -31,7 +31,6 @@ export function closesIssues(unit: Unit): number[] {
   });
 }
 
-// The conversation whose applied proposal started a unit or created its project.
 // Only the proposal that created the project: a thread that later added to it or mentioned it is not where it came from.
 export function projectOrigin(db: Db, projectId: ProjectId): number | null {
   const row = db
@@ -43,6 +42,7 @@ export function projectOrigin(db: Db, projectId: ProjectId): number | null {
   return row?.thread ?? null;
 }
 
+// The conversation whose applied proposal started a unit or created its project.
 export function startedBy(db: Db, unit: Unit): { proposalId: number; threadId: number; title: string } | null {
   const row = db
     .prepare(
