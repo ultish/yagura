@@ -60,7 +60,16 @@ describe("pasted images", () => {
     expect(() => decodeImages([{ type: "image/png", data: "" }])).toThrow(ImageRejected);
     expect(() => decodeImages(Array.from({ length: 5 }, () => ({ type: "image/png", data: b64(png) })))).toThrow(/at most 4/);
     const b = boot();
-    expect(() => saveImages(b, 3, decodeImages([{ type: "image/png", data: b64(png) }, { type: "image/png", data: b64(jpeg) }]))).toThrow();
+    expect(() =>
+      saveImages(
+        b,
+        3,
+        decodeImages([
+          { type: "image/png", data: b64(png) },
+          { type: "image/png", data: b64(jpeg) },
+        ]),
+      ),
+    ).toThrow();
     expect(existsSync(join(layout(b).thread(3), "images"))).toBe(false);
   });
 

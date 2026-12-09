@@ -9,7 +9,8 @@ export const MAX_IMAGES = 4;
 
 export class ImageRejected extends Error {}
 
-const starts = (b: Buffer, at: number, s: string | number[]) => (typeof s === "string" ? b.subarray(at, at + s.length).toString("latin1") === s : s.every((x, i) => b[at + i] === x));
+const starts = (b: Buffer, at: number, s: string | number[]) =>
+  typeof s === "string" ? b.subarray(at, at + s.length).toString("latin1") === s : s.every((x, i) => b[at + i] === x);
 
 const KINDS: Record<string, { ext: string; matches: (b: Buffer) => boolean }> = {
   "image/png": { ext: "png", matches: (b) => starts(b, 0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) },

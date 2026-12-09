@@ -753,10 +753,16 @@ describe("watchman API", () => {
       expect(readFileSync(path).equals(png)).toBe(true);
       expect(v1.messages[0]!.body.startsWith("what is wrong here?")).toBe(true);
 
-      const second = await post(a, `/api/threads/${v1.thread.id}/messages`, { message: "and this one", images: [{ type: "image/png", data: png.toString("base64") }] });
+      const second = await post(a, `/api/threads/${v1.thread.id}/messages`, {
+        message: "and this one",
+        images: [{ type: "image/png", data: png.toString("base64") }],
+      });
       expect(second.status).toBe(202);
       const v2 = (await second.json()) as View;
-      const path2 = v2.messages.filter((m) => m.role === "human").at(-1)!.body.match(/\[image attached: (.*)\]/)![1]!;
+      const path2 = v2.messages
+        .filter((m) => m.role === "human")
+        .at(-1)!
+        .body.match(/\[image attached: (.*)\]/)![1]!;
       expect(path2).not.toBe(path);
       expect(existsSync(path2)).toBe(true);
     });
@@ -773,7 +779,10 @@ describe("watchman API", () => {
       expect((db.prepare("SELECT COUNT(*) AS n FROM threads").get() as { n: number }).n).toBe(before);
 
       const thread = createThread(db, { title: "t", autonomy: "propose" });
-      const refused = await post(a, `/api/threads/${thread.id}/messages`, { message: "x", images: [{ type: "image/png", data: Buffer.from("not an image").toString("base64") }] });
+      const refused = await post(a, `/api/threads/${thread.id}/messages`, {
+        message: "x",
+        images: [{ type: "image/png", data: Buffer.from("not an image").toString("base64") }],
+      });
       expect(refused.status).toBe(400);
       expect(existsSync(join(boot.home, "threads", String(thread.id), "images"))).toBe(false);
       expect(listMessages(db, thread.id)).toEqual([]);

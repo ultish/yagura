@@ -212,7 +212,11 @@ describe("forge issues (§30, fake gh)", () => {
     open(8, "stranger", "what does it do?");
     await cycle();
     const [row] = listIssues(db, "testbed" as RepoId);
-    const stored = saveImages(ctx.boot, row!.threadId, decodeImages([{ type: "image/png", data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]).toString("base64") }]));
+    const stored = saveImages(
+      ctx.boot,
+      row!.threadId,
+      decodeImages([{ type: "image/png", data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]).toString("base64") }]),
+    );
     queueMessage(db, row!.threadId, attachImages("my private screenshot", stored));
     comment(8, "stranger", "hello?");
     await cycle();
