@@ -64,6 +64,10 @@ import {
   type Provider,
   type RunContext,
   addDep,
+  getUnit,
+  unitName,
+  resolveUnitRef,
+  cannotComeAfter,
   addUnit,
   claudeAdapter,
   effectiveSettings,
@@ -145,7 +149,7 @@ const USAGE = `yagura — agent orchestration
   yagura project new <id> --goal <text> [--predicate <text>] --repo <id>... [--name <text>] [--issue <ref>...]
                   [--after <project>...] [--phase-gate] [--merge auto|human] [--env <id>]
   yagura unit add <project> --repo <id> [--title <text>] --goal <text> --accept <text>...
-                  [--context <text>...] [--base <branch>] [--after <unit#>...] [--playbook <name>] [--timebox <seconds>] [--issue <ref>...] [--tag <tag>]
+                  [--context <text>...] [--base <branch>] [--after <unit#|project/U3>...] [--playbook <name>] [--timebox <seconds>] [--issue <ref>...] [--tag <tag>]
   yagura repo set <id> [--url <url>] [--forge gh|glab | --land push]   a new url gets the repo's history copied to it first, and is refused while units build or when it has history of its own; gh and glab merge through pull/merge requests (forge.repo names the repo on the forge)
   yagura env add <id> --provider local-process|kube-namespace [--capacity 1] [--name <text>]
                [--context <kube context>] [--pool <ns,ns>] [--base-url http://{namespace}.apps]
@@ -596,7 +600,12 @@ async function main() {
         goal: fields.goal,
         acceptance: fields.acceptance,
         context: many(values.context),
-        after: many(values.after).map((n) => getUnitBySeq(db, projectId!, Number(n.replace(/^U/i, ""))).id),
+        after: many(values.after).map((ref) => {
+          const on = resolveUnitRef(db, projectId!, ref);
+          const refused = cannotComeAfter(db, projectId!, on);
+          if (refused) fail(`a unit cannot come after ${refused}`);
+          return on.id;
+        }),
         playbook: (values.playbook as string) ?? null,
         tag: (values.tag as string | undefined) ?? null,
         refs: many(values.issue),
@@ -930,7 +939,10 @@ async function main() {
         const units = listUnits(db, project.id);
         for (const u of units.filter(isBuild)) {
           const own = costs.get(u.id) ?? 0;
-          console.log(`  U${u.seq}  ${u.state.padEnd(10)} ${u.type.padEnd(6)} ${`$${own.toFixed(2)}`.padStart(6)}  ${u.title}`);
+          const after = u.after.map((id) => unitName(getUnit(db, id), project.id)).join(", ");
+          console.log(
+            `  U${u.seq}  ${u.state.padEnd(10)} ${u.type.padEnd(6)} ${`$${own.toFixed(2)}`.padStart(6)}  ${u.title}${after ? `  (after ${after})` : ""}`,
+          );
         }
         const agents = db
           .prepare(
@@ -955,7 +967,7 @@ async function main() {
       }
       const u = getUnitBySeq(db, project.id, Number(seq));
       console.log(
-        `U${u.seq} [${u.state}] ${u.title}\n  goal: ${u.goal}\n  accept: ${u.acceptance.map((a, i) => `${a}${u.proof[i] ? ` (proof: ${u.proof[i]!.isNew ? "new " : ""}${u.proof[i]!.pages.join(", ")})` : ""}`).join(" / ")}${u.after.length ? `\n  after: ${u.after.length} unit(s)` : ""}`,
+        `U${u.seq} [${u.state}] ${u.title}\n  goal: ${u.goal}\n  accept: ${u.acceptance.map((a, i) => `${a}${u.proof[i] ? ` (proof: ${u.proof[i]!.isNew ? "new " : ""}${u.proof[i]!.pages.join(", ")})` : ""}`).join(" / ")}${u.after.length ? `\n  after: ${u.after.map((id) => unitName(getUnit(db, id), u.projectId)).join(", ")}` : ""}`,
       );
       if (u.notes.length) console.log(`  notes:\n${u.notes.map((n) => `    - ${n}`).join("\n")}`);
       const moves = db.prepare("SELECT json_extract(data_json, '$.to') AS to_ FROM events WHERE type = 'unit.state' AND unit_id = ? ORDER BY id").all(u.id) as {

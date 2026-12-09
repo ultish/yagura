@@ -1,14 +1,29 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { Bootstrap } from "./config.js";
-import type { ProjectId } from "./domain.js";
+import { isBuild, type ProjectId } from "./domain.js";
 import { layout } from "./paths.js";
 import { readiness } from "./schedule.js";
 import { listDisagreements } from "./disagreements.js";
-import { getProject, getUnit, listAttempts, listDeps, listGates, listUnits, projectRepos, type Db } from "./store.js";
+import { getProject, getUnit, listAttempts, listDeps, listGates, listProjects, listUnits, projectRepos, unitName, type Db } from "./store.js";
 import { attemptAccount } from "./finish.js";
 
 const HANDOFF_LIMIT = 3000;
 const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
+
+const MERGED_SHOWN = 8;
+
+// What a planner can name in `after` outside its own project.
+export function otherProjectsUnits(db: Db, projectId: ProjectId): string[] {
+  return listProjects(db)
+    .filter((p) => p.id !== projectId)
+    .flatMap((p) => {
+      const units = listUnits(db, p.id).filter((u) => isBuild(u) && u.state !== "dropped");
+      const shown = new Set(units.filter((u) => u.state === "merged").slice(-MERGED_SHOWN));
+      return units
+        .filter((u) => u.state !== "merged" || shown.has(u))
+        .map((u) => `${p.id}/U${u.seq} [${u.state}, project ${p.state}] ${u.repoId}: ${cell(u.title)}`);
+    });
+}
 
 export function generateStatus(db: Db, boot: Bootstrap, projectId: ProjectId, sinceEventId: number): string {
   const project = getProject(db, projectId);
@@ -25,7 +40,7 @@ export function generateStatus(db: Db, boot: Bootstrap, projectId: ProjectId, si
     const outcome = last ? [last.state, last.handoffStatus, last.failureMode].filter(Boolean).join(" ") : "-";
     const d = deps
       .filter((x) => x.unitId === u.id)
-      .map((x) => `U${bySeq.get(x.dependsOn)}`)
+      .map((x) => unitName(getUnit(db, x.dependsOn), projectId))
       .join(", ");
     return `| U${u.seq} | ${u.type} | ${u.state}${waiting.has(u.id) ? ` (${waiting.get(u.id)})` : ""} | ${u.repoId ?? "-"} | ${cell(u.title)} | ${d || "-"} | ${attempts.length}/${u.maxAttempts} | ${outcome} |`;
   });

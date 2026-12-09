@@ -11,13 +11,16 @@ import {
   addUnitNote,
   amendUnit,
   bumpMaxAttempts,
+  cannotComeAfter,
   getUnit,
   getUnitBySeq,
   listAttempts,
-  listDeps,
+  listAllDeps,
   projectRepos,
   recordEvent,
+  resolveUnitRef,
   transitionUnit,
+  unitName,
   type Db,
 } from "./store.js";
 
@@ -93,12 +96,13 @@ export type PlanDelta = z.output<typeof PlanDelta>;
 export class PlanRejected extends Error {}
 
 function assertAcyclic(db: Db, projectId: ProjectId): void {
+  const name = (id: UnitId) => unitName(getUnit(db, id), projectId);
   const edges = new Map<UnitId, UnitId[]>();
-  for (const d of listDeps(db, projectId)) edges.set(d.unitId, [...(edges.get(d.unitId) ?? []), d.dependsOn]);
+  for (const d of listAllDeps(db)) edges.set(d.unitId, [...(edges.get(d.unitId) ?? []), d.dependsOn]);
   const state = new Map<UnitId, "visiting" | "done">();
   const visit = (u: UnitId, path: UnitId[]): void => {
     if (state.get(u) === "done") return;
-    if (state.get(u) === "visiting") throw new PlanRejected(`dependency cycle through units ${[...path, u].join(" -> ")}`);
+    if (state.get(u) === "visiting") throw new PlanRejected(`dependency cycle through units ${[...path, u].map(name).join(" -> ")}`);
     state.set(u, "visiting");
     for (const next of edges.get(u) ?? []) visit(next, [...path, u]);
     state.set(u, "done");
@@ -111,7 +115,14 @@ export interface ApplyResult {
   warnings: string[];
 }
 
-export function applyDelta(db: Db, projectId: ProjectId, delta: PlanDelta, drainId: number | null): ApplyResult {
+// `earlier` holds the units a proposal created before this delta, by "project/key".
+export function applyDelta(
+  db: Db,
+  projectId: ProjectId,
+  delta: PlanDelta,
+  drainId: number | null,
+  earlier: ReadonlyMap<string, Unit> = new Map(),
+): ApplyResult {
   return db.transaction((): ApplyResult => {
     const repos = new Set(projectRepos(db, projectId).map((r) => r.id as string));
     const warnings: string[] = [];
@@ -165,11 +176,23 @@ export function applyDelta(db: Db, projectId: ProjectId, delta: PlanDelta, drain
       }
     }
 
+    const named = (name: string, ref: string): Unit => {
+      const own = ref.startsWith(`${projectId}/`) ? ref.slice(projectId.length + 1) : ref;
+      const made = created.get(own) ?? earlier.get(ref);
+      if (made) return made;
+      if (!/^(?:[^/]+\/)?U\d+$/.test(ref))
+        throw new PlanRejected(`${name} comes after "${ref}", which is neither a key in this delta nor an existing unit (U3, or project/U3)`);
+      try {
+        return resolveUnitRef(db, projectId, ref);
+      } catch (e) {
+        throw new PlanRejected(`${name} comes after ${ref}: ${(e as Error).message}`);
+      }
+    };
     const after = (unit: Unit, name: string, refs: string[]) => {
       for (const ref of refs) {
-        const on = created.get(ref) ?? (/^U\d+$/.test(ref) ? unitRef(ref, `${name} comes after`) : undefined);
-        if (!on) throw new PlanRejected(`${name} comes after "${ref}", which is neither a key in this delta nor an existing unit`);
-        if (on.state === "dropped") throw new PlanRejected(`${name} comes after ${ref}, which was dropped`);
+        const on = named(name, ref);
+        const refused = cannotComeAfter(db, projectId, on);
+        if (refused) throw new PlanRejected(`${name} comes after ${refused}`);
         addDep(db, { unitId: unit.id, dependsOn: on.id });
       }
     };
@@ -178,12 +201,15 @@ export function applyDelta(db: Db, projectId: ProjectId, delta: PlanDelta, drain
 
     for (const m of delta.amend) {
       const u = unitRef(m.unit, "amend");
-      if (u.state !== "waiting" || listAttempts(db, u.id).length) throw new PlanRejected(`amend: ${m.unit} has already started (${u.state})`);
+      const started = listAttempts(db, u.id).some((a) => a.role !== "lead");
+      const blocked = u.state === "stuck" && m.after !== undefined && u.after.some((id) => getUnit(db, id).state === "dropped");
+      if (started || (u.state !== "waiting" && !blocked)) throw new PlanRejected(`amend: ${m.unit} has already started (${u.state})`);
       amendUnit(db, u.id, { title: m.title, goal: m.goal, ...(m.acceptance ? normalizeAcceptance(m.acceptance) : {}), context: m.context });
       if (m.after) {
         db.prepare("DELETE FROM unit_deps WHERE unit_id = ?").run(u.id);
         after(u, m.unit, m.after);
       }
+      if (blocked) transitionUnit(db, u.id, "waiting", { by: "planner", drain: drainId });
     }
     assertAcyclic(db, projectId);
 

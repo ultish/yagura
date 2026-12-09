@@ -5,7 +5,7 @@ import { z } from "zod";
 import { write } from "./agent.js";
 import { resolveSetting, setSetting, type Bootstrap } from "./config.js";
 import { SKILL_PURPOSES } from "./skills.js";
-import { LAND_ROUTES, MERGE_POLICIES, type EnvironmentId, type LandRoute, type ProjectId, type RepoId } from "./domain.js";
+import { LAND_ROUTES, MERGE_POLICIES, type EnvironmentId, type LandRoute, type ProjectId, type RepoId, type Unit } from "./domain.js";
 import { commitAll, git } from "./git.js";
 import { layout } from "./paths.js";
 import { applyDelta, PlanDelta, PlanRejected, PlanUnit } from "./plan.js";
@@ -13,7 +13,7 @@ import { checkRepoFree, inspectRepo, REPO_ID, RepoUnusable, resolveSource, type 
 import { chooseRoute, describeRoute, isRemote, routeOf, RouteNeeded } from "./route.js";
 import { parseSpec, writeSpec } from "./spec.js";
 import { ValueInvalid } from "./envvalues.js";
-import { addEnvironment, addProject, addRepo, getEnvironment, getProject, getRepo, recordEvent, setProjectState, type Db } from "./store.js";
+import { addEnvironment, addProject, addRepo, getEnvironment, getProject, getRepo, recordEvent, resolveUnitRef, setProjectState, type Db } from "./store.js";
 import { checkDraft, createEnvironment, draftFromTemplate, EnvironmentDraft, TemplateInvalid } from "./templates.js";
 import { getProposal, getThread, issueOfThread, linkThreadProject, resolveProposal } from "./threads.js";
 
@@ -218,11 +218,34 @@ export function validateProposal(db: Db, boot: Bootstrap, threadId: number, p: P
     earlier.add(proj.id);
     if (proposedStanding(proj)) standingEarlier.add(proj.id);
   }
+  checkCrossRefs(db, p);
   const linked = new Set(getThread(db, threadId).projects as string[]);
   for (const a of p.amend) {
     if (!linked.has(a.project)) throw new ProposalInvalid(`amend: project ${a.project} is not part of this thread`);
     const state = getProject(db, a.project as ProjectId).state;
     if (state === "closed" && !a.reopen) throw new ProposalInvalid(`amend: project ${a.project} is closed; set reopen to add units`);
+  }
+}
+
+// The order applyProposal creates units in, which is what "earlier in this proposal" means.
+const unitGroups = (p: ProposalBody) => [...p.projects.map((x) => ({ project: x.id, units: x.units })), ...p.amend];
+
+// Refs into other projects, checked before Go so the watchman hears at once; bare keys and U3 are the plan delta's to check.
+function checkCrossRefs(db: Db, p: ProposalBody): void {
+  const made = new Set<string>();
+  for (const g of unitGroups(p)) {
+    for (const u of g.units)
+      for (const ref of u.after) {
+        if (!ref.includes("/") || made.has(ref) || g.units.some((x) => ref === `${g.project}/${x.key}`)) continue;
+        const where = `${g.project}: unit ${u.key} comes after "${ref}"`;
+        if (!/\/U\d+$/.test(ref)) throw new ProposalInvalid(`${where}, which is neither an existing unit nor a unit created earlier in this proposal`);
+        try {
+          resolveUnitRef(db, g.project as ProjectId, ref);
+        } catch (e) {
+          throw new ProposalInvalid(`${where}: ${(e as Error).message}`);
+        }
+      }
+    for (const u of g.units) made.add(`${g.project}/${u.key}`);
   }
 }
 
@@ -280,6 +303,12 @@ export async function applyProposal(ctx: { db: Db; boot: Bootstrap }, proposalId
     const issue = issueOfThread(db, proposal.threadId);
     const withIssue = <T extends { refs?: string[] }>(x: T): T => (issue ? { ...x, refs: [...new Set([...(x.refs ?? []), issue.ref])] } : x);
     const result = db.transaction((): ApplyProposalResult => {
+      const made = new Map<string, Unit>();
+      const addUnits = (project: ProjectId, units: z.output<typeof PlanUnit>[]) => {
+        const { added } = applyDelta(db, project, PlanDelta.parse({ add: units.map(withIssue) }), null, made);
+        added.forEach((u, i) => made.set(`${project}/${units[i]!.key}`, u));
+        return added.map((u) => `U${u.seq}`);
+      };
       const out: ApplyProposalResult = { repos: [], environments: created, projects: [], units: {} };
       for (const r of body.repos) {
         const seen = existing.get(r.id);
@@ -313,16 +342,13 @@ export async function applyProposal(ctx: { db: Db; boot: Bootstrap }, proposalId
           if (skills) setSetting(db, "project", project.id, `skills.${purpose}`, skills);
         }
         if (p.references.length) setSetting(db, "project", project.id, "project.reference_repos", p.references);
-        if (p.units.length) out.units[p.id] = applyDelta(db, project.id, PlanDelta.parse({ add: p.units.map(withIssue) }), null).added.map((u) => `U${u.seq}`);
+        if (p.units.length) out.units[p.id] = addUnits(project.id, p.units);
         out.projects.push(p.id);
       }
       for (const a of body.amend) {
         const id = a.project as ProjectId;
         if (getProject(db, id).state === "closed") setProjectState(db, id, "active");
-        out.units[a.project] = [
-          ...(out.units[a.project] ?? []),
-          ...applyDelta(db, id, PlanDelta.parse({ add: a.units.map(withIssue) }), null).added.map((u) => `U${u.seq}`),
-        ];
+        out.units[a.project] = [...(out.units[a.project] ?? []), ...addUnits(id, a.units)];
       }
       for (const p of body.projects) if (p.spec.trim()) writeSpec(db, p.id, parseSpec(p.spec), "watchman");
       resolveProposal(db, proposalId, "applied", out);

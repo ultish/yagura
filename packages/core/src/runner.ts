@@ -40,6 +40,7 @@ import {
   updateAttempt,
   type Db,
   getEnvironment,
+  unitName,
 } from "./store.js";
 
 export type { RunContext } from "./agent.js";
@@ -142,7 +143,7 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
       ...unit.notes.map((n) => `Note: ${n}`),
       ...builds.map(
         ({ on, pub }) =>
-          `U${on.seq} (${on.repoId}) is published as ${pub.version}: depend on exactly this version wherever ${repo.id} uses ${on.repoId}. It is a test build, never a release.`,
+          `${unitName(on, project.id)} (${on.repoId}) is published as ${pub.version}: depend on exactly this version wherever ${repo.id} uses ${on.repoId}. It is a test build, never a release.`,
       ),
       ...(round.kind === "first" ? [] : [roundText(round)]),
       ...earlier.map((a) => `What worker A${a.agentNo} recorded:\n${describeRecords(db, a.id) ?? "(nothing)"}`),

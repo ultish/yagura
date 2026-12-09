@@ -152,6 +152,7 @@ export interface ProjectDetail extends ProjectSummary {
   repos: Repo[];
   units: UnitView[];
   deps: { unitId: number; dependsOn: number; kind: string }[];
+  elsewhere?: { unitId: number; name: string; state: string }[];
   gates: Gate[];
   waiting: { unitId: number; reason: string }[];
   threads: number[];
