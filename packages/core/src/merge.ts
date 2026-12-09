@@ -2,6 +2,7 @@ import type { RunContext } from "./agent.js";
 import { mergeMessage, pullRequestBody } from "./audit.js";
 import { commitBaseMerge, mergeWithBase, mergeWithoutForge } from "./branch.js";
 import { resolveSetting } from "./config.js";
+import { isDropped, merging } from "./drop.js";
 import type { Repo, Sha, Unit, UnitId } from "./domain.js";
 import { forgeFor, getMergeRequest, recordMergeStatus } from "./forge.js";
 import { gateResolved } from "./gates.js";
@@ -83,6 +84,7 @@ export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ rep
   let head = await resolveRef(mirror, `refs/heads/${unit.branch!}`);
   if (forge && mr) {
     const status = await forge.status(mr.number);
+    if (isDropped(db, unit.id)) return null;
     recordMergeStatus(db, unit.id, status);
     if (status.state === "merged") {
       finishMerged(db, unit, status.mergedSha!);
@@ -114,10 +116,11 @@ export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ rep
     transitionUnit(db, unit.id, "judging", { reason: `the branch moved past the approved head ${unit.approvedSha?.slice(0, 10)} to ${head.slice(0, 10)}` });
     return null;
   }
-  if ((await syncWithBase(ctx, unit.id)) !== "current") return null;
+  if (isDropped(db, unit.id) || (await syncWithBase(ctx, unit.id)) !== "current") return null;
   const base = baseOf(repo, unit);
   const [headTree, baseTree] = await Promise.all([head, `refs/remotes/origin/${base}`].map((ref) => git(["rev-parse", `${ref}^{tree}`], { gitDir: mirror })));
   const unchanged = headTree === baseTree;
+  if (isDropped(db, unit.id)) return null;
 
   if (listGates(db, project.id, "open").some((g) => g.unitId === unit.id && g.kind === "lead")) return null;
   if (project.mergePolicy === "human") {
@@ -144,19 +147,26 @@ export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ rep
     return null;
   }
 
-  const message = mergeMessage(db, unit, mr?.number ?? null, resolveSetting(db, "yagura.url").value);
-  if (forge && mr) {
-    // The description is what a reader sees on the forge, so it gets the approval before the merge, not after.
-    await forge.updateBody(mr.number, pullRequestBody(db, project, unit, resolveSetting(db, "yagura.url").value)).catch((e: unknown) => {
-      recordEvent(db, "audit.body_failed", refs, { error: e instanceof Error ? e.message : String(e) });
-    });
-    await forge.mergeCommit(mr.number, head, message);
-    const status = await forge.status(mr.number);
-    recordMergeStatus(db, unit.id, status);
-    if (status.state !== "merged") return null;
-    finishMerged(db, unit, status.mergedSha!);
-  } else {
-    finishMerged(db, unit, await mergeWithoutForge(mirror, head, baseOf(repo, unit), `${message.subject}\n\n${message.body}`, author(db, unit)));
+  // Nothing may be awaited between this look and the claim, or a drop could slip in before the merge.
+  if (isDropped(db, unit.id)) return null;
+  merging.add(unit.id);
+  try {
+    const message = mergeMessage(db, unit, mr?.number ?? null, resolveSetting(db, "yagura.url").value);
+    if (forge && mr) {
+      // The description is what a reader sees on the forge, so it gets the approval before the merge, not after.
+      await forge.updateBody(mr.number, pullRequestBody(db, project, unit, resolveSetting(db, "yagura.url").value)).catch((e: unknown) => {
+        recordEvent(db, "audit.body_failed", refs, { error: e instanceof Error ? e.message : String(e) });
+      });
+      await forge.mergeCommit(mr.number, head, message);
+      const status = await forge.status(mr.number);
+      recordMergeStatus(db, unit.id, status);
+      if (status.state !== "merged") return null;
+      finishMerged(db, unit, status.mergedSha!);
+    } else {
+      finishMerged(db, unit, await mergeWithoutForge(mirror, head, baseOf(repo, unit), `${message.subject}\n\n${message.body}`, author(db, unit)));
+    }
+  } finally {
+    merging.delete(unit.id);
   }
   await ensureMirror(repo.url, mirror);
   return { repoId: repo.id, base: baseOf(repo, unit) };

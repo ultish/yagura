@@ -3,6 +3,7 @@ import { environmentSection } from "./actions.js";
 import { mkdirSync } from "node:fs";
 import { attemptRecorder, runAgentSession, write, type RunContext } from "./agent.js";
 import { resolveSetting } from "./config.js";
+import { isDropped } from "./drop.js";
 import { LEAD_ACTIONS, type Attempt, type Unit, type UnitId } from "./domain.js";
 import { listEvidenceRuns } from "./evidence.js";
 import { ensureRecorded, sessionReport } from "./finish.js";
@@ -249,7 +250,8 @@ export async function runLeadRound(ctx: RunContext, unitId: UnitId, wake: LeadWa
       logPath: reminder ? paths.log(project.id, unit.seq, attempt.n).replace(/\.jsonl$/, ".resume.jsonl") : paths.log(project.id, unit.seq, attempt.n),
     });
   const first = await lead(brief, undefined);
-  const session = await ensureRecorded(db, attempt.id, role, first, (prompt, sessionId) => lead(prompt, sessionId, true));
+  const session = isDropped(db, unit.id) ? first : await ensureRecorded(db, attempt.id, role, first, (prompt, sessionId) => lead(prompt, sessionId, true));
+  if (isDropped(db, unit.id)) return updateAttempt(db, attempt.id, { state: "stopped", endedAt: now(), exitCode: session.exitCode });
   write(paths.handoff(project.id, unit.seq, attempt.n), sessionReport(first, session) ?? "");
   const decision = getRecord(db, attempt.id, "decision");
   updateAttempt(db, attempt.id, { state: decision ? "handed_off" : "failed", endedAt: now(), exitCode: session.exitCode });
@@ -274,6 +276,7 @@ export async function applyDecision(ctx: RunContext, unit: Unit, attempt: Attemp
     const thread = last ? (JSON.parse(last.data_json) as { thread: string; kind: PrThread["kind"] }) : null;
     await forge.reply(mr.number, thread ? { id: thread.thread, kind: thread.kind } : { id: "", kind: "comment" }, by(d.reply), `lead-${attempt.id}`);
   }
+  if (isDropped(db, unit.id)) return;
   recordEvent(db, "lead.decided", refs, { action: d.action, reason: d.reason, trigger: wake.trigger });
   cancelOpenGates(db, unit.id, ["lead"], "the unit lead decided again");
   switch (d.action) {

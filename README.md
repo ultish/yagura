@@ -164,7 +164,7 @@ Open the project. Each unit is a line that moves from plan to work to judge to m
 
 <img src="docs/img/gates.png" alt="The Gates page with two approved units waiting for a merge decision" width="720" />
 
-Click a unit to see what happened. The timeline lists each agent's work with the test runs yagura recorded, and a ✓ means yagura saw that command pass. A choice or note is the agent's own judgment, which nobody checked. The Code tab shows the change, and Agents lists what each agent cost. Merge, Hold, Ask the unit lead and Drop are at the top.
+Click a unit to see what happened. The timeline lists each agent's work with the test runs yagura recorded, and a ✓ means yagura saw that command pass. A choice or note is the agent's own judgment, which nobody checked. The Code tab shows the change, and Agents lists what each agent cost. Merge, Hold, Ask the unit lead and Drop are at the top. Drop works on any unfinished unit: after you confirm, it stops whatever agent is on it, drops the unit for good and closes its pull or merge request.
 
 <img src="docs/img/unit.png" alt="A unit approved by the judge, with the merge buttons above its timeline" width="720" />
 

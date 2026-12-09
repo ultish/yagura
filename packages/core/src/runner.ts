@@ -9,6 +9,7 @@ import { closesIssues, commitSubject, pullRequestBody } from "./audit.js";
 import { WORKER_REPORT, renderBrief } from "./brief.js";
 import { checkoutUnit, commitBaseMerge, createUnitBranch, mergeWithBase, publishBranch, pushCheckout, syncCheckout, unitBranch } from "./branch.js";
 import { resolveSetting } from "./config.js";
+import { isDropped } from "./drop.js";
 import { isBuild, type Attempt, type EnvironmentId, type ProjectId, type RenderedBrief, type RepoId, type Sha, type Unit, type UnitId } from "./domain.js";
 import { listValues } from "./envvalues.js";
 import { environmentSection } from "./actions.js";
@@ -190,6 +191,7 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
     : renderBrief(brief);
   write(paths.brief(project.id, unit.seq, attempt.n), briefText);
 
+  if (isDropped(db, unit.id)) return updateAttempt(db, attempt.id, { state: "stopped", endedAt: now() });
   const startedAt = now();
   updateAttempt(db, attempt.id, {
     state: "running",
@@ -231,18 +233,23 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
   const first = await work(briefText, from?.sessionId ?? undefined);
   const endedAt = now();
 
-  const stop = stopRequested(db, attempt.id);
-  if (stop.stopped) {
+  const endStopped = async (exitCode: number | null) => {
     await discardLeftovers(checkout);
-    updateAttempt(db, attempt.id, { state: "stopped", endedAt, exitCode: first.exitCode });
+    updateAttempt(db, attempt.id, { state: "stopped", endedAt: now(), exitCode });
+    recordEvent(db, "attempt.ended", refs, { stopped: true });
+  };
+  const stop = stopRequested(db, attempt.id);
+  if (stop.stopped || isDropped(db, unit.id)) {
+    await endStopped(first.exitCode);
+    if (isDropped(db, unit.id)) return;
     if (stop.note) addUnitNote(db, unit.id, `The developer stopped attempt ${attempt.n}: ${stop.note}`);
     transitionUnit(db, unit.id, "waiting", { reason: "stopped by the developer", attempt: attempt.n });
-    recordEvent(db, "attempt.ended", refs, { stopped: true });
     return;
   }
 
   // The handoff comes from what the agent recorded with yagura handoff; a clean session that recorded nothing is asked once.
   const session = await ensureRecorded(db, attempt.id, role, first, (prompt, sessionId) => work(prompt, sessionId, true));
+  if (isDropped(db, unit.id)) return endStopped(session.exitCode);
   const leftovers = await discardLeftovers(checkout);
   if (leftovers.paths.length) write(paths.leftovers(project.id, unit.seq, attempt.n), leftovers.patch);
   const head = (await headSha(checkout)) as Sha;
@@ -362,6 +369,7 @@ export async function openOrUpdateDraft(ctx: RunContext, unit: Unit, head: Sha, 
   const forge = forgeFor(db, repo);
   if (!forge) return;
   const project = getProject(db, unit.projectId);
+  if (isDropped(db, unit.id)) return;
   const body = pullRequestBody(db, project, unit, resolveSetting(db, "yagura.url").value);
   const existing = getMergeRequest(db, unit.id);
   const pr = existing ?? (await forge.openDraft({ branch: unit.branch!, base: baseOf(db, unit), title: commitSubject(unit.title), body }));

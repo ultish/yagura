@@ -2,10 +2,11 @@ import { gateOptionLabel } from "../lib/gates";
 import { Fragment, useState } from "react";
 import { api, navigate, useApi, useNow, type ProjectDetail, type UnitView } from "../api";
 import { modelName, sha, spend, tokens } from "../lib/format";
-import { type Group, groupOf, isBuild, jobName, latestAttempt, openGateFor, statusLine, unitActions } from "../lib/units";
+import { type Group, groupOf, isBuild, jobName, latestAttempt, openGateFor, roleOf, statusLine, unitActions } from "../lib/units";
 import { Inline } from "../lib/markdown";
 import { Beacons } from "../scene/Beacons";
 import { AskWatch } from "../ui/AskWatch";
+import { DropButton } from "../ui/DropButton";
 import { Link } from "../ui/Link";
 import { PageHead } from "../ui/PageHead";
 import { NoteForm, Row, useAction } from "../ui/rows";
@@ -129,9 +130,11 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
               </button>
             )}
             {can.includes("drop") && (
-              <button className="btn" type="button" disabled={action.busy} onClick={() => action.run(() => api(`${base}/cancel`, { body: {} }))}>
-                Drop
-              </button>
+              <DropButton
+                projectId={d.project.id}
+                seq={u.seq}
+                agent={running ? roleOf(u.type, running.harness, running.n, running.role).toLowerCase() : null}
+              />
             )}
           </>
         )

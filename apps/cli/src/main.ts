@@ -23,6 +23,7 @@ import {
   ProposalBody,
   runWatchmanTurn,
   closeProject,
+  dropUnit,
   reopenProject,
   RouteNeeded,
   describeRoute,
@@ -577,6 +578,12 @@ async function main() {
         if (positionals[0] === "requeue") {
           try {
             retryUnit(db, u.id, values.note ?? "");
+          } catch (e) {
+            fail(e instanceof Error ? e.message : String(e));
+          }
+        } else if (isBuild(u)) {
+          try {
+            await dropUnit(db, u.id, values.note ?? "");
           } catch (e) {
             fail(e instanceof Error ? e.message : String(e));
           }
