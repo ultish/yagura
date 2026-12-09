@@ -61,6 +61,17 @@ CREATE TABLE attempt_notes (
   PRIMARY KEY (attempt_id, note_id)
 );`,
   },
+  // The proposal that created each unit, so the project graph can box what one proposal started. Units from before this are matched to the applied proposal whose result names them.
+  {
+    version: 12,
+    sql: `ALTER TABLE units ADD COLUMN origin_proposal_id INTEGER;
+UPDATE units SET origin_proposal_id = (
+  SELECT p.id FROM proposals p
+  WHERE p.state = 'applied' AND p.result_json IS NOT NULL
+    AND EXISTS (SELECT 1 FROM json_each(json_extract(p.result_json, '$.units."' || units.project_id || '"')) j WHERE j.value = 'U' || units.seq)
+  ORDER BY p.id LIMIT 1
+);`,
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1)?.version ?? 1;

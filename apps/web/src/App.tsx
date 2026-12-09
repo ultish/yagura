@@ -11,6 +11,7 @@ const Spec = lazy(() => import("./pages/Spec"));
 import { Agents } from "./pages/Agents";
 import { Home } from "./pages/Home";
 import { Project } from "./pages/Project";
+import { Graph } from "./pages/Graph";
 import { NewProject } from "./pages/NewProject";
 import { Projects } from "./pages/Projects";
 import { Environments } from "./pages/Environments";
@@ -284,6 +285,7 @@ function Routes() {
       </Suspense>
     );
   if (path === "/prompts") return <Prompts key={path} projectId={null} />;
+  if ((m = /^\/p\/([a-z][a-z0-9-]*)\/graph\/?$/.exec(path))) return <Graph key={m[1]} id={m[1]!} />;
   if ((m = /^\/p\/([a-z][a-z0-9-]*)\/prompts\/?$/.exec(path))) return <Prompts key={path} projectId={m[1]!} />;
   if ((m = /^\/p\/([a-z][a-z0-9-]*)\/a\/(\d+)\/?$/.exec(path))) return <AgentByNo key={path} projectId={m[1]!} agentNo={Number(m[2])} />;
   if ((m = /^\/p\/([a-z][a-z0-9-]*)\/u\/(\d+)\/(\d+)\/?$/.exec(path))) return <UnitAgent projectId={m[1]!} seq={Number(m[2])} n={Number(m[3])} />;

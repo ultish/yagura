@@ -24,6 +24,7 @@ import {
   readTurnCalls,
   logTimesPath,
   threadsForProject,
+  projectGraph,
   projectOrigin,
   messagesMentioning,
   suggestMentions,
@@ -350,6 +351,8 @@ export function createApp(opts: ServerOptions): Hono {
       skills: projectSkillChecks(db, boot, id),
     });
   });
+
+  app.get("/api/projects/:id/graph", (c) => c.json(projectGraph(db, c.req.param("id") as ProjectId)));
 
   app.get("/api/projects/:id/units/:seq", (c) => {
     const unit = getUnitBySeq(db, c.req.param("id") as ProjectId, Number(c.req.param("seq")));

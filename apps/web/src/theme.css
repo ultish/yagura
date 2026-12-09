@@ -3295,9 +3295,12 @@ input:not([type="checkbox"], [type="radio"]) {
     border-inline-start: 0;
   }
 }
-/* Wide enough for both: the page gives the panel its own column instead of lying under it. */
+/* Wide enough for both: the page reserves only what the blank space beside its centred column cannot hold (16px covers a classic scrollbar). */
 @media (min-width: 1280px) {
   main:has(.ask-panel[open]) {
+    padding-inline-end: max(0px, calc(var(--ask-w) - max(0px, (100vw - var(--page-max) - 16px) / 2)));
+  }
+  main.story:has(.ask-panel[open]) {
     padding-inline-end: var(--ask-w);
   }
 }
