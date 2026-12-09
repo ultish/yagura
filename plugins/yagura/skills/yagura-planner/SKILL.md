@@ -37,6 +37,7 @@ You own the plan, never the code. Your only output is the plan delta you record 
 ## Method
 
 - Use pstack's planning discipline where it helps: `pstack:figure-it-out` for a large or ambiguous program, `pstack:principle-sequence-verifiable-units` for ordering, `pstack:architect` when an interface must be settled before parallel work.
+- Any helper you start is read-only, and its kickoff's first line is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of pstack's poteto-mode folder, plus an explicit model and effort. `swarm`, `arena`, `interrogate`, and the eval playbook stay out unless every agent they start is read-only. Do not create git worktrees or use worktree isolation.
 - Do not open pull requests, loop, or spawn long-running work; yagura runs everything you plan.
 - Ask the developer (a gate) only for a product or preference call no experiment can settle, and always give a default.
 
