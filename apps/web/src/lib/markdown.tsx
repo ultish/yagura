@@ -46,13 +46,15 @@ function inline(text: string, known: ReadonlySet<string> | null, key: string): R
   return out;
 }
 
-export function Markdown({ text, known = null }: { text: string; known?: ReadonlySet<string> | null }) {
+// `breaks` keeps the writer's single line breaks and indentation; the caller's CSS must set `white-space: pre-wrap`.
+export function Markdown({ text, known = null, breaks = false }: { text: string; known?: ReadonlySet<string> | null; breaks?: boolean }) {
+  const joiner = breaks ? "\n" : " ";
   const blocks: ReactNode[] = [];
   const lines = text.replace(/\r/g, "").split("\n");
   let i = 0;
   let para: string[] = [];
   const flush = () => {
-    if (para.length) blocks.push(<p key={`p${blocks.length}`}>{inline(para.join(" "), known, `p${blocks.length}`)}</p>);
+    if (para.length) blocks.push(<p key={`p${blocks.length}`}>{inline(para.join(joiner), known, `p${blocks.length}`)}</p>);
     para = [];
   };
   while (i < lines.length) {
@@ -85,7 +87,7 @@ export function Markdown({ text, known = null }: { text: string; known?: Readonl
       while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i]!)) {
         let item = lines[i]!.replace(/^\s*([-*]|\d+\.)\s+/, "");
         i++;
-        while (i < lines.length && /^\s{2,}\S/.test(lines[i]!) && !/^\s*([-*]|\d+\.)\s+/.test(lines[i]!)) item += ` ${lines[i++]!.trim()}`;
+        while (i < lines.length && /^\s{2,}\S/.test(lines[i]!) && !/^\s*([-*]|\d+\.)\s+/.test(lines[i]!)) item += joiner + lines[i++]!.trim();
         items.push(item);
       }
       const k = `l${blocks.length}`;
@@ -94,7 +96,7 @@ export function Markdown({ text, known = null }: { text: string; known?: Readonl
       continue;
     }
     if (!line.trim()) flush();
-    else para.push(line.trim());
+    else para.push(breaks ? line.trimEnd() : line.trim());
     i++;
   }
   flush();

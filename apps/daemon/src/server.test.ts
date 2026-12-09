@@ -104,6 +104,19 @@ describe("daemon API", () => {
     });
   });
 
+  it("drops a unit whose agent is running, and refuses to drop it twice", async () => {
+    const path = "/api/projects/orders/units/1/cancel";
+    const res = await post(path, { reason: "not needed" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ state: "dropped" });
+    const story = (await (await get("/api/projects/orders/units/1/story")).json()) as { now: { headline: string; detail: string[] } };
+    expect(story.now).toEqual({ headline: "Dropped.", detail: ["The developer dropped it: not needed"] });
+
+    const again = await post(path, {});
+    expect(again.status).toBe(409);
+    expect(await again.json()).toEqual({ error: "U1 is dropped and cannot be dropped" });
+  });
+
   it("imports, lists, exports, and deletes environment templates, all in the store", async () => {
     const post = (path: string, body: object) =>
       app.request(path, { method: "POST", headers: { authorization: "Bearer secret", "content-type": "application/json" }, body: JSON.stringify(body) });

@@ -23,7 +23,6 @@ import {
   logTimesPath,
   threadsForProject,
   projectOrigin,
-  transitionUnit,
   messagesMentioning,
   suggestMentions,
   addMessage,
@@ -39,6 +38,7 @@ import {
   listThreads,
   runWatchmanTurn,
   closeProject,
+  dropUnit,
   reopenProject,
   runQueuedTurns,
   queueMessage,
@@ -442,9 +442,12 @@ export function createApp(opts: ServerOptions): Hono {
 
   app.post("/api/projects/:id/units/:seq/cancel", async (c) => {
     const unit = getUnitBySeq(db, c.req.param("id") as ProjectId, Number(c.req.param("seq")));
-    const reason = String(((await c.req.json().catch(() => ({}))) as { reason?: unknown }).reason ?? "cancelled by operator");
-    if (["building", "merged", "dropped"].includes(unit.state)) return c.json({ error: `U${unit.seq} is ${unit.state} and cannot be cancelled` }, 409);
-    transitionUnit(db, unit.id, "dropped", { by: "operator", reason });
+    const reason = String(((await c.req.json().catch(() => ({}))) as { reason?: unknown }).reason ?? "");
+    try {
+      await dropUnit(db, unit.id, reason);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 409);
+    }
     return c.json(unitView(db, getUnit(db, unit.id)));
   });
 

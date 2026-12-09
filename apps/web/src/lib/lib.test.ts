@@ -201,11 +201,15 @@ describe("the unit page's status card and state graphic", () => {
   it("offers the developer only what the daemon accepts in each state", () => {
     const work = (state: string) => ({ state, type: "work" });
     expect(unitActions(work("stuck"), 1, false)).toEqual(["answer", "retry", "ask-lead", "drop"]);
-    expect(unitActions(work("stuck"), 0, true)).toEqual(["stop"]);
-    expect(unitActions(work("judging"), 0, true)).toEqual(["stop"]);
+    expect(unitActions(work("stuck"), 0, true)).toEqual(["stop", "drop"]);
+    expect(unitActions(work("judging"), 0, true)).toEqual(["stop", "drop"]);
+    expect(unitActions(work("building"), 0, true)).toEqual(["stop", "drop"]);
+    expect(unitActions(work("building"), 0, false)).toEqual(["drop"]);
+    expect(unitActions(work("waiting"), 0, false)).toEqual(["drop"]);
     expect(unitActions(work("ready"), 1, false)).toEqual(["answer", "ask-lead", "drop"]);
     expect(unitActions(work("merged"), 0, false)).toEqual(["disagree"]);
-    expect(unitActions(work("building"), 0, false)).toEqual([]);
+    expect(unitActions(work("dropped"), 0, false)).toEqual([]);
+    expect(unitActions({ state: "building", type: "plan" }, 0, true)).toEqual(["stop"]);
   });
 
   it("colours a unit vermilion when it needs you, pine once merged, amber while it moves", () => {
