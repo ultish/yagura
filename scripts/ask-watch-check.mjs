@@ -1,4 +1,4 @@
-// Drives the unit page's "Ask the watch" panel in headless Chrome against a real daemon on a throwaway home with the fake agent as the
+// Drives the unit and project pages' "Ask the watch" panel in headless Chrome against a real daemon on a throwaway home with the fake agent as the
 // watchman (exit 1 on any failure). Build first: pnpm -r build.
 //   node scripts/ask-watch-check.mjs [screenshot dir]
 import { spawn, spawnSync } from "node:child_process";
@@ -162,11 +162,29 @@ const reopen = `(async () => {
   return { caretOnSaved, caretOnNew, sent, afterRunMention, afterPlain, other: "/talk/" + other.thread.id, afterNewer };
 })()`;
 
+const project = `(async () => {
+  ${helpers}
+  await open();
+  await sleep(600);
+  const latest = talk();
+  button("New conversation").click();
+  await until("a new conversation", () => talk()?.startsWith("/talk?say="));
+  await sleep(100);
+  const prefill = composer().value, caret = caretAtEnd(), empty = panel().textContent.includes("about this project");
+  const box = panel().getBoundingClientRect();
+  const x = button("Close ask the watch").getBoundingClientRect();
+  const closable = button("Close ask the watch").contains(document.elementFromPoint(x.x + x.width / 2, x.y + x.height / 2));
+  const shape = { latest, prefill, caret, empty, closable, modal: panel().matches(":modal"), left: box.left, right: innerWidth - box.right, width: box.width, viewport: document.documentElement.clientWidth, sideways: sideways(), headRight: document.querySelector(".page-head").getBoundingClientRect().right };
+  button("Close ask the watch").click();
+  await until("the panel to close", () => !panel());
+  return { ...shape, closed: document.querySelectorAll("dialog.ask-panel").length, url: location.pathname };
+})()`;
+
 let failed = 0;
-function check(name, width, script, expect, env = {}) {
+function check(name, width, script, expect, env = {}, path = "/p/shop/u/1") {
   const run = spawnSync(
     process.execPath,
-    [join(root, "scripts/page-check.mjs"), "shot", `${origin}/p/shop/u/1`, "night", join(out, `ask-${name}.png`), String(width)],
+    [join(root, "scripts/page-check.mjs"), "shot", `${origin}${path}`, "night", join(out, `ask-${name}.png`), String(width)],
     {
       encoding: "utf8",
       timeout: 90_000,
@@ -226,5 +244,24 @@ check("reopen", 1440, reopen, (m) => ({
   "returns after a message with no mention": m.afterPlain === m.sent,
   "a newer mention elsewhere wins": m.afterNewer === m.other && m.other !== m.sent,
 }));
+for (const width of [1440, 1000, 390])
+  check(
+    "project",
+    width,
+    project,
+    (m) => ({
+      "opens a conversation that mentions the project's unit": /^\/talk\/\d+$/.test(m.latest),
+      "new conversation starts with the mention": m.prefill === "@shop " && m.caret,
+      "empty state is about the project": m.empty,
+      "close button is not covered": m.closable,
+      "modal only when narrow": m.modal === width < 900,
+      "sits where it should": width < 900 ? m.left === 0 && m.width === m.viewport : Math.abs(m.right) <= 1 && m.left > 0,
+      "page makes room": width < 1280 || m.headRight <= m.left + 1,
+      "no sideways scroll": m.sideways.every((n) => n <= 0),
+      "closes without leaving the project": m.closed === 0 && m.url === "/p/shop",
+    }),
+    width < 900 ? { TOUCH: "1" } : {},
+    "/p/shop",
+  );
 console.log(`screenshots in ${out}`);
 process.exit(failed ? 1 : 0);

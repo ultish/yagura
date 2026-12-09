@@ -3153,7 +3153,7 @@ input:not([type="checkbox"], [type="radio"]) {
   border-block-start-color: var(--amber);
 }
 
-/* The unit page's watchman panel (ui/AskWatch.tsx): non-modal beside the page where there is room, modal over it below PANELS. */
+/* The unit and project pages' watchman panel (ui/AskWatch.tsx): non-modal beside the page where there is room, modal over it below PANELS. */
 .ask-watch-open {
   margin-block-start: 8px;
   align-self: flex-start;
@@ -3219,7 +3219,7 @@ input:not([type="checkbox"], [type="radio"]) {
 }
 /* Wide enough for both: the page gives the panel its own column instead of lying under it. */
 @media (min-width: 1280px) {
-  main.story:has(.ask-panel[open]) {
+  main:has(.ask-panel[open]) {
     padding-inline-end: var(--ask-w);
   }
 }

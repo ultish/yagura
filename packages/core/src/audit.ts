@@ -3,7 +3,7 @@ import { userInfo } from "node:os";
 import { resolveSetting, type Bootstrap } from "./config.js";
 import { listDisagreements } from "./disagreements.js";
 import { listEvidenceRuns } from "./evidence.js";
-import { isBuild, type Attempt, type Project, type Unit } from "./domain.js";
+import { isBuild, type Attempt, type Project, type Unit, type ProjectId } from "./domain.js";
 import { layout } from "./paths.js";
 import { getRecord } from "./records.js";
 import { getProject, getUnit, listAttempts, listUnits, type Db } from "./store.js";
@@ -29,6 +29,17 @@ export function closesIssues(unit: Unit): number[] {
     const m = /^(.+)#(\d+)$/.exec(r);
     return m && m[1] === unit.repoId ? [Number(m[2])] : [];
   });
+}
+
+// Only the proposal that created the project: a thread that later added to it or mentioned it is not where it came from.
+export function projectOrigin(db: Db, projectId: ProjectId): number | null {
+  const row = db
+    .prepare(
+      `SELECT thread_id AS thread FROM proposals WHERE state = 'applied'
+       AND EXISTS (SELECT 1 FROM json_each(json_extract(result_json, '$.projects')) j WHERE j.value = ?) ORDER BY id LIMIT 1`,
+    )
+    .get(projectId) as { thread: number } | undefined;
+  return row?.thread ?? null;
 }
 
 // The conversation whose applied proposal started a unit or created its project.
