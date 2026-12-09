@@ -142,7 +142,13 @@ export interface SettingsOverview {
   };
 }
 
+export interface RequestLink {
+  url: string;
+  forge: string;
+}
+
 export interface UnitView extends Unit {
+  request: RequestLink | null;
   attempts: Attempt[];
   verdict: { id: number; tier: string; headSha: string } | null;
   blockedReason: string | null;
@@ -213,6 +219,7 @@ export type BellItem =
       projectId: string;
       unit: { seq: number; title: string } | null;
       gate: { id: number; kind: string; question: string; options: string[]; defaultOption: string | null; deadline: string | null };
+      request: RequestLink | null;
       at: string;
     }
   | {
