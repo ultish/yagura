@@ -81,35 +81,40 @@ export function Watch({ projects, now }: { projects: ProjectSummary[]; now: numb
           </g>
         );
       })}
-      {towers.map((t) => (
-        <g
-          key={t.s.project.id}
-          role="link"
-          tabIndex={0}
-          aria-label={`${t.s.project.id}: ${t.sub}`}
-          style={{ cursor: "pointer" }}
-          onClick={() => navigate(`/p/${t.s.project.id}`)}
-          onKeyDown={(e) => e.key === "Enter" && navigate(`/p/${t.s.project.id}`)}
-        >
-          <Tower x={t.x} y={t.y} scale={t.scale} slots={t.s.maxInFlight} lit={t.s.running} ringing={t.ringing} planner={t.s.planning} dim={t.dim} />
-          <text
-            x={t.x}
-            y={t.y + 22}
-            textAnchor="middle"
-            style={{ fill: t.dim ? "var(--label-dim)" : "var(--text)", fontFamily: "Shippori Mincho, serif", fontSize: t.dim ? 15 : 18, fontWeight: 600 }}
+      {towers.map((t) => {
+        // Clamped to the tower's share of the scene, so a packed row's click areas never cover a neighbour's.
+        const hitWidth = Math.min(100 * t.scale, 1440 / towers.length);
+        return (
+          <g
+            key={t.s.project.id}
+            role="link"
+            tabIndex={0}
+            aria-label={`${t.s.project.id}: ${t.sub}`}
+            style={{ cursor: "pointer" }}
+            onClick={() => navigate(`/p/${t.s.project.id}`)}
+            onKeyDown={(e) => e.key === "Enter" && navigate(`/p/${t.s.project.id}`)}
           >
-            {t.s.project.id}
-          </text>
-          <text
-            x={t.x}
-            y={t.y + 39}
-            textAnchor="middle"
-            style={{ ...label, fill: t.ringing ? "var(--bell-text)" : t.dim ? "var(--label-dim)" : "var(--muted)" }}
-          >
-            {t.sub}
-          </text>
-        </g>
-      ))}
+            <rect x={t.x - hitWidth / 2} y={t.y - 262 * t.scale} width={hitWidth} height={262 * t.scale + 44} fill="transparent" />
+            <Tower x={t.x} y={t.y} scale={t.scale} slots={t.s.maxInFlight} lit={t.s.running} ringing={t.ringing} planner={t.s.planning} dim={t.dim} />
+            <text
+              x={t.x}
+              y={t.y + 22}
+              textAnchor="middle"
+              style={{ fill: t.dim ? "var(--label-dim)" : "var(--text)", fontFamily: "Shippori Mincho, serif", fontSize: t.dim ? 15 : 18, fontWeight: 600 }}
+            >
+              {t.s.project.id}
+            </text>
+            <text
+              x={t.x}
+              y={t.y + 39}
+              textAnchor="middle"
+              style={{ ...label, fill: t.ringing ? "var(--bell-text)" : t.dim ? "var(--label-dim)" : "var(--muted)" }}
+            >
+              {t.sub}
+            </text>
+          </g>
+        );
+      })}
       {quiet > 0 && (
         <text x="1420" y="276" textAnchor="end" style={{ ...label, fill: "var(--label-dim)" }}>
           +{quiet} quiet
