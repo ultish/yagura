@@ -18,6 +18,7 @@ import { GuideNotice } from "../ui/GuideNotice";
 import { UnitSpec } from "../ui/UnitSpec";
 import { Slideout } from "../ui/Slideout";
 import { AskWatch } from "../ui/AskWatch";
+import { DropButton } from "../ui/DropButton";
 import { Link } from "../ui/Link";
 import { PageHead, usePinnedHeight } from "../ui/PageHead";
 import { RunningDot } from "../ui/Running";
@@ -113,7 +114,7 @@ function Entry({
           )}
         </div>
         {entry.body && (
-          <div className="story-text">
+          <div className={entry.actor === "person" ? "story-text story-said" : "story-text"}>
             <Inline text={entry.body} />
           </div>
         )}
@@ -391,7 +392,7 @@ function GateAnswer({ gate, reload }: { gate: UnitStory["gates"][number]; reload
   );
 }
 
-type Form = "retry" | "ask-lead" | "stop" | "drop" | "disagree" | null;
+type Form = "retry" | "ask-lead" | "stop" | "disagree" | null;
 
 function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; reload: () => void }) {
   const [form, setForm] = useState<Form>(null);
@@ -436,14 +437,6 @@ function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; r
           onDone={done}
         />
       )}
-      {form === "drop" && (
-        <NoteForm
-          label="Drop"
-          placeholder="Why drop it? (optional)"
-          submit={(reason) => api(`${base}/cancel`, { body: { reason: reason || "dropped by the developer" } })}
-          onDone={done}
-        />
-      )}
       {form === "disagree" && lines.length > 0 && (
         <Disagreement unit={{ projectId: story.projectId, seq: u.seq }} options={lines} initial={lines.at(-1)!.ref} onDone={done} />
       )}
@@ -468,9 +461,7 @@ function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; r
             </button>
           )}
           {actions.includes("drop") && (
-            <button className="btn story-disagree" type="button" onClick={() => setForm("drop")}>
-              Drop
-            </button>
+            <DropButton projectId={story.projectId} seq={u.seq} agent={story.running ? role : null} className="story-disagree" onDone={done} />
           )}
           {actions.includes("disagree") && lines.length > 0 && <DisagreeButton onClick={() => setForm("disagree")} />}
         </div>

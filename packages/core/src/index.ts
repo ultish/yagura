@@ -5,6 +5,7 @@ export * from "./git.js";
 export * from "./branch.js";
 export * from "./relay.js";
 export * from "./judge.js";
+export * from "./drop.js";
 export * from "./lead.js";
 export * from "./merge.js";
 export * from "./store.js";
