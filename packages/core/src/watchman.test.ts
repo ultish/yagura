@@ -17,8 +17,8 @@ import { commitAll, git } from "./git.js";
 import type { HarnessAdapter, HarnessRun } from "./harness/adapter.js";
 import { parseClaudeLine } from "./harness/claude.js";
 import { layout } from "./paths.js";
-import { applyProposal, proposalRoutes, proposedStanding } from "./proposal.js";
-import { editSpec, parseSpec, relevantSections, renderSpec } from "./spec.js";
+import { applyProposal, describeProposal, discardProposal, ProposalBody, proposalRoutes, proposedStanding } from "./proposal.js";
+import { editSpec, parseSpec, relevantSections, renderSpec, writeSpec } from "./spec.js";
 import { addProject, addRepo, getEnvironment, getProject, getRepo, listGates, listUnits, openStore, setProjectStanding, type Db } from "./store.js";
 import {
   createThread,
@@ -248,6 +248,71 @@ describe("watchman turns", () => {
     expect(stored.message.body).toBe("b");
     expect(getSpec(db, "linked")).toMatchObject({ text: "# linked\n\n## Scope\n\nall of it\n", updatedBy: "watchman" });
     expect(db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'project.spec_changed'").get()).toEqual({ n: 1 });
+  });
+
+  describe("spec edits in a reply that holds a proposal", () => {
+    const setup = () => {
+      const t = createThread(db, { title: "t" });
+      addRepo(db, { id: "r", url: "/nowhere", defaultBranch: "main" });
+      addProject(db, { id: "linked", name: "l", goal: "g", predicate: "p", repos: ["r" as RepoId] });
+      linkThreadProject(db, t.id, "linked" as ProjectId);
+      writeSpec(db, "linked", "# linked\n\n## Scope\n\nold scope\n\n## Open\n\n- q\n", "developer");
+      const reply = (spec: unknown[], proposal: unknown = amendProposal) =>
+        storeTurn(ctx, t.id, { body: "b", records: TurnRecords.parse({ spec, proposal }), turnLog: null });
+      return { t, reply };
+    };
+    const amendProposal = {
+      summary: "add the unit",
+      amend: [{ project: "linked", units: [{ key: "impl", repo: "r", title: "implement", goal: "implement it", acceptance: ["done"] }] }],
+    };
+    const edits = [
+      { project: "linked", section: "Scope", body: "new scope" },
+      { project: "linked", section: "Open", body: null },
+    ];
+    const specChanged = () => (db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'project.spec_changed'").get() as { n: number }).n;
+
+    it("holds the edits with the proposal and shows them before Go", () => {
+      const { reply } = setup();
+      const { proposal } = reply(edits);
+      expect(getSpec(db, "linked")!.text).toBe("# linked\n\n## Scope\n\nold scope\n\n## Open\n\n- q\n");
+      expect(specChanged()).toBe(0);
+      const text = describeProposal(ProposalBody.parse(proposal!.body));
+      expect(text).toContain("linked spec, section Scope");
+      expect(text).toContain("new scope");
+      expect(text).toContain("linked spec, delete section Open");
+    });
+
+    it("writes them with the units on Go, onto the spec as it is then", async () => {
+      const { reply } = setup();
+      const { proposal } = reply([edits[0]!]);
+      writeSpec(db, "linked", "# linked\n\n## Scope\n\nold scope\n\n## Open\n\n- q\n\n## Added since\n\nkept\n", "developer");
+      await applyProposal(ctx, proposal!.id);
+      expect(getSpec(db, "linked")!.text).toBe("# linked\n\n## Scope\n\nnew scope\n\n## Open\n\n- q\n\n## Added since\n\nkept\n");
+      expect(listUnits(db, "linked" as ProjectId).map((u) => u.title)).toEqual(["implement"]);
+      expect(specChanged()).toBe(1);
+    });
+
+    it("never writes them when the proposal is discarded, replaced or fails", async () => {
+      const { reply } = setup();
+      const discarded = reply(edits).proposal!;
+      discardProposal(db, discarded.id, "no");
+      const failing = reply(edits).proposal!;
+      db.prepare("UPDATE projects SET state = 'closed' WHERE id = 'linked'").run();
+      db.prepare("UPDATE proposals SET body_json = ? WHERE id = ?").run(
+        JSON.stringify({ ...amendProposal, amend: [{ ...amendProposal.amend[0], project: "ghost" }], spec: edits }),
+        failing.id,
+      );
+      await expect(applyProposal(ctx, failing.id)).rejects.toThrow();
+      expect(getSpec(db, "linked")!.text).toContain("old scope");
+      expect(specChanged()).toBe(0);
+    });
+
+    it("still saves a reply's spec edits at once when it holds no proposal", () => {
+      const { reply } = setup();
+      reply([edits[0]!], null);
+      expect(getSpec(db, "linked")!.text).toContain("new scope");
+      expect(specChanged()).toBe(1);
+    });
   });
 
   it("refuses a proposed project after an existing standing project, and takes one after a project that closes itself", async () => {

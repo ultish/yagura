@@ -11,7 +11,7 @@ import { layout } from "./paths.js";
 import { applyDelta, PlanDelta, PlanRejected, PlanUnit } from "./plan.js";
 import { checkRepoFree, inspectRepo, REPO_ID, RepoUnusable, resolveSource, type RepoInspection } from "./repos.js";
 import { chooseRoute, describeRoute, isRemote, routeOf, RouteNeeded } from "./route.js";
-import { parseSpec, writeSpec } from "./spec.js";
+import { editSpec, parseSpec, readSpec, writeSpec } from "./spec.js";
 import { ValueInvalid } from "./envvalues.js";
 import {
   addEnvironment,
@@ -43,6 +43,9 @@ const FromTemplate = z
   })
   .strict();
 type ProposedEnvironment = EnvironmentDraft | z.output<typeof FromTemplate>;
+
+export const SpecEdit = z.object({ project: z.string(), section: z.string().min(1), body: z.string().nullable() }).strict();
+export type SpecEdit = z.output<typeof SpecEdit>;
 
 export const ProposalBody = z
   .object({
@@ -80,6 +83,7 @@ export const ProposalBody = z
       )
       .default([]),
     amend: z.array(z.object({ project: z.string(), units: z.array(PlanUnit).min(1), reopen: z.boolean().default(true) }).strict()).default([]),
+    spec: z.array(SpecEdit).default([]),
   })
   .strict()
   .refine((p) => p.repos.length + p.environments.length + p.projects.length + p.amend.length > 0, "a proposal must create or change something");
@@ -244,6 +248,9 @@ export function validateProposal(db: Db, boot: Bootstrap, threadId: number, p: P
     const state = getProject(db, a.project as ProjectId).state;
     if (state === "closed" && !a.reopen) throw new ProposalInvalid(`amend: project ${a.project} is closed; set reopen to add units`);
   }
+  const proposed = new Set(p.projects.map((x) => x.id));
+  for (const e of p.spec)
+    if (!linked.has(e.project) && !proposed.has(e.project)) throw new ProposalInvalid(`spec edit for ${e.project}, which is not a project of this thread`);
 }
 
 // The order applyProposal creates units in, which is what "earlier in this proposal" means.
@@ -370,6 +377,16 @@ export async function applyProposal(ctx: { db: Db; boot: Bootstrap }, proposalId
         out.units[a.project] = [...(out.units[a.project] ?? []), ...addUnits(id, a.units)];
       }
       for (const p of body.projects) if (p.spec.trim()) writeSpec(db, p.id, parseSpec(p.spec), "watchman");
+      for (const project of new Set(body.spec.map((e) => e.project))) {
+        const base = readSpec(db, project) ?? { preamble: `# ${project}`, sections: [] };
+        writeSpec(
+          db,
+          project,
+          body.spec.filter((e) => e.project === project).reduce((acc, e) => editSpec(acc, e.section, e.body), base),
+          "watchman",
+        );
+        recordEvent(db, "project.spec_changed", { projectId: project as ProjectId }, { thread: proposal.threadId, proposal: proposalId });
+      }
       resolveProposal(db, proposalId, "applied", out);
       return out;
     })();
@@ -423,5 +440,17 @@ export function describeProposal(body: ProposalBody): string {
     for (const u of p.units) lines.push(`  - unit ${u.key}: ${u.title}`);
   }
   for (const a of body.amend) for (const u of a.units) lines.push(`- ${a.project} + unit ${u.key}: ${u.title}`);
+  for (const e of body.spec)
+    lines.push(
+      e.body === null
+        ? `- ${e.project} spec, delete section ${e.section}`
+        : `- ${e.project} spec, section ${e.section} becomes:\n${e.body.replace(/^/gm, "    ")}`,
+    );
   return lines.join("\n");
+}
+
+export function proposedSummary(body: ProposalBody): string {
+  const sections = body.spec.map((e) => `${e.project} spec: ${e.section}${e.body === null ? " (delete)" : ""}`);
+  const first = body.summary.split("\n")[0]!;
+  return sections.length ? `${first}\n\nIt also changes ${sections.join("; ")}.` : first;
 }
