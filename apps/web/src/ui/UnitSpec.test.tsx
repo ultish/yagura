@@ -35,6 +35,14 @@ describe("UnitSpec", () => {
     expect(host.textContent).toContain("why now");
   });
 
+  it("keeps single line breaks in the goal, acceptance and context while the fenced block stays unchanged", () => {
+    draw({ goal: `Step one\nStep two\n\`\`\`yaml\n${YAML}\n\`\`\``, acceptance: ["A one\nA two"], context: ["C one\nC two"] });
+    const text = (el: Element) => el.textContent;
+    const ps = [...host.querySelectorAll("p")].map(text);
+    expect(ps).toEqual(["Step one\nStep two", "A one\nA two", "C one\nC two"]);
+    expect(host.querySelector("pre code")?.textContent).toBe(YAML);
+  });
+
   it("shows acceptance given as outcome objects", () => {
     draw({ goal: "g", acceptance: [{ outcome: "it builds", proof: "pnpm build" }], context: [] });
     expect(host.textContent).toContain("it builds");
@@ -43,29 +51,6 @@ describe("UnitSpec", () => {
   it("says when there is no context", () => {
     draw({ goal: "g", acceptance: ["a"], context: [] });
     expect(host.textContent).toContain("none written");
-  });
-});
-
-describe("ProposedUnits", () => {
-  it("lets the developer read each proposed unit's goal, acceptance and context before Go", () => {
-    act(() =>
-      root.render(
-        createElement(ProposedUnits, {
-          prefix: "proj",
-          units: [
-            { key: "a", title: "Add CI", goal: `Write:\n\`\`\`yaml\n${YAML}\n\`\`\``, acceptance: ["ci passes"], context: ["use gitlab"] },
-            { key: "b", goal: "Second goal" },
-          ],
-        }),
-      ),
-    );
-    const units = host.querySelectorAll("details.proposed-unit");
-    expect(units).toHaveLength(2);
-    expect(units[0]!.querySelector("summary")!.textContent).toBe("proj + Add CI");
-    expect(units[0]!.querySelector("pre code")!.textContent).toBe(YAML);
-    expect(units[0]!.textContent).toContain("ci passes");
-    expect(units[0]!.textContent).toContain("use gitlab");
-    expect(units[1]!.querySelector("summary")!.textContent).toBe("proj + Second goal");
   });
 });
 

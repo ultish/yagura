@@ -10,7 +10,7 @@ export function UnitSpec({ goal, acceptance, context }: { goal: string; acceptan
       <div>
         <dt>Goal</dt>
         <dd>
-          <Markdown text={goal} />
+          <Markdown text={goal} breaks />
         </dd>
       </div>
       <div>
@@ -20,7 +20,7 @@ export function UnitSpec({ goal, acceptance, context }: { goal: string; acceptan
             <ul>
               {acceptance.map((a, i) => (
                 <li key={i}>
-                  <Markdown text={outcome(a)} />
+                  <Markdown text={outcome(a)} breaks />
                 </li>
               ))}
             </ul>
@@ -36,7 +36,7 @@ export function UnitSpec({ goal, acceptance, context }: { goal: string; acceptan
             <ul>
               {context.map((c, i) => (
                 <li key={i}>
-                  <Markdown text={c} />
+                  <Markdown text={c} breaks />
                 </li>
               ))}
             </ul>

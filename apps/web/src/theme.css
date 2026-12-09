@@ -871,6 +871,9 @@ textarea {
   margin: 0;
   padding-left: 18px;
 }
+.unit-spec .md p {
+  white-space: pre-wrap;
+}
 .unit-spec .md pre {
   overflow-wrap: normal;
   white-space: pre;
