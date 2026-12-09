@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { navigate } from "../api";
 
 import { fitColumns, needed, type Fit } from "../lib/columns";
 
@@ -55,13 +54,9 @@ export function Table({ cols, children }: { cols: Col[]; children: ReactNode }) 
   );
 }
 
-// A row that opens somewhere when it is clicked; the link in its first cell does the same for the keyboard.
-export function TableRow({ to, children }: { to?: string; children: ReactNode }) {
-  return (
-    <tr className={`tbl-row${to ? " go" : ""}`} onClick={to ? () => navigate(to) : undefined}>
-      {children}
-    </tr>
-  );
+// A row that opens somewhere. The link in its first cell stretches over the whole row (theme.css), so a click anywhere on the row is a click on a real link.
+export function TableRow({ linked, children }: { linked?: boolean; children: ReactNode }) {
+  return <tr className={`tbl-row${linked ? " go" : ""}`}>{children}</tr>;
 }
 
 // What something is doing in a few words, with the one colour that says so: vermilion needs you, amber is at work, pine is done.

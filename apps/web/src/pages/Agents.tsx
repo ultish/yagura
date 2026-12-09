@@ -43,11 +43,9 @@ export function Agents() {
             : `No reply after ${took}`;
     const tone: Tone = t.state === "running" ? "lamp" : t.state === "failed" ? "bell" : t.state === "done" ? "pine" : "muted";
     return (
-      <TableRow key={`w${t.id}`} to={`/talk/${t.threadId}`}>
+      <TableRow key={`w${t.id}`} linked>
         <td className="tbl-name">
-          <Link to={`/talk/${t.threadId}`} onClick={(e) => e.stopPropagation()}>
-            thread {t.threadId}
-          </Link>
+          <Link to={`/talk/${t.threadId}`}>thread {t.threadId}</Link>
         </td>
         <ClampCell title={t.threadTitle}>{t.threadTitle}</ClampCell>
         <StatusCell tone={tone}>{result}</StatusCell>
@@ -62,8 +60,7 @@ export function Agents() {
                 className="btn sm"
                 type="button"
                 disabled={stop.busy}
-                onClick={(e) => {
-                  e.stopPropagation();
+                onClick={() => {
                   void stop.run(async () => (await api(`/api/watchman-turns/${t.id}/stop`, { body: {} }), reload()));
                 }}
               >
@@ -99,9 +96,9 @@ export function Agents() {
               : "Queued";
     const tone: Tone = a.state === "running" ? "lamp" : a.state === "failed" || a.missingSkills.length ? "bell" : a.handoffStatus === "done" ? "pine" : "muted";
     return (
-      <TableRow key={a.id} to={`/a/${a.id}`}>
+      <TableRow key={a.id} linked>
         <td className="tbl-name wrap">
-          <Link to={`/a/${a.id}`} onClick={(e) => e.stopPropagation()}>
+          <Link to={`/a/${a.id}`}>
             {a.unit.projectId} · <RoleLabel role={roleOf(a.unit.type, a.harness, a.n, a.role)} /> A{a.agentNo}
           </Link>
         </td>
