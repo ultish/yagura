@@ -3,6 +3,8 @@ import { extname, join, normalize } from "node:path";
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import {
+  NoteRefused,
+  addDeveloperNote,
   askLead,
   retryUnit,
   deleteTemplate,
@@ -430,6 +432,18 @@ export function createApp(opts: ServerOptions): Hono {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 409);
     }
     return c.json(unitView(db, getUnit(db, unit.id)));
+  });
+
+  app.post("/api/projects/:id/units/:seq/note", async (c) => {
+    const unit = getUnitBySeq(db, c.req.param("id") as ProjectId, Number(c.req.param("seq")));
+    const body = String(((await c.req.json().catch(() => ({}))) as { note?: unknown }).note ?? "");
+    const adapters = opts.adapters ?? { claude: claudeAdapter };
+    try {
+      return c.json({ note: addDeveloperNote(db, unit, body, (harness) => !!adapters[harness]?.message), unit: unitView(db, getUnit(db, unit.id)) });
+    } catch (e) {
+      if (e instanceof NoteRefused) return c.json({ error: e.message }, 409);
+      throw e;
+    }
   });
 
   app.post("/api/projects/:id/units/:seq/wake", async (c) => {

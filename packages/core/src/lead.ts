@@ -1,4 +1,5 @@
-import { REPO_ACCESS } from "./brief.js";
+import { REPO_ACCESS, developerNotesSection } from "./brief.js";
+import { notesForBrief, unreadNotes } from "./notes.js";
 import { environmentSection } from "./actions.js";
 import { mkdirSync } from "node:fs";
 import { attemptRecorder, runAgentSession, write, type RunContext } from "./agent.js";
@@ -70,8 +71,13 @@ export function pendingWake(db: Db, unit: Unit): LeadWake | null {
   const answers = eventsSince(db, unit.id, "gate.answered", since)
     .filter((d) => d.kind === "lead")
     .map((d) => `The developer answered your question: ${String(d.answer)}`);
-  if ((notes.length || answers.length) && (unit.state === "stuck" || unit.state === "ready"))
-    return { trigger: "developer", detail: [...answers, ...notes].join("\n") };
+  const unread = unit.state === "ready" ? unreadNotes(db, unit) : [];
+  if ((notes.length || answers.length || unread.length) && (unit.state === "stuck" || unit.state === "ready")) {
+    const late = unread
+      .filter((n) => !notes.includes(n.body))
+      .map((n) => `The developer added a note after the judge approved this head: ${n.body}\nRead it and decide whether the work stands.`);
+    return { trigger: "developer", detail: [...answers, ...notes, ...late].join("\n") };
+  }
   const max = resolveSetting(db, "lead.max_decisions_per_unit", { projectId: unit.projectId, repoId: unit.repoId ?? undefined }).value;
   if (leadAttempts(db, unit.id).length >= max) return null;
   if (listGates(db, unit.projectId, "open").some((g) => g.unitId === unit.id && g.kind === "lead")) return null;
@@ -153,7 +159,7 @@ export const LEAD_REPORT = recordInstructions(
   ],
 );
 
-function renderLeadBrief(db: Db, unit: Unit, wake: LeadWake, checkout: string | null): string {
+function renderLeadBrief(db: Db, unit: Unit, wake: LeadWake, checkout: string | null, notes: string[]): string {
   const project = getProject(db, unit.projectId);
   const attempts = listAttempts(db, unit.id);
   const mr = getMergeRequest(db, unit.id);
@@ -185,7 +191,7 @@ ${unit.acceptance.map((a) => `  - ${a}`).join("\n")}
 ${unit.context.length ? `- context:\n${unit.context.map((c) => `  - ${c}`).join("\n")}` : ""}
 ${unit.notes.length ? `- notes:\n${unit.notes.map((n) => `  - ${n}`).join("\n")}` : ""}
 
-## THE RECORD
+${developerNotesSection(notes)}## THE RECORD
 ${record.join("\n\n") || "(nothing yet)"}
 
 ## THE ENVIRONMENT
@@ -221,7 +227,7 @@ export async function runLeadRound(ctx: RunContext, unitId: UnitId, wake: LeadWa
   if (!adapter) throw new Error(`no adapter for harness ${harnessId}`);
   const paths = layout(boot);
   const attempt = createAttempt(db, unit.id, harnessId, setting("role.lead.model"));
-  const brief = renderLeadBrief(db, unit, wake, unit.repoId ? paths.checkout(unit.repoId, project.id, unit.seq) : null);
+  const brief = renderLeadBrief(db, unit, wake, unit.repoId ? paths.checkout(unit.repoId, project.id, unit.seq) : null, notesForBrief(db, unit.id, attempt.id));
   write(paths.brief(project.id, unit.seq, attempt.n), brief);
   updateAttempt(db, attempt.id, { state: "running", startedAt: now(), branch: unit.branch });
   recordEvent(db, "lead.woken", { projectId: project.id, unitId: unit.id, attemptId: attempt.id }, { trigger: wake.trigger });

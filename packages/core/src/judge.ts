@@ -1,3 +1,5 @@
+import { developerNotesSection } from "./brief.js";
+import { notesForBrief } from "./notes.js";
 import { readVerifyGuides, verifySection } from "./verify-guide.js";
 import { environmentSection } from "./actions.js";
 import { mkdirSync } from "node:fs";
@@ -52,6 +54,7 @@ export interface JudgeBrief {
   goal: string;
   acceptance: string[];
   context: string[];
+  notes: string[];
   decisions: string[];
   checkout: string;
   head: Sha;
@@ -83,7 +86,7 @@ ${list(b.acceptance)}
 ## CONTEXT
 ${list(b.context)}
 
-## DECISIONS ALREADY MADE
+${developerNotesSection(b.notes)}## DECISIONS ALREADY MADE
 ${list(b.decisions)}
 
 ## THE CHANGE
@@ -213,6 +216,7 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
     goal: unit.goal,
     acceptance: unit.acceptance,
     context: unit.context,
+    notes: notesForBrief(db, unit.id, attempt.id),
     decisions,
     checkout,
     head,

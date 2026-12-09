@@ -394,13 +394,80 @@ function GateAnswer({ gate, request, reload }: { gate: UnitStory["gates"][number
   );
 }
 
-type Form = "retry" | "ask-lead" | "stop" | "disagree" | null;
+function NoteBox({ story, reload }: { story: UnitStory; reload: () => void }) {
+  const [text, setText] = useState("");
+  const [said, setSaid] = useState<string | null>(null);
+  const action = useAction();
+  const u = story.unit;
+  const base = `/api/projects/${story.projectId}/units/${u.seq}`;
+  const canRetry = u.state === "stuck" && !story.running;
+  const add = () =>
+    action.run(async () => {
+      const r = await api<{ note: { delivery: { text: string } } }>(`${base}/note`, { body: { note: text } });
+      setSaid(r.note.delivery.text);
+      setText("");
+      reload();
+    });
+  const retry = () =>
+    action.run(async () => {
+      await api(`${base}/retry`, { body: { note: text } });
+      setSaid(text.trim() ? "Saved for the next agent, and the unit is waiting to run again." : "The unit is waiting to run again.");
+      setText("");
+      reload();
+    });
+  return (
+    <div className="unit-notes">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (text.trim()) void add();
+        }}
+      >
+        <label htmlFor="unit-note">Add a note</label>
+        <textarea
+          id="unit-note"
+          rows={3}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Correct what the unit was told, for example: the command is `pnpm run codegen`, not generate. Every agent that works on the unit reads it, and it overrides the goal, acceptance and context."
+        />
+        <div className="unit-notes-actions">
+          <button className="btn sm lamp" type="submit" disabled={action.busy || !text.trim()}>
+            Add a note
+          </button>
+          {canRetry && (
+            <button className="btn sm" type="button" disabled={action.busy} onClick={() => void retry()}>
+              Retry{text.trim() ? " with this note" : ""}
+            </button>
+          )}
+        </div>
+        {action.error && <p className="s-bell">{action.error}</p>}
+        {said && !action.error && <p role="status">{said}</p>}
+      </form>
+      {story.notes.length > 0 && (
+        <ul className="unit-notes-list" aria-label="Notes on this unit">
+          {story.notes.map((n) => (
+            <li key={n.id}>
+              <pre>{n.body}</pre>
+              <span className="unit-notes-state">
+                {clock(n.createdAt)} · {n.delivery.text}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+type Form = "retry" | "stop" | "disagree" | null;
 
 function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; reload: () => void }) {
   const [form, setForm] = useState<Form>(null);
   const u = story.unit;
   const base = `/api/projects/${story.projectId}/units/${u.seq}`;
-  const actions = unitActions(u, story.gates.length, !!story.running);
+  // A work unit is retried and asked about from the note box; only a planning round keeps its own Retry.
+  const actions = unitActions(u, story.gates.length, !!story.running).filter((a) => a !== "ask-lead" && (a !== "retry" || u.type === "plan"));
   const done = () => {
     setForm(null);
     reload();
@@ -420,14 +487,6 @@ function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; r
           label={u.type === "plan" ? "Plan again" : "Retry"}
           placeholder={u.type === "plan" ? "Why plan again? (optional)" : "What should the next try do differently? (optional)"}
           submit={(note) => api(`${base}/retry`, { body: { note } })}
-          onDone={done}
-        />
-      )}
-      {form === "ask-lead" && (
-        <NoteForm
-          label="Ask the unit lead"
-          placeholder="What should the unit lead look at? (optional)"
-          submit={(note) => api(`${base}/wake`, { body: { note } })}
           onDone={done}
         />
       )}
@@ -457,17 +516,13 @@ function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; r
               Stop the {role}
             </button>
           )}
-          {actions.includes("ask-lead") && (
-            <button className="btn" type="button" onClick={() => setForm("ask-lead")}>
-              Ask the unit lead…
-            </button>
-          )}
           {actions.includes("drop") && (
             <DropButton projectId={story.projectId} seq={u.seq} agent={story.running ? role : null} className="story-disagree" onDone={done} />
           )}
           {actions.includes("disagree") && lines.length > 0 && <DisagreeButton onClick={() => setForm("disagree")} />}
         </div>
       )}
+      {story.takesNotes && <NoteBox story={story} reload={reload} />}
     </section>
   );
 }

@@ -98,10 +98,23 @@ describe("daemon API", () => {
     expect(((await twice.json()) as { error: string }).error).toBe("U1's unit lead is already deciding");
     updateAttempt(db, lead.id, { state: "handed_off" });
     expect((await post(`/api/projects/${project}/units/1/retry`, { note: "try the store" })).status).toBe(200);
-    expect(db.prepare("SELECT state, notes_json FROM units WHERE seq = 1").get()).toEqual({
-      state: "waiting",
-      notes_json: JSON.stringify(["The developer: try the store"]),
-    });
+    expect(db.prepare("SELECT state FROM units WHERE seq = 1").get()).toEqual({ state: "waiting" });
+    expect(db.prepare("SELECT body FROM developer_notes").all()).toEqual([{ body: "try the store" }]);
+  });
+
+  it("takes a note on a unit, keeps it exactly, says what became of it, and refuses an empty one or a finished unit", async () => {
+    const url = `/api/projects/${project}/units/1/note`;
+    expect((await post(url, { note: "  \n " })).status).toBe(409);
+    const text = "It is `pnpm run codegen`,\n\nnot generate.";
+    const res = await post(url, { note: text });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { note: { body: string; delivery: { kind: string } } }).note).toMatchObject({ body: text, delivery: { kind: "sent" } });
+    expect(db.prepare("SELECT body FROM steers").all()).toEqual([{ body: expect.stringContaining(text) }]);
+    const story = (await (await get(`/api/projects/${project}/units/1/story`)).json()) as { takesNotes: boolean; notes: { body: string }[] };
+    expect(story).toMatchObject({ takesNotes: true, notes: [{ body: text }] });
+    db.prepare("UPDATE units SET state = 'dropped' WHERE seq = 1").run();
+    expect((await post(url, { note: "late" })).status).toBe(409);
+    expect(((await (await get(`/api/projects/${project}/units/1/story`)).json()) as { takesNotes: boolean }).takesNotes).toBe(false);
   });
 
   it("drops a unit whose agent is running, and refuses to drop it twice", async () => {

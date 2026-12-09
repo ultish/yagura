@@ -7,6 +7,7 @@ import type { RunContext } from "./agent.js";
 import { setSetting, type Bootstrap } from "./config.js";
 import type { ProjectId, RepoId, Unit } from "./domain.js";
 import { commitAll, git } from "./git.js";
+import { addDeveloperNote, notesForBrief } from "./notes.js";
 import { layout } from "./paths.js";
 import { checkReady } from "./merge.js";
 import { unitStory } from "./story.js";
@@ -15,6 +16,7 @@ import {
   addRepo,
   addUnit,
   answerGate,
+  createAttempt,
   getUnit,
   listGates,
   openStore,
@@ -139,5 +141,40 @@ describe("a ready unit with changes", () => {
     expect(done.state).toBe("merged");
     expect(await mainSha()).toBe(done.mergedSha);
     expect((await git(["log", "-1", "--format=%P", done.mergedSha!], { gitDir: origin })).split(" ")).toEqual([before, unit.approvedSha]);
+  });
+});
+
+describe("a ready unit with a developer's note its approving judge never had", () => {
+  async function approvedBy(unit: Unit) {
+    const judge = createAttempt(db, unit.id, "claude", null);
+    db.prepare("UPDATE attempts SET role = 'judge', state = 'handed_off' WHERE id = ?").run(judge.id);
+    return judge.id;
+  }
+
+  it("is not merged under auto-merge until a judge that had the note approves it", async () => {
+    setMergePolicy(db, project, "auto");
+    const unit = await readyUnit(true);
+    const judge = await approvedBy(unit);
+    notesForBrief(db, unit.id, judge);
+    addDeveloperNote(db, getUnit(db, unit.id), "the command is `pnpm run codegen`", () => true);
+    const before = await mainSha();
+
+    expect(await checkReady(ctx, unit.id)).toBeNull();
+    expect(getUnit(db, unit.id).state).toBe("ready");
+    expect(await mainSha()).toBe(before);
+
+    notesForBrief(db, unit.id, await approvedBy(unit));
+    expect(await checkReady(ctx, unit.id)).toEqual({ repoId: "r", base: "main" });
+    expect(getUnit(db, unit.id).state).toBe("merged");
+    expect(await mainSha()).not.toBe(before);
+  });
+
+  it("is not merged on a note saved while the judge ran, even though the judge approved", async () => {
+    setMergePolicy(db, project, "auto");
+    const unit = await readyUnit(true);
+    notesForBrief(db, unit.id, await approvedBy(unit));
+    db.prepare("INSERT INTO developer_notes (unit_id, body, route, created_at) VALUES (?, 'late', 'saved', '2026-01-01T00:00:00.000Z')").run(unit.id);
+    expect(await checkReady(ctx, unit.id)).toBeNull();
+    expect(getUnit(db, unit.id).state).toBe("ready");
   });
 });

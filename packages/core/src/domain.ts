@@ -349,6 +349,8 @@ export interface RenderedBrief {
   goal: string;
   repo: { id: RepoId; worktree: string; branch: string; baseSha: Sha };
   context: string[];
+  // The developer's own notes on the unit, verbatim; they override the goal, acceptance and context.
+  notes: string[];
   readonly: { repoId: RepoId; path: string; sha: Sha; version?: string }[];
   acceptance: string[];
   // The repo's verification guide and which page proves each acceptance line, as `verifySection` writes it.

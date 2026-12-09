@@ -13,6 +13,7 @@ import { commitAll, git } from "./git.js";
 import type { HarnessAdapter } from "./harness/adapter.js";
 import { parseClaudeLine } from "./harness/claude.js";
 import { runJudgeRound } from "./judge.js";
+import { addDeveloperNote, unreadNotes } from "./notes.js";
 import { runLeadRound } from "./lead.js";
 import { checkReady } from "./merge.js";
 import { layout } from "./paths.js";
@@ -212,6 +213,22 @@ describe("dropping a unit", () => {
     await tickToIdle();
 
     expect(ghPrs()).toMatchObject([{ state: "CLOSED" }]);
+  }, 30_000);
+
+  it("gives the judge the developer's notes verbatim and lets the unit it approves land", async () => {
+    const id = await builtUnit();
+    const note = "It is `pnpm run codegen`,\n\nnot generate.";
+    addDeveloperNote(db, getUnit(db, id), note, () => true);
+    await runJudgeRound(ctx, id);
+    const judge = listAttempts(db, id)
+      .filter((a) => a.role === "judge")
+      .at(-1)!;
+    const brief = readFileSync(layout(ctx.boot).brief(project, getUnit(db, id).seq, judge.n), "utf8");
+    expect(brief).toContain("## THE DEVELOPER'S NOTES\n");
+    expect(brief).toContain("override the goal, acceptance and context where they conflict");
+    expect(brief).toContain(`\n---\n${note}\n---\n`);
+    expect(getUnit(db, id).state).toBe("ready");
+    expect(unreadNotes(db, getUnit(db, id))).toEqual([]);
   }, 30_000);
 
   it("does not merge a ready unit dropped while yagura was checking it", async () => {

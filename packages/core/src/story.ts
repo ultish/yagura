@@ -1,5 +1,6 @@
 import { startedBy } from "./audit.js";
 import { proofRows, type ProofRow } from "./proof.js";
+import { listDeveloperNotes, type DeveloperNote } from "./notes.js";
 import { listSteers } from "./steer.js";
 import type { Bootstrap } from "./config.js";
 import { listDisagreements, type Disagreement } from "./disagreements.js";
@@ -77,6 +78,9 @@ export interface UnitStory {
   origin: { threadId: number; title: string } | null;
   // The guide pages the unit names, and whether the judge's own runs show each holds.
   proof: ProofRow[];
+  // What the developer told the unit's agents, with what became of each; null when the unit takes no notes (merged, dropped, a planning round).
+  notes: DeveloperNote[];
+  takesNotes: boolean;
 }
 // Every session that worked on a unit: the planner run that planned it (shared with the units planned beside it) and its own attempts.
 export interface StoryAgent {
@@ -477,6 +481,8 @@ export function unitStory(db: Db, _boot: Bootstrap, unit: Unit): UnitStory {
     dependencies: dependencyEdges(db, unit),
     origin: originOf(db, unit),
     proof: proofRows(db, unit),
+    notes: listDeveloperNotes(db, unit.id),
+    takesNotes: unit.type === "work" && unit.state !== "merged" && unit.state !== "dropped",
     started: entries.find((e) => e.actor !== "planner")?.at ?? null,
     ended: merged?.at ?? null,
     moves,
