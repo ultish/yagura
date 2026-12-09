@@ -6,6 +6,7 @@ import {
   diffRange,
   diffFilesBetween,
   getAttempt,
+  getMergeRequest,
   type AttemptId,
   gateDeadline,
   recentlyResolvedGates,
@@ -81,9 +82,15 @@ function blockedReason(db: Db, unitId: UnitId): string | null {
   return reason == null ? null : typeof reason === "string" ? reason : JSON.stringify(reason);
 }
 
+function requestOf(db: Db, unitId: UnitId): { url: string; forge: string } | null {
+  const mr = getMergeRequest(db, unitId);
+  return mr ? { url: mr.url, forge: mr.forge } : null;
+}
+
 export function unitView(db: Db, u: Unit) {
   return {
     ...u,
+    request: requestOf(db, u.id),
     attempts: listAttempts(db, u.id),
     verdict: null,
     blockedReason: u.state === "stuck" ? blockedReason(db, u.id) : null,
@@ -97,6 +104,7 @@ export type BellItem =
       projectId: string;
       unit: { seq: number; title: string } | null;
       gate: { id: number; kind: string; question: string; options: string[]; defaultOption: string | null; deadline: string | null };
+      request: { url: string; forge: string } | null;
       at: string;
     }
   | {
@@ -121,6 +129,7 @@ export function bell(db: Db): BellItem[] {
       projectId: g.projectId,
       unit: unit ? { seq: unit.seq, title: unit.title } : null,
       gate: { id: g.id, kind: g.kind, question: g.question, options: g.options, defaultOption: g.defaultOption, deadline: gateDeadline(db, g) },
+      request: unit ? requestOf(db, unit.id) : null,
       at: g.createdAt,
     });
   }

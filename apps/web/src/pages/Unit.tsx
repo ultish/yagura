@@ -4,7 +4,8 @@ import { Info } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import type { RepoAt } from "./Repo";
 import type { UnitState } from "@yagura/core";
-import { api, useApi, useNow, useQuery, type StoryEntry, type StoryLine, type UnitCode, type UnitStory } from "../api";
+import { api, useApi, useNow, useQuery, type RequestLink, type StoryEntry, type StoryLine, type UnitCode, type UnitStory } from "../api";
+import { ReadRequest } from "../ui/ReadRequest";
 import { clip, clock, duration, modelName, tokens } from "../lib/format";
 import { Inline } from "../lib/markdown";
 import { byTime, type TimeOrder } from "../lib/sort";
@@ -356,7 +357,7 @@ function CodeTab({ story }: { story: UnitStory }) {
   );
 }
 
-function GateAnswer({ gate, reload }: { gate: UnitStory["gates"][number]; reload: () => void }) {
+function GateAnswer({ gate, request, reload }: { gate: UnitStory["gates"][number]; request: RequestLink | null; reload: () => void }) {
   const [text, setText] = useState("");
   const action = useAction();
   const answer = (a: string) => action.run(() => api(`/api/gates/${gate.id}/answer`, { body: { answer: a } }).then(reload));
@@ -368,6 +369,7 @@ function GateAnswer({ gate, reload }: { gate: UnitStory["gates"][number]; reload
             {gateOptionLabel(o)}
           </button>
         ))}
+        <ReadRequest request={request} />
         {action.error && <span className="s-bell">{action.error}</span>}
       </>
     );
@@ -443,7 +445,7 @@ function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; r
       {!form && actions.length > 0 && (
         <div className="unit-now-actions">
           {story.gates.map((g) => (
-            <GateAnswer key={g.id} gate={g} reload={reload} />
+            <GateAnswer key={g.id} gate={g} request={story.pr} reload={reload} />
           ))}
           {actions.includes("retry") && (
             <button className="btn" type="button" onClick={() => setForm("retry")}>
