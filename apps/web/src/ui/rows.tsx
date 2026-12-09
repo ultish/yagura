@@ -1,6 +1,7 @@
 import { DropButton } from "./DropButton";
 import { useId, useState, type ReactNode } from "react";
 import { api, navigate, useNow, type BellItem } from "../api";
+import { ReadRequest } from "./ReadRequest";
 import { gateOptionLabel, ifUnanswered } from "../lib/gates";
 import { Inline } from "../lib/markdown";
 import { Link } from "./Link";
@@ -248,6 +249,7 @@ export function BellRow({ item, showProject }: { item: BellItem; showProject: bo
               {gateOptionLabel(o)}
             </button>
           ))}
+          <ReadRequest request={item.request} />
         </>
       }
     />

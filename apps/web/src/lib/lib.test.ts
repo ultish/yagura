@@ -16,7 +16,7 @@ import { lineDiff } from "./linediff";
 import { clip, clock, duration, modelName, when } from "./format";
 import { announce, faviconHref, newItems, tabTitle } from "./bellalert";
 import { codeAbout } from "./disagree";
-import { gateOptionLabel, ifUnanswered } from "./gates";
+import { gateOptionLabel, ifUnanswered, readRequestLabel } from "./gates";
 import { groupHits, highlight } from "./search";
 import { mentionHref, mentionQuery } from "./mention";
 import { layoutScene, subLabel } from "./scene";
@@ -180,6 +180,11 @@ describe("unit stages and status", () => {
     expect(statusLine(d, u, NOW)).toEqual({ text: `Approved with no code changes; waits for you: ${question}`, tone: "bell" });
     expect(gate.options.map(gateOptionLabel)).toEqual(["Accept", "Hold"]);
     expect(["land", "hold", "start", "seen", "keep it"].map(gateOptionLabel)).toEqual(["Merge", "Hold", "Start", "Seen", "keep it"]);
+  });
+
+  it("names the button after the forge: PR on GitHub, MR on GitLab", () => {
+    expect(["gh", "github"].map(readRequestLabel)).toEqual(["Read PR", "Read PR"]);
+    expect(["glab", "gitlab"].map(readRequestLabel)).toEqual(["Read MR", "Read MR"]);
   });
 
   it("puts the ember on the work stage of a stuck unit", () => {
@@ -397,6 +402,7 @@ describe("the bell outside the page", () => {
     projectId: "demo",
     unit: { seq: 2, title: "write app" },
     gate: { id: 2, kind: "land", question: "U2 is verified. Land it on app?", options: ["land", "hold"], defaultOption: "hold", deadline: null },
+    request: null,
     at: "2026-10-03T09:00:00Z",
   };
   const blocked: BellItem = {

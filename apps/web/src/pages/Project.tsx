@@ -8,6 +8,7 @@ import { Beacons } from "../scene/Beacons";
 import { AskWatch } from "../ui/AskWatch";
 import { DropButton } from "../ui/DropButton";
 import { Link } from "../ui/Link";
+import { ReadRequest } from "../ui/ReadRequest";
 import { PageHead } from "../ui/PageHead";
 import { NoteForm, Row, useAction } from "../ui/rows";
 import { CloseProject } from "../ui/CloseProject";
@@ -109,6 +110,7 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
                   {gateOptionLabel(o)}
                 </button>
               ))}
+            {gate && <ReadRequest request={u.request} />}
             {can.includes("retry") && (
               <button className="btn" type="button" onClick={() => setRetrying(true)}>
                 Retry with a note
