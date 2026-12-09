@@ -13,11 +13,13 @@ type Chosen = { threadId: number | null; key: number };
 function Conversation({
   threadId,
   mention,
+  about,
   onSent,
   onNew,
 }: {
   threadId: number | null;
   mention: string;
+  about: "project" | "unit";
   onSent: Parameters<typeof Composer>[0]["onSent"];
   onNew: () => void;
 }) {
@@ -53,7 +55,7 @@ function Conversation({
       <div ref={pane} className="talk-pane">
         <div ref={column} style={{ flexGrow: 1, padding: "0 var(--talk-pad)" }}>
           {threadId === null ? (
-            <p className="muted">Ask the watchman about this unit. The conversation is saved when you send the first message.</p>
+            <p className="muted">Ask the watchman about this {about}. The conversation is saved when you send the first message.</p>
           ) : (
             <>
               {v && v.thread.state !== "open" && <p className="muted">This conversation is closed. Writing in it reopens it.</p>}
@@ -82,8 +84,8 @@ function Conversation({
   );
 }
 
-export function AskWatch({ projectId, seq, originThreadId }: { projectId: string; seq: number; originThreadId: number | null }) {
-  const token = `${projectId}/U${seq}`;
+export function AskWatch({ projectId, seq, originThreadId }: { projectId: string; seq?: number; originThreadId: number | null }) {
+  const token = seq === undefined ? projectId : `${projectId}/U${seq}`;
   const narrow = useMediaQuery(PANELS);
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<Chosen | null>(null);
@@ -112,6 +114,7 @@ export function AskWatch({ projectId, seq, originThreadId }: { projectId: string
               key={chosen.key}
               threadId={chosen.threadId}
               mention={`@${token} `}
+              about={seq === undefined ? "project" : "unit"}
               onNew={() => setChosen({ threadId: null, key: chosen.key + 1 })}
               onSent={({ threadId, messageId }) => {
                 lastSent.current = { threadId, messageId };

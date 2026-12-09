@@ -21,6 +21,7 @@ HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
 };
 
 const { AskWatch } = await import("./AskWatch");
+const { Project } = await import("../pages/Project");
 const { parseMentions } = await import("@yagura/core/domain");
 
 interface Msg {
@@ -35,6 +36,7 @@ let queued: number[] = [];
 let turnId: number | null = null;
 let finished = false;
 let posts: { path: string; method: string; body: unknown }[] = [];
+let projectOrigin: number | null = null;
 
 const view = (id: number) => ({
   thread: { id, title: `Talk ${id}`, state: "open", autonomy: "propose" },
@@ -50,6 +52,21 @@ const view = (id: number) => ({
   queued,
 });
 
+const shop = () => ({
+  project: { id: "shop", state: "active", goal: "sell things", predicate: "sold", refs: [], after: [], mergePolicy: "human", environmentId: null },
+  repos: [],
+  units: [],
+  deps: [],
+  gates: [],
+  waiting: [],
+  threads: [1, 2],
+  originThreadId: projectOrigin,
+  skills: [],
+  maxInFlight: 1,
+  costUsd: 0,
+  budgetUsd: null,
+});
+
 const say = (threadId: number, role: string, body: string) => messages.push({ id: messages.length + 1, threadId, role, body });
 
 vi.stubGlobal("fetch", async (path: string, init: { method: string; body?: string }) => {
@@ -60,7 +77,7 @@ vi.stubGlobal("fetch", async (path: string, init: { method: string; body?: strin
   if ((m = /^\/api\/mentions\/([^/]+)\/messages$/.exec(path))) {
     const token = decodeURIComponent(m[1]!);
     json = messages
-      .filter((x) => parseMentions(x.body).includes(token))
+      .filter((x) => parseMentions(x.body).some((t) => t === token || (!token.includes("/") && t.startsWith(`${token}/`))))
       .reverse()
       .map((x) => ({ threadId: x.threadId, messageId: x.id }));
   } else if (path === "/api/threads" && init.method === "POST") {
@@ -81,6 +98,7 @@ vi.stubGlobal("fetch", async (path: string, init: { method: string; body?: strin
     messages = messages.filter((x) => x.id !== Number(m![2]));
   } else if ((m = /^\/api\/threads\/(\d+)$/.exec(path))) json = view(Number(m[1]));
   else if (path === "/api/projects") json = [];
+  else if (path === "/api/projects/shop") json = shop();
   else if (path.endsWith("/live-calls")) json = { calls: [], running: true };
   return { ok: true, status: 200, json: async () => json };
 });
@@ -89,7 +107,7 @@ let host: HTMLElement;
 let root: Root;
 
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
-const panel = () => host.querySelector("dialog");
+const panel = () => host.querySelector<HTMLDialogElement>("dialog.ask-panel");
 const button = (name: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name)!;
 const click = async (name: string) => {
   await act(async () => button(name).click());
@@ -124,6 +142,7 @@ beforeEach(() => {
   turnId = null;
   finished = false;
   posts = [];
+  projectOrigin = null;
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -275,5 +294,68 @@ describe("Ask the watch on a unit page", () => {
     expect(composer().value).toBe("line one\nline two\n\ndraft");
     expect(panel()!.textContent).not.toContain("line two" + "queued");
     expect(panel()!.querySelectorAll(".talk-msg")).toHaveLength(1);
+  });
+});
+
+describe("Ask the watch on a project page", () => {
+  const visit = async () => {
+    history.pushState(null, "", "/p/shop");
+    await act(async () => root.render(createElement(Project, { id: "shop" })));
+    await flush();
+  };
+
+  it("opens and closes the panel from the project page", async () => {
+    await visit();
+    expect(panel()).toBeNull();
+    await click("Ask the watch");
+    expect(panel()!.getAttribute("aria-label")).toBe("Ask the watch");
+    expect(panel()!.open).toBe(true);
+    await click("Close ask the watch");
+    expect(panel()).toBeNull();
+  });
+
+  it("starts a new conversation about the project, saved only on the first send", async () => {
+    await visit();
+    await click("Ask the watch");
+    expect(composer().value).toBe("@shop ");
+    expect([composer().selectionStart, composer().selectionEnd]).toEqual([6, 6]);
+    expect(talkLink()).toBe("/talk?say=%40shop%20");
+    expect(panel()!.textContent).toContain("Ask the watchman about this project.");
+    expect(posts).toEqual([]);
+    await send("@shop how far along is it?");
+    expect(posts).toEqual([{ path: "/api/threads", method: "POST", body: { message: "@shop how far along is it?" } }]);
+    expect(location.pathname).toBe("/p/shop");
+  });
+
+  it("opens the latest conversation that mentions the project or one of its units", async () => {
+    projectOrigin = 2;
+    say(4, "human", "@shop older");
+    say(5, "human", "@shop/U3 newer");
+    say(6, "human", "@shop-two elsewhere");
+    await visit();
+    await click("Ask the watch");
+    expect(talkLink()).toBe("/talk/5");
+    await click("New conversation");
+    expect(composer().value).toBe("@shop ");
+  });
+
+  it("falls back to the conversation the project came from, not another one linked to it", async () => {
+    projectOrigin = 2;
+    await visit();
+    await click("Ask the watch");
+    expect(talkLink()).toBe("/talk/2");
+  });
+
+  it("returns to the conversation sent to until a newer mention exists", async () => {
+    await visit();
+    await click("Ask the watch");
+    await send("a question with no mention");
+    await click("Close ask the watch");
+    await click("Ask the watch");
+    expect(talkLink()).toBe("/talk/9");
+    await click("Close ask the watch");
+    say(6, "human", "@shop from another tab");
+    await click("Ask the watch");
+    expect(talkLink()).toBe("/talk/6");
   });
 });
