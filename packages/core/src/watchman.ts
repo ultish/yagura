@@ -32,6 +32,7 @@ import { WORK_PLAYBOOKS } from "./plan.js";
 import {
   applyProposal,
   describeProposal,
+  SpecEdit,
   inspectProposalRepos,
   ProposalBody,
   ProposalInvalid,
@@ -70,7 +71,7 @@ export const TurnRecords = z
     decisions: z.array(z.object({ text: z.string().min(1), supersedes: DecisionRef.optional() }).strict()).default([]),
     questions: z.array(z.string().min(1)).default([]),
     answered: z.array(z.object({ question: QuestionRef, answer: z.string().min(1) }).strict()).default([]),
-    spec: z.array(z.object({ project: z.string(), section: z.string().min(1), body: z.string().nullable() }).strict()).default([]),
+    spec: z.array(SpecEdit).default([]),
     proposal: ProposalBody.nullable().default(null),
   })
   .strict();
@@ -241,7 +242,7 @@ ${b.message.body}
 Load the yagura-watchman skill first and follow it.
 
 ## REPORT
-Reply to the developer in plain prose. Then end your final message with exactly one fenced \`yagura\` block holding this turn's records (omit any key you do not need; \`{}\` is valid):
+Reply to the developer in plain prose. Then end your final message with exactly one fenced \`yagura\` block holding this turn's records (omit any key you do not need; \`{}\` is valid). Put \`spec\` edits in only when the developer asked you to change an existing project's spec; the detail of a task you propose goes in the unit's goal and context. Spec edits beside a \`proposal\` wait for Go with it:
 
 \`\`\`yagura
 {
@@ -586,9 +587,10 @@ export function storeTurn(
   for (const s of records.spec)
     if (!linked.has(s.project))
       throw new RecordsRejected(`spec edit for ${s.project}, which is not a project of this thread (put a new project's spec in its proposal)`);
-  if (records.proposal) {
+  const proposalBody = records.proposal ? { ...records.proposal, spec: [...records.proposal.spec, ...records.spec] } : null;
+  if (proposalBody) {
     try {
-      validateProposal(db, boot, threadId, records.proposal);
+      validateProposal(db, boot, threadId, proposalBody);
     } catch (e) {
       if (e instanceof ProposalInvalid) throw new RecordsRejected(`proposal: ${e.message}`);
       throw e;
@@ -596,7 +598,7 @@ export function storeTurn(
   }
 
   const specs = new Map<string, Spec>();
-  for (const s of records.spec) {
+  for (const s of proposalBody ? [] : records.spec) {
     const current = specs.get(s.project) ?? readSpec(db, s.project) ?? { preamble: `# ${s.project}`, sections: [] };
     specs.set(s.project, editSpec(current, s.section, s.body));
   }
@@ -612,7 +614,7 @@ export function storeTurn(
       writeSpec(db, p, spec, "watchman");
       recordEvent(db, "project.spec_changed", { projectId: p as ProjectId }, { thread: threadId, message: message.id });
     }
-    const proposal = records.proposal ? addProposal(db, { threadId, messageId: message.id, body: records.proposal }) : null;
+    const proposal = proposalBody ? addProposal(db, { threadId, messageId: message.id, body: proposalBody }) : null;
     return { message, proposal };
   })();
   return stored;

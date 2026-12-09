@@ -6,7 +6,7 @@ import { resolveSetting } from "./config.js";
 import { activeHold } from "./limits.js";
 import type { ProjectId, Repo, RepoId } from "./domain.js";
 import { YAGURA_MARK, forgeFor, postOnce, signed, type ForgeAdapter, type ForgeIssue } from "./forge.js";
-import { applyProposal, describeProposal, discardProposal, ProposalBody, type ApplyProposalResult } from "./proposal.js";
+import { applyProposal, discardProposal, proposedSummary, ProposalBody, type ApplyProposalResult } from "./proposal.js";
 import { getRepo, now, recordEvent, type Db } from "./store.js";
 import { addMessage, createThread, issueRef, linkThreadProject, listDecisions, listMessages, listProposals, type Proposal } from "./threads.js";
 import { runningTurn } from "./turns.js";
@@ -307,7 +307,7 @@ export async function answerIssue(ctx: RunContext, repo: Repo, number: number): 
     for (const m of replies) {
       const asks = pending?.messageId === m.id && row.needsApproval;
       const footer = asks
-        ? `\n\n---\n**Proposed:** ${describeProposal(ProposalBody.parse(pending!.body)).split("\n")[0]}\n\nA trusted user can reply **yes** to go ahead, or **no** to decline.`
+        ? `\n\n---\n**Proposed:** ${proposedSummary(ProposalBody.parse(pending!.body))}\n\nA trusted user can reply **yes** to go ahead, or **no** to decline.`
         : "";
       if (answersIssue(m)) await post(forge, row, `m${m.id}`, `${m.body}${footer}`, keys);
       db.prepare("UPDATE forge_issues SET posted_through = ? WHERE repo_id = ? AND number = ?").run(m.id, repo.id, number);

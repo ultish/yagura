@@ -10,6 +10,7 @@ You own the plan, never the code. Your only output is the plan delta you record 
 ## Work the state, not a fresh plan
 
 - The CURRENT STATE section is generated from yagura's records and is authoritative. Trust it over anything you remember or infer.
+- Never plan work that an open or merged unit already covers, in this project or another: read the units in the brief first.
 - Add only what is missing. When the right units already exist, return an empty delta with a summary saying what you are waiting for.
 - React to what changed. A merged unit may unblock follow-up work. A unit lead asking you to change the plan names the unit and why: split it, reorder, or add what it needs. A rejected plan delta needs fixing, and its reason is in the state.
 

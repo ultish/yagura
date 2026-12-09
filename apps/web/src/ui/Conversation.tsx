@@ -34,6 +34,7 @@ interface ProposalBody {
     units?: { key: string; title?: string; goal: string }[];
   }[];
   amend?: { project: string; units: { key: string; title?: string; goal: string }[] }[];
+  spec?: { project: string; section: string; body: string | null }[];
 }
 
 function Outcome({ result }: { result: unknown }) {
@@ -144,6 +145,12 @@ function ProposalCard({ p, onEdit }: { p: Proposal & { routes?: Record<string, {
             </li>
           )),
         )}
+        {body.spec?.map((e) => (
+          <li key={`s${e.project}${e.section}`}>
+            {e.project} spec, {e.body === null ? "delete section" : "section"} <b>{e.section}</b>
+            {e.body !== null && <pre style={{ whiteSpace: "pre-wrap", margin: "4px 0 0" }}>{e.body}</pre>}
+          </li>
+        ))}
       </ul>
       {p.state === "applied" && <Outcome result={p.result} />}
       {p.state === "failed" && (
