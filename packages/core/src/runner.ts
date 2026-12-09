@@ -7,6 +7,7 @@ import { dirname } from "node:path";
 import { attemptRecorder, runAgentSession, stopRequested, write, type RunContext } from "./agent.js";
 import { closesIssues, commitSubject, pullRequestBody } from "./audit.js";
 import { WORKER_REPORT, renderBrief } from "./brief.js";
+import { notesForBrief } from "./notes.js";
 import { checkoutUnit, commitBaseMerge, createUnitBranch, mergeWithBase, publishBranch, pushCheckout, syncCheckout, unitBranch } from "./branch.js";
 import { resolveSetting } from "./config.js";
 import { isDropped } from "./drop.js";
@@ -149,6 +150,7 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
       ...(round.kind === "first" ? [] : [roundText(round)]),
       ...earlier.map((a) => `What worker A${a.agentNo} recorded:\n${describeRecords(db, a.id) ?? "(nothing)"}`),
     ],
+    notes: notesForBrief(db, unit.id, attempt.id),
     readonly: references.map((r) => ({ repoId: r.repoId, path: r.path, sha: r.sha })),
     acceptance: unit.acceptance,
     verify: verifySection(guides, unit.acceptance, proof, "worker"),

@@ -15,6 +15,13 @@ export const WORKER_REPORT = recordInstructions(
 export const REPO_ACCESS =
   "Edit code only in your own checkout. Read any other branch or history with `yagura git <repo> log|show|ls-tree|diff|grep|blame` (trunk is `origin/<default branch>`). origin.git under repos/<repo>/ is yagura's own bare clone: never edit it. The folders under projects/ hold briefs, handoffs, and logs, never code.";
 
+export const NOTE_OVERRIDE = "The developer wrote these to correct what they told yagura. They override the goal, acceptance and context where they conflict.";
+
+// Every agent that works on a unit reads what the developer told it, verbatim, and is told it wins over the unit's own text.
+export function developerNotesSection(notes: string[]): string {
+  return notes.length ? `## THE DEVELOPER'S NOTES\n${NOTE_OVERRIDE}\n\n${notes.map((n) => `---\n${n}`).join("\n")}\n---\n\n` : "";
+}
+
 export class UnfillableBrief extends Error {
   constructor(readonly missing: string[]) {
     super(`brief cannot be spawned; missing: ${missing.join(", ")}`);
@@ -53,7 +60,7 @@ ${b.goal}
 ## CONTEXT
 ${list(b.context)}
 
-## READONLY
+${developerNotesSection(b.notes)}## READONLY
 ${list(b.readonly.map((r) => `${r.repoId} at ${r.path} @ ${r.sha}${r.version ? `, published as ${r.version}: pin exactly this version wherever this repo depends on ${r.repoId}` : ""}`))}
 
 ## ACCEPTANCE

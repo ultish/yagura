@@ -1,6 +1,6 @@
 import { gateOptionLabel } from "../lib/gates";
 import { Fragment, useState } from "react";
-import { api, navigate, useApi, useNow, type ProjectDetail, type UnitView } from "../api";
+import { api, useApi, useNow, type ProjectDetail, type UnitView } from "../api";
 import { modelName, sha, spend, tokens } from "../lib/format";
 import { type Group, groupOf, isBuild, jobName, latestAttempt, openGateFor, roleOf, statusLine, unitActions } from "../lib/units";
 import { Inline } from "../lib/markdown";
@@ -262,15 +262,12 @@ export function Project({ id }: { id: string }) {
               </button>
             )}
             <CloseProject d={d} onDone={reload} />
-            <button
+            <Link
               className="btn lamp"
-              type="button"
-              onClick={() =>
-                navigate(d.threads.length ? `/talk/${d.threads.at(-1)}?say=${encodeURIComponent(`@${p.id} `)}` : `/talk?say=${encodeURIComponent(`@${p.id} `)}`)
-              }
+              to={d.threads.length ? `/talk/${d.threads.at(-1)}?say=${encodeURIComponent(`@${p.id} `)}` : `/talk?say=${encodeURIComponent(`@${p.id} `)}`}
             >
               Add work
-            </button>
+            </Link>
           </div>
         </div>
         <AskWatch key={p.id} projectId={p.id} originThreadId={d.originThreadId} />

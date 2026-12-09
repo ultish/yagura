@@ -1,5 +1,5 @@
 import type { ProjectSummary } from "../api";
-import { navigate } from "../api";
+import { Link } from "../ui/Link";
 import { layoutScene } from "../lib/scene";
 import { Pine, SceneDefs, Tower } from "./Tower";
 
@@ -85,15 +85,7 @@ export function Watch({ projects, now }: { projects: ProjectSummary[]; now: numb
         // Clamped to the tower's share of the scene, so a packed row's click areas never cover a neighbour's.
         const hitWidth = Math.min(100 * t.scale, 1440 / towers.length);
         return (
-          <g
-            key={t.s.project.id}
-            role="link"
-            tabIndex={0}
-            aria-label={`${t.s.project.id}: ${t.sub}`}
-            style={{ cursor: "pointer" }}
-            onClick={() => navigate(`/p/${t.s.project.id}`)}
-            onKeyDown={(e) => e.key === "Enter" && navigate(`/p/${t.s.project.id}`)}
-          >
+          <Link key={t.s.project.id} to={`/p/${t.s.project.id}`} tabIndex={0} aria-label={`${t.s.project.id}: ${t.sub}`} style={{ cursor: "pointer" }}>
             <rect x={t.x - hitWidth / 2} y={t.y - 262 * t.scale} width={hitWidth} height={262 * t.scale + 44} fill="transparent" />
             <Tower x={t.x} y={t.y} scale={t.scale} slots={t.s.maxInFlight} lit={t.s.running} ringing={t.ringing} planner={t.s.planning} dim={t.dim} />
             <text
@@ -112,7 +104,7 @@ export function Watch({ projects, now }: { projects: ProjectSummary[]; now: numb
             >
               {t.sub}
             </text>
-          </g>
+          </Link>
         );
       })}
       {quiet > 0 && (
@@ -149,11 +141,11 @@ export function WatchStrip({ projects, now }: { projects: ProjectSummary[]; now:
       {towers.map((t) => {
         const slots = Math.min(t.s.maxInFlight, 6);
         return (
-          <button
+          <Link
             key={t.s.project.id}
-            type="button"
-            onClick={() => navigate(`/p/${t.s.project.id}`)}
+            to={`/p/${t.s.project.id}`}
             style={{
+              textDecoration: "none",
               display: "flex",
               alignItems: "center",
               gap: 8,
@@ -184,7 +176,7 @@ export function WatchStrip({ projects, now }: { projects: ProjectSummary[]; now:
             <span className="serif" style={{ fontSize: 14, fontWeight: 600 }}>
               {t.s.project.id}
             </span>
-          </button>
+          </Link>
         );
       })}
     </div>

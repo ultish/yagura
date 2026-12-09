@@ -28,11 +28,9 @@ const COLS: Col[] = [
 function ProjectRow({ s }: { s: ProjectSummary }) {
   const status = projectStatus(s);
   return (
-    <TableRow to={`/p/${s.project.id}`}>
+    <TableRow linked>
       <td className="tbl-name">
-        <Link to={`/p/${s.project.id}`} onClick={(e) => e.stopPropagation()}>
-          {s.project.id}
-        </Link>
+        <Link to={`/p/${s.project.id}`}>{s.project.id}</Link>
         {s.project.mergePolicy === "auto" && (
           <span className="tbl-tag" title="Merges automatically once the judge approves and CI passes">
             auto-merge

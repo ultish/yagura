@@ -63,11 +63,9 @@ export function Gates() {
             {data.resolved.map((g) => {
               const to = g.unit ? `/p/${g.projectId}/u/${g.unit.seq}` : `/p/${g.projectId}`;
               return (
-                <TableRow key={g.id} to={to}>
+                <TableRow key={g.id} linked>
                   <td className="tbl-name">
-                    <Link to={to} onClick={(e) => e.stopPropagation()}>
-                      {g.unit ? `${g.projectId} · U${g.unit.seq}` : g.projectId}
-                    </Link>
+                    <Link to={to}>{g.unit ? `${g.projectId} · U${g.unit.seq}` : g.projectId}</Link>
                   </td>
                   <ClampCell title={g.question}>
                     <Inline text={g.question} />

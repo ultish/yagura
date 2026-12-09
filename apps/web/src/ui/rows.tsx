@@ -1,6 +1,6 @@
 import { DropButton } from "./DropButton";
 import { useId, useState, type ReactNode } from "react";
-import { api, navigate, useNow, type BellItem } from "../api";
+import { api, useNow, type BellItem } from "../api";
 import { ReadRequest } from "./ReadRequest";
 import { gateOptionLabel, ifUnanswered } from "../lib/gates";
 import { Inline } from "../lib/markdown";
@@ -173,9 +173,9 @@ export function BellRow({ item, showProject }: { item: BellItem; showProject: bo
             >
               Go
             </button>
-            <button className="btn" type="button" onClick={() => navigate(`/talk/${item.threadId}`)}>
+            <Link className="btn" to={`/talk/${item.threadId}`}>
               Open
-            </button>
+            </Link>
           </>
         }
       />
@@ -240,9 +240,9 @@ export function BellRow({ item, showProject }: { item: BellItem; showProject: bo
       actions={
         <>
           {thread && (
-            <button className="btn" type="button" onClick={() => navigate(`/talk/${thread}`)}>
+            <Link className="btn" to={`/talk/${thread}`}>
               Read
-            </button>
+            </Link>
           )}
           {g.options.map((o) => (
             <button key={o} className={`btn${o === primary ? " bell" : ""}`} type="button" disabled={action.busy} onClick={() => answer(g.id, o)}>
