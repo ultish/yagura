@@ -83,6 +83,32 @@ const post = (path: string, body: unknown) =>
   app.request(path, { method: "POST", headers: { authorization: "Bearer secret", "content-type": "application/json" }, body: JSON.stringify(body) });
 
 describe("daemon API", () => {
+  it("serves the project graph with every unit, its state, its after-edges, and its origin group", async () => {
+    const second = addUnit(db, {
+      projectId: project,
+      type: "work",
+      repoId: "testbed" as RepoId,
+      goal: "Implement list",
+      acceptance: ["a"],
+      after: [1 as never],
+      timeboxSeconds: 60,
+      maxAttempts: 2,
+    });
+    db.prepare("INSERT INTO drains (id, project_id, delta_json, applied, started_at) VALUES (3, ?, '{\"summary\":\"first slice\"}', 1, 'x')").run(project);
+    db.prepare("UPDATE units SET created_by_drain_id = 3 WHERE id = ?").run(second.id);
+    const res = await get(`/api/projects/${project}/graph`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      nodes: [
+        { seq: 1, title: "Implement create", state: "building", repoId: "testbed", group: null },
+        { seq: 2, title: "Implement list", state: "waiting", repoId: "testbed", group: "round:3" },
+      ],
+      edges: [{ from: 2, to: 1 }],
+      groups: [{ key: "round:3", kind: "round", label: "Planning round 3", detail: "first slice", threadId: null, decisions: [] }],
+    });
+    expect((await get("/api/projects/nope/graph")).status).toBe(404);
+  });
+
   it("wakes a stuck unit's lead with the developer's note, says why when it cannot, and retries a stuck unit", async () => {
     const url = `/api/projects/${project}/units/1/wake`;
     const refused = await post(url, { note: "look" });
