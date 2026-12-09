@@ -128,7 +128,7 @@ ${p.others?.length ? `\n## OTHER PROJECTS' UNITS\nName one in \`after\` as proje
 - \`disagreement\` (optional): when a unit fixes forward something the developer disagreed with (listed under "The developer disagrees" with a D number), set it to that number, e.g. 4 for D4. Every open disagreement needs such a unit, or a planner gate that asks the developer how to proceed.
 - \`refs\` (optional) lists issue keys the unit addresses, e.g. "gitlab#123"; the project's own refs are added automatically.
 - A stuck unit can be retried with a note that changes what the next attempt does, split into new units, or cancelled.
-- A unit that has not started can be amended in place, including its \`after\` (the list replaces its old one). To move units off a stuck one, amend their \`after\`; do not cancel and re-add them.
+- A unit that has not started can be amended in place, including its \`after\` (the list replaces its old one). That includes one stuck because a unit it comes after was dropped: a new \`after\` makes it wait again. To move units off a stuck one, amend their \`after\`; do not cancel and re-add them.
 - Ask the human only for a product or preference decision no experiment can settle, with a default.
 - Set "done": true only when the DONE WHEN condition is met by merged work.
 

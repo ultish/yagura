@@ -24,6 +24,7 @@ import {
   addEnvironment,
   addProject,
   addRepo,
+  createAttempt,
   getUnit,
   getUnitBySeq,
   openStore,
@@ -31,6 +32,7 @@ import {
   setProjectEnvironment,
   setProjectState,
   transitionUnit,
+  updateAttempt,
   type Db,
 } from "./store.js";
 import { addProposal, createThread, linkThreadProject } from "./threads.js";
@@ -107,6 +109,28 @@ describe("a unit after another project's unit", () => {
     add(app, unit("use", "app", ["lib-work/U1"]));
     transitionUnit(db, getUnitBySeq(db, lib, 1).id, "dropped");
     expect(why(readiness(db, app).stuck)).toEqual([[1, "comes after lib-work/U1, which was dropped"]]);
+  });
+
+  it("can be moved off a dropped unit by amending its after, even once its unit lead has looked", () => {
+    add(lib, unit("api", "lib"), unit("api2", "lib"));
+    add(app, unit("use", "app", ["lib-work/U1"]));
+    const stuck = getUnitBySeq(db, app, 1).id;
+    transitionUnit(db, getUnitBySeq(db, lib, 1).id, "dropped");
+    transitionUnit(db, stuck, "stuck", { reason: "comes after lib-work/U1, which was dropped" });
+    updateAttempt(db, createAttempt(db, stuck, "claude", null).id, { role: "lead" });
+    expect(() => applyDelta(db, app, PlanDelta.parse({ amend: [{ unit: "U1", title: "new" }] }), null)).toThrow("already started (stuck)");
+    amendAfter(app, "U1", ["lib-work/U2"]);
+    expect(getUnit(db, stuck).state).toBe("waiting");
+    expect(why(readiness(db, app).waiting)).toEqual([[1, "waiting for lib-work/U2 to merge (now waiting)"]]);
+    merge(lib, 2);
+    expect(readiness(db, app).ready.map((u) => u.seq)).toEqual([1]);
+  });
+
+  it("keeps a unit that is stuck for another reason unamendable", () => {
+    add(lib, unit("api", "lib"));
+    add(app, unit("use", "app", ["lib-work/U1"]));
+    transitionUnit(db, getUnitBySeq(db, app, 1).id, "stuck", { reason: "engine error before it started" });
+    expect(() => amendAfter(app, "U1", [])).toThrow("amend: U1 has already started (stuck)");
   });
 
   it("is refused for an unknown project or unit, and for a cycle across projects", () => {

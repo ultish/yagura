@@ -201,12 +201,15 @@ export function applyDelta(
 
     for (const m of delta.amend) {
       const u = unitRef(m.unit, "amend");
-      if (u.state !== "waiting" || listAttempts(db, u.id).length) throw new PlanRejected(`amend: ${m.unit} has already started (${u.state})`);
+      const started = listAttempts(db, u.id).some((a) => a.role !== "lead");
+      const blocked = u.state === "stuck" && m.after !== undefined && u.after.some((id) => getUnit(db, id).state === "dropped");
+      if (started || (u.state !== "waiting" && !blocked)) throw new PlanRejected(`amend: ${m.unit} has already started (${u.state})`);
       amendUnit(db, u.id, { title: m.title, goal: m.goal, ...(m.acceptance ? normalizeAcceptance(m.acceptance) : {}), context: m.context });
       if (m.after) {
         db.prepare("DELETE FROM unit_deps WHERE unit_id = ?").run(u.id);
         after(u, m.unit, m.after);
       }
+      if (blocked) transitionUnit(db, u.id, "waiting", { by: "planner", drain: drainId });
     }
     assertAcyclic(db, projectId);
 
