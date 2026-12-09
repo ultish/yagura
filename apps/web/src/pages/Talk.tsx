@@ -65,9 +65,9 @@ function ThreadList({ current, bare }: { current: number | null; bare?: boolean 
     );
   return (
     <nav aria-label="Conversations" className={bare ? "talk-bare" : "talk-side talk-list"}>
-      <button className="btn lamp" type="button" onClick={() => navigate("/talk")} style={{ marginBottom: 6 }}>
+      <Link className="btn lamp" to="/talk" style={{ marginBottom: 6 }}>
         New conversation
-      </button>
+      </Link>
       {section(
         "OPEN",
         list.filter((t) => t.state === "open"),

@@ -2387,7 +2387,17 @@ svg a:hover {
   text-align: right;
 }
 .tbl-row.go {
+  position: relative;
   cursor: pointer;
+}
+.tbl-row.go td:first-child a:first-of-type::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.tbl-row.go :is(a, button):not(td:first-child a:first-of-type) {
+  position: relative;
+  z-index: 1;
 }
 .tbl-row td {
   padding: 13px 18px 13px 0;
