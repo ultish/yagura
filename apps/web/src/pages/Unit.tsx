@@ -112,7 +112,7 @@ function Entry({
           )}
         </div>
         {entry.body && (
-          <div className="story-text">
+          <div className={entry.actor === "person" ? "story-text story-said" : "story-text"}>
             <Inline text={entry.body} />
           </div>
         )}

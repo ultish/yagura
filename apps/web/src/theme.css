@@ -711,6 +711,10 @@ textarea {
   font-size: 14px;
   color: var(--soft);
 }
+.story-said {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .story-lines {
   margin: 2px 0 0;
   padding-left: 18px;

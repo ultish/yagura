@@ -229,5 +229,10 @@ check("the agent got the breaks and the log shows them", said === message, said)
 await evaluate(`document.querySelector(".steer-said").scrollIntoView({ block: "center" })`);
 await shoot("said");
 
+await send("Page.navigate", { url: `${origin}/p/shop/u/1` });
+const story = await until("the unit timeline entry", () => evaluate(`document.querySelector(".story-said")?.innerText`));
+check("the unit page timeline shows the breaks", story === message, story);
+await shoot("unit-timeline");
+
 console.log(`screenshots in ${out}`);
 process.exit(failed ? 1 : 0);
