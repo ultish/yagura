@@ -93,6 +93,46 @@ describe("runAgentSession", () => {
     }
     expect(readFileSync(join(root, "logs", "u2.1.stderr"), "utf8")).toBe("depth=1\n");
   });
+
+  describe("PSTACK_DISABLE_WORKTREES", () => {
+    const seen = async (role: string, daemonValue: string | undefined) => {
+      const root = mkdtempSync(join(tmpdir(), "yagura-session-"));
+      const boot: Bootstrap = { home: join(root, "home"), skillsDir: join(root, "skills"), bind: "", port: 0, tokenFile: "", auth: true };
+      const ctx = { db: openStore(layout(boot).db), boot, adapters: {}, cli: [] };
+      const bin = join(root, "claude");
+      writeFileSync(
+        bin,
+        '#!/bin/sh\nhead -n1 >/dev/null\nenv | grep -c "^PSTACK_DISABLE_WORKTREES=" >&2\necho "value=$PSTACK_DISABLE_WORKTREES" >&2\nexit 1\n',
+      );
+      chmodSync(bin, 0o755);
+      const before = process.env.PSTACK_DISABLE_WORKTREES;
+      if (daemonValue === undefined) delete process.env.PSTACK_DISABLE_WORKTREES;
+      else process.env.PSTACK_DISABLE_WORKTREES = daemonValue;
+      try {
+        await runAgentSession(ctx, {
+          recorder: { ...recorder, env: { ...recorder.env, YAGURA_ROLE: role } },
+          adapter: claudeAdapter,
+          run: { prompt: "the brief", bin, model: null, permissionMode: "bypassPermissions", pluginDirs: [], addDirs: [], extraArgs: [] },
+          cwd: root,
+          env: {},
+          timeboxSeconds: 30,
+          logPath: join(root, "logs", "u3.1.jsonl"),
+        });
+      } finally {
+        if (before === undefined) delete process.env.PSTACK_DISABLE_WORKTREES;
+        else process.env.PSTACK_DISABLE_WORKTREES = before;
+      }
+      return readFileSync(join(root, "logs", "u3.1.stderr"), "utf8");
+    };
+
+    it.each(["worker", "judge", "lead", "planner", "watchman", "doctor"])("is 1, once, in a %s session", async (role) => {
+      expect(await seen(role, undefined)).toBe("1\nvalue=1\n");
+    });
+
+    it("keeps a value the developer set in the daemon's environment, once", async () => {
+      expect(await seen("worker", "0")).toBe("1\nvalue=0\n");
+    });
+  });
 });
 
 const fixture = (name: string) => fileURLToPath(new URL(`./harness/fixtures/${name}`, import.meta.url));
