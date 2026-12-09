@@ -85,6 +85,7 @@ describe("store", () => {
     old.exec("ALTER TABLE repos DROP COLUMN path");
     old.exec("ALTER TABLE thread_messages DROP COLUMN withdrawn_at");
     old.exec("DROP TABLE attempt_notes; DROP TABLE developer_notes");
+    old.exec("ALTER TABLE units DROP COLUMN origin_proposal_id");
     old.prepare("UPDATE schema_version SET version = 7").run();
     old.close();
     const upgraded = openStore(path);
@@ -208,6 +209,7 @@ describe("store", () => {
     old.exec("ALTER TABLE repos DROP COLUMN path");
     old.exec("ALTER TABLE thread_messages DROP COLUMN withdrawn_at");
     old.exec("DROP TABLE attempt_notes; DROP TABLE developer_notes");
+    old.exec("ALTER TABLE units DROP COLUMN origin_proposal_id");
     old.prepare("UPDATE schema_version SET version = 5").run();
     old.close();
     const upgraded = openStore(path);
