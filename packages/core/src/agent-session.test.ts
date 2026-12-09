@@ -181,10 +181,16 @@ describe("context size from a claude log", () => {
     expect(times).toHaveLength(log.length);
   });
 
-  it("stores no context size when only the result line has input usage", async () => {
+  it("keeps the last request's context size when no line before the result reports input usage", async () => {
     const zeroed = `sed -e '/"type":"stream_event"/d' '${fixture("claude-partial-zero-input.derived.jsonl")}'`;
     const { stored } = await replay(`head -n1 >/dev/null\n${zeroed}`);
-    expect(stored).toEqual({ contextPeak: 0, tokensOut: 20 });
+    expect(stored).toEqual({ contextPeak: 19577, tokensOut: 20 });
+  });
+
+  it("does not lower the stored size when a later request reports no input usage", async () => {
+    const usage = (n: number, out: number) => JSON.stringify({ type: "assistant", message: { content: [], usage: { input_tokens: n, output_tokens: out } } });
+    const { stored } = await replay(`head -n1 >/dev/null\necho '${usage(40000, 5)}'\necho '${usage(0, 7)}'`);
+    expect(stored).toEqual({ contextPeak: 40000, tokensOut: 12 });
   });
 
   it("points a delivered steering message at its line in the stored log, not in the harness's output", async () => {
