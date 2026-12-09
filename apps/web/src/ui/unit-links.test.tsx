@@ -1,17 +1,32 @@
 // @vitest-environment jsdom
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDetail } from "../api";
 import { Inline } from "../lib/markdown";
 import { Beacons } from "../scene/Beacons";
+import { Project } from "../pages/Project";
 import { Row } from "./rows";
+
+const page = vi.hoisted(() => ({ data: null as unknown }));
+vi.mock("../api", async (original) => ({
+  ...(await original<typeof import("../api")>()),
+  useApi: (path: string | null) => ({ data: path === "/api/projects/p" ? page.data : null, error: null, reload: () => {} }),
+}));
 
 let root: Root;
 let host: HTMLDivElement;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   history.replaceState(null, "", "/p/p");
+  window.scrollTo = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -86,5 +101,31 @@ describe("the beacon diagram", () => {
       followsLikeALink(a, a.getAttribute("href")!);
     }
     expect(host.querySelector("a a")).toBeNull();
+  });
+});
+
+describe("the project page", () => {
+  it("links a running unit's Watch action to its agent run", () => {
+    const running = { id: 7, role: "worker", state: "running", model: null, skills: [], contextPeak: 0, branch: null, startedAt: "2026-01-01T00:00:00Z" };
+    page.data = {
+      project: { id: "p", state: "active", goal: "g", predicate: "d", refs: [], after: [], mergePolicy: "auto", andonReason: null, environmentId: null },
+      repos: [{ id: "r", defaultBranch: "main" }],
+      units: [{ id: 1, seq: 1, type: "work", state: "building", repoId: "r", title: "Unit 1", attempts: [running], maxAttempts: 2 }],
+      deps: [],
+      gates: [],
+      waiting: [],
+      elsewhere: [],
+      threads: [],
+      skills: [],
+      lastLanded: null,
+      maxInFlight: 1,
+      costUsd: 0,
+      budgetUsd: null,
+      summary: null,
+    };
+    render(createElement(Project, { id: "p" }));
+    const watch = [...host.querySelectorAll(".actions a")].find((a) => a.textContent === "Watch")!;
+    expect(watch.getAttribute("href")).toBe("/a/7");
+    followsLikeALink(watch, "/a/7");
   });
 });

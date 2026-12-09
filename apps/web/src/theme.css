@@ -180,6 +180,12 @@ a:hover {
 a.btn:hover {
   text-decoration: none;
 }
+a.btn.as-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+}
 button,
 input,
 textarea {
@@ -2086,7 +2092,7 @@ b .role-icon,
 .goal-cover:focus-visible {
   outline: none;
 }
-.goal :is(a:not(.goal-cover), button) {
+.item .goal :is(a:not(.goal-cover), button) {
   position: relative;
   z-index: 1;
 }
