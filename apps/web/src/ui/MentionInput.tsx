@@ -1,6 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api, type Suggestion } from "../api";
 import { mentionQuery } from "../lib/mention";
+import { SendTextarea } from "./SendTextarea";
 
 export function MentionInput({
   value,
@@ -67,13 +68,6 @@ export function MentionInput({
     });
   };
 
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight + 2, 220)}px`;
-  }, [value]);
-
   const showList = open !== null && items.length > 0;
   const canSend = !disabled && value.trim().length > 0;
   return (
@@ -83,7 +77,7 @@ export function MentionInput({
           <label htmlFor={id} className="sr-only">
             {label}
           </label>
-          <textarea
+          <SendTextarea
             ref={ref}
             id={id}
             role="combobox"
@@ -91,7 +85,6 @@ export function MentionInput({
             aria-controls={`${id}-list`}
             aria-autocomplete="list"
             aria-activedescendant={showList ? `${id}-opt-${active}` : undefined}
-            rows={1}
             aria-describedby={`${id}-hint`}
             value={value}
             // Read-only rather than disabled while sending: a disabled field drops focus, and the next reply means clicking back in.
@@ -112,24 +105,11 @@ export function MentionInput({
                 if (e.key === "Enter" || e.key === "Tab") return (e.preventDefault(), pick(items[active]!));
                 if (e.key === "Escape") return (e.preventDefault(), setOpen(null));
               }
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                if (canSend) onSubmit();
-              }
             }}
-            style={{
-              display: "block",
-              width: "100%",
-              minHeight: 44,
-              resize: "none",
-              overflowY: "auto",
-              fontSize: 15,
-              lineHeight: 1.45,
-              background: "var(--bg)",
-              border: `1px solid ${showList ? "var(--amber)" : "var(--btnline)"}`,
-              borderRadius: 4,
-              padding: "10px 12px",
+            onSend={() => {
+              if (canSend) onSubmit();
             }}
+            style={showList ? { border: "1px solid var(--amber)" } : undefined}
           />
           {showList && (
             <ul
