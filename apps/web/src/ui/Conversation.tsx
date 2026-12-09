@@ -6,6 +6,7 @@ import { Inline, Markdown } from "../lib/markdown";
 import { hasStarted, startedBy } from "../lib/proposal-result";
 import { useMediaQuery } from "../lib/media";
 import { Link } from "./Link";
+import { UnitSpec, type SpecAcceptance } from "./UnitSpec";
 import { MentionInput } from "./MentionInput";
 import { LiveTurnCalls, TurnCallsFor } from "./TurnCalls";
 import { useAction } from "./rows";
@@ -15,6 +16,30 @@ const ROLE = {
   watchman: { label: "watchman", color: "var(--amber)" },
   system: { label: "yagura", color: "var(--pine)" },
 } as const;
+
+interface ProposedUnit {
+  key: string;
+  title?: string;
+  goal: string;
+  acceptance?: SpecAcceptance[];
+  context?: string[];
+}
+
+export function ProposedUnits({ units, prefix }: { units: ProposedUnit[]; prefix?: string }) {
+  return (
+    <div className="proposed-units">
+      {units.map((u) => (
+        <details key={u.key} className="proposed-unit">
+          <summary>
+            {prefix && `${prefix} + `}
+            <Inline text={u.title ?? u.goal} />
+          </summary>
+          <UnitSpec goal={u.goal} acceptance={u.acceptance ?? []} context={u.context ?? []} />
+        </details>
+      ))}
+    </div>
+  );
+}
 
 interface ProposalBody {
   summary: string;
@@ -31,9 +56,9 @@ interface ProposalBody {
     minTier?: string;
     after?: string[];
     environment?: string | null;
-    units?: { key: string; title?: string; goal: string }[];
+    units?: ProposedUnit[];
   }[];
-  amend?: { project: string; units: { key: string; title?: string; goal: string }[] }[];
+  amend?: { project: string; units: ProposedUnit[] }[];
 }
 
 function Outcome({ result }: { result: unknown }) {
@@ -135,15 +160,14 @@ function ProposalCard({ p, onEdit }: { p: Proposal & { routes?: Record<string, {
               {pr.after?.length ? <span>after {pr.after.join(", ")}</span> : null}
               {pr.units?.length ? <span>{pr.units.length} starting units</span> : null}
             </div>
+            {pr.units?.length ? <ProposedUnits units={pr.units} /> : null}
           </li>
         ))}
-        {body.amend?.map((a) =>
-          a.units.map((u) => (
-            <li key={`a${a.project}${u.key}`}>
-              {a.project} + <Inline text={u.title ?? u.goal} />
-            </li>
-          )),
-        )}
+        {body.amend?.map((a) => (
+          <li key={`a${a.project}`}>
+            <ProposedUnits units={a.units} prefix={a.project} />
+          </li>
+        ))}
       </ul>
       {p.state === "applied" && <Outcome result={p.result} />}
       {p.state === "failed" && (

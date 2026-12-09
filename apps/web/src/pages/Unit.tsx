@@ -15,6 +15,7 @@ import { StateMap } from "../scene/StateMap";
 import { RoleIcon } from "../ui/RoleIcon";
 import { FACTS, useMediaQuery } from "../lib/media";
 import { GuideNotice } from "../ui/GuideNotice";
+import { UnitSpec } from "../ui/UnitSpec";
 import { Slideout } from "../ui/Slideout";
 import { AskWatch } from "../ui/AskWatch";
 import { Link } from "../ui/Link";
@@ -574,27 +575,8 @@ export function Unit({ projectId, seq }: { projectId: string; seq: number }) {
   ];
   const facts = (
     <dl className="unit-facts">
-      <div>
-        <dt>Goal</dt>
-        <dd className="unit-goal">
-          <Inline text={u.goal} />
-        </dd>
-      </div>
       <div className="wide">
-        <dt>Acceptance</dt>
-        <dd>
-          {u.acceptance.length ? (
-            <ul>
-              {u.acceptance.map((a, i) => (
-                <li key={i}>
-                  <Inline text={a} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <span className="muted">none written</span>
-          )}
-        </dd>
+        <UnitSpec goal={u.goal} acceptance={u.acceptance} context={u.context} />
       </div>
       {story.proof.length > 0 && (
         <div className="wide">

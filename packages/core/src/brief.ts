@@ -28,7 +28,8 @@ export function missingBriefFields(brief: Pick<RenderedBrief, "goal" | "acceptan
   return missing;
 }
 
-const list = (items: string[], empty = "(none)") => (items.length ? items.map((i) => `- ${i}`).join("\n") : empty);
+const bullet = (i: string) => (i.startsWith("```") ? `-\n${i}` : `- ${i}`);
+const list = (items: string[], empty = "(none)") => (items.length ? items.map(bullet).join("\n") : empty);
 
 export function renderBrief(b: RenderedBrief): string {
   const missing = missingBriefFields(b);

@@ -842,8 +842,45 @@ textarea {
   font-size: 14px;
   overflow-wrap: anywhere;
 }
-.unit-facts .unit-goal {
-  white-space: pre-line;
+.unit-spec {
+  margin: 0;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.unit-spec > div {
+  min-width: 0;
+}
+.unit-spec dt {
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.unit-spec dd {
+  margin: 4px 0 0;
+  font-size: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.unit-spec ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.unit-spec .md pre {
+  overflow-wrap: normal;
+  white-space: pre;
+  max-width: 100%;
+}
+.proposed-unit {
+  margin-top: 4px;
+  min-width: 0;
+}
+.proposed-unit summary {
+  cursor: pointer;
+}
+.proposed-unit .unit-spec {
+  margin: 8px 0 8px 16px;
 }
 .unit-facts ul {
   margin: 0;
