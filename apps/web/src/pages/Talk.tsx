@@ -7,6 +7,7 @@ import { PANELS, useMediaQuery } from "../lib/media";
 import { Composer, Messages, useFollowEnd } from "../ui/Conversation";
 import { Link } from "../ui/Link";
 import { Slideout } from "../ui/Slideout";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { useAction } from "../ui/rows";
 import { contextUsed } from "../lib/context";
 
@@ -31,53 +32,131 @@ function StateDot({ open }: { open: boolean }) {
 
 function ThreadList({ current, bare }: { current: number | null; bare?: boolean }) {
   const threads = useApi<(Thread & { busy: boolean })[]>("/api/threads");
+  const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
+  const [confirming, setConfirming] = useState(false);
+  const bulk = useAction();
   const list = threads.data ?? [];
-  const section = (title: string, items: typeof list) =>
-    items.length > 0 && (
-      <>
-        <div className="mono muted" style={{ fontSize: 11.5, padding: "12px 8px 6px" }}>
-          {title} · {items.length}
-        </div>
-        {items.map((t) => (
-          <Link
-            key={t.id}
-            to={`/talk/${t.id}`}
-            aria-current={t.id === current ? "page" : undefined}
-            style={{
-              display: "block",
-              textDecoration: "none",
-              color: t.state === "open" ? "var(--text)" : "var(--muted)",
-              background: t.id === current ? "var(--panel)" : "transparent",
-              borderRadius: 4,
-              padding: "9px 10px",
-            }}
-          >
-            <div style={{ display: "flex", gap: 8, alignItems: "baseline", fontSize: 14 }}>
-              <StateDot open={t.state === "open"} />
-              <span>{t.title}</span>
-            </div>
-            <div className="mono muted" style={{ fontSize: 11.5, marginTop: 2, paddingLeft: 16 }}>
-              {t.busy ? "replying…" : t.projects.join(", ") || "no projects"}
-            </div>
-          </Link>
-        ))}
-      </>
-    );
+  const open = list.filter((t) => t.state === "open");
+  const closed = list.filter((t) => t.state !== "open");
+  const selected = open.filter((t) => picked.has(t.id));
+  const others = open.filter((t) => t.id !== current);
+  const closeThreads = (ids: number[]) =>
+    bulk.run(async () => {
+      const results = await Promise.allSettled(ids.map((id) => api(`/api/threads/${id}/state`, { body: { state: "closed" } })));
+      threads.reload();
+      setPicked(new Set());
+      setConfirming(false);
+      const failed = results.filter((r) => r.status === "rejected").length;
+      if (failed > 0) throw new Error(`${failed} of ${ids.length} conversations could not be closed`);
+    });
+  const toggle = (id: number) =>
+    setPicked((p) => {
+      const next = new Set(p);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const allPicked = open.length > 0 && selected.length === open.length;
   return (
     <nav aria-label="Conversations" className={bare ? "talk-bare" : "talk-side talk-list"}>
       <Link className="btn lamp" to="/talk" style={{ marginBottom: 6 }}>
         New conversation
       </Link>
-      {section(
-        "OPEN",
-        list.filter((t) => t.state === "open"),
+      {open.length > 0 && (
+        <>
+          <div className="mono muted" style={{ fontSize: 11.5, padding: "12px 8px 6px", display: "flex", alignItems: "center", gap: 8 }}>
+            <input
+              type="checkbox"
+              aria-label="Select all open"
+              checked={allPicked}
+              onChange={() => setPicked(allPicked ? new Set() : new Set(open.map((t) => t.id)))}
+            />
+            <span>OPEN · {open.length}</span>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", padding: "0 8px 6px" }}>
+            {selected.length > 0 && (
+              <button type="button" className="btn sm" disabled={bulk.busy} onClick={() => closeThreads(selected.map((t) => t.id))}>
+                Close selected
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn sm"
+              disabled={bulk.busy || others.length === 0}
+              title="Close every open conversation except the one you are viewing"
+              onClick={() => setConfirming(true)}
+            >
+              Close all open
+            </button>
+          </div>
+          {bulk.error && (
+            <div className="s-bell" style={{ fontSize: 13, padding: "0 8px 6px" }}>
+              {bulk.error}
+            </div>
+          )}
+          {open.map((t) => row(t))}
+        </>
       )}
-      {section(
-        "CLOSED",
-        list.filter((t) => t.state !== "open"),
+      {closed.length > 0 && (
+        <>
+          <div className="mono muted" style={{ fontSize: 11.5, padding: "12px 8px 6px" }}>
+            CLOSED · {closed.length}
+          </div>
+          {closed.map((t) => row(t))}
+        </>
       )}
+      <ConfirmDialog
+        open={confirming}
+        title="Close all open conversations"
+        confirmLabel={`Close ${others.length} open`}
+        busy={bulk.busy}
+        error={bulk.error}
+        onConfirm={() => closeThreads(others.map((t) => t.id))}
+        onCancel={() => setConfirming(false)}
+      >
+        Move {others.length} open {others.length === 1 ? "conversation" : "conversations"} to Closed. The one you are viewing stays open. Closed conversations
+        stay as history, and a reply in progress is stopped.
+      </ConfirmDialog>
     </nav>
   );
+
+  function row(t: Thread & { busy: boolean }) {
+    const isOpen = t.state === "open";
+    return (
+      <div key={t.id} style={{ display: "flex", alignItems: "flex-start", gap: 4 }}>
+        {isOpen && (
+          <input
+            type="checkbox"
+            aria-label={`Select ${t.title}`}
+            checked={picked.has(t.id)}
+            onChange={() => toggle(t.id)}
+            style={{ marginTop: 12, marginLeft: 8, flexShrink: 0 }}
+          />
+        )}
+        <Link
+          to={`/talk/${t.id}`}
+          aria-current={t.id === current ? "page" : undefined}
+          style={{
+            display: "block",
+            flex: 1,
+            minWidth: 0,
+            textDecoration: "none",
+            color: isOpen ? "var(--text)" : "var(--muted)",
+            background: t.id === current ? "var(--panel)" : "transparent",
+            borderRadius: 4,
+            padding: "9px 10px",
+          }}
+        >
+          <div style={{ display: "flex", gap: 8, alignItems: "baseline", fontSize: 14 }}>
+            <StateDot open={isOpen} />
+            <span>{t.title}</span>
+          </div>
+          <div className="mono muted" style={{ fontSize: 11.5, marginTop: 2, paddingLeft: 16 }}>
+            {t.busy ? "replying…" : t.projects.join(", ") || "no projects"}
+          </div>
+        </Link>
+      </div>
+    );
+  }
 }
 
 function ThreadControls({ threadId, v, busy, onChanged }: { threadId: number; v: ThreadView; busy: boolean; onChanged: () => void }) {
