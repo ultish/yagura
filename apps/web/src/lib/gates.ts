@@ -11,3 +11,5 @@ export function ifUnanswered(gate: { kind: string; defaultOption: string | null;
 
 const OPTION_LABELS: Record<string, string> = { land: "Merge", accept: "Accept", hold: "Hold", start: "Start", seen: "Seen" };
 export const gateOptionLabel = (option: string) => OPTION_LABELS[option] ?? option;
+
+export const readRequestLabel = (forge: string) => (forge === "glab" || forge === "gitlab" ? "Read MR" : "Read PR");

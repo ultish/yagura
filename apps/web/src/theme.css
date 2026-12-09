@@ -177,6 +177,10 @@ a:hover {
   color: var(--amber-hover);
   text-decoration: underline;
 }
+a.btn {
+  display: inline-flex;
+  align-items: center;
+}
 a.btn:hover {
   text-decoration: none;
 }

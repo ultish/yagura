@@ -361,6 +361,36 @@ describe("daemon API", () => {
     ]);
   });
 
+  it("hands each unit's pull request to the pages that show its gate, and none to a unit without one", async () => {
+    const units = db.prepare("SELECT id, seq FROM units WHERE project_id = 'orders' ORDER BY id").all() as { id: number; seq: number }[];
+    const withPr = units[0]!;
+    saveMergeRequest(db, {
+      unitId: withPr.id as never,
+      forge: "glab",
+      forgeRepo: "acme/tb",
+      number: 9,
+      url: "https://gitlab.example/acme/tb/-/merge_requests/9",
+      branch: "b",
+      headSha: "a" as never,
+      baseSha: "c" as never,
+    });
+    const gate = addGate(db, {
+      projectId: project,
+      unitId: withPr.id as never,
+      kind: "land",
+      question: "Merge U?",
+      options: ["land", "hold"],
+      defaultOption: "hold",
+    });
+    const inbox = (await (await get("/api/inbox")).json()) as { waiting: { gate?: { id: number }; request?: unknown }[] };
+    expect(inbox.waiting.find((w) => w.gate?.id === gate)).toMatchObject({
+      request: { url: "https://gitlab.example/acme/tb/-/merge_requests/9", forge: "glab" },
+    });
+    const detail = (await (await get("/api/projects/orders")).json()) as { units: { id: number; request: unknown }[] };
+    expect(detail.units.find((u) => u.id === withPr.id)?.request).toEqual({ url: "https://gitlab.example/acme/tb/-/merge_requests/9", forge: "glab" });
+    expect(detail.units.filter((u) => u.id !== withPr.id).map((u) => u.request)).not.toContainEqual(expect.anything());
+  });
+
   it("serves a run's evidence files as images or plain text only, sandboxed", async () => {
     const attemptId = (db.prepare("SELECT id FROM attempts").get() as { id: number }).id as AttemptId;
     const runId = Number(
