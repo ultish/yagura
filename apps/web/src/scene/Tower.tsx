@@ -46,8 +46,8 @@ export function Tower({ x, y, scale = 1, slots, lit, ringing = false, planner = 
   const widthAt = (yy: number) => 40 - (-yy * 16) / 168;
   return (
     <g transform={`translate(${x} ${y}) scale(${scale})`}>
-      {litDrawn > 0 && <circle className="breathe" cx="0" cy="-196" r={70 + 12 * litDrawn} fill="url(#yg-lamp)" />}
-      {planner && !dim && <circle className="pulse" cx="0" cy="-252" r="34" fill="url(#yg-lamp)" />}
+      {litDrawn > 0 && <circle className="breathe" cx="0" cy="-196" r={70 + 12 * litDrawn} fill="url(#yg-lamp)" pointerEvents="none" />}
+      {planner && !dim && <circle className="pulse" cx="0" cy="-252" r="34" fill="url(#yg-lamp)" pointerEvents="none" />}
       <path d="M-40 0 L-24 -168 M40 0 L24 -168" style={v(t)} strokeWidth="4" strokeLinecap="round" fill="none" />
       {[-30, -72, -114, -150].map((yy) => (
         <path key={yy} d={`M${-widthAt(yy)} ${yy} L${widthAt(yy)} ${yy}`} style={v(t)} strokeWidth="3.2" strokeLinecap="round" />
@@ -105,7 +105,7 @@ export function Tower({ x, y, scale = 1, slots, lit, ringing = false, planner = 
       {planner && !dim && <circle className="pulse" cx="0" cy="-258" r="3.5" style={f("lamp")} />}
       {ringing && !dim && (
         <>
-          <circle className="bellglow" cx="0" cy="-238" r="26" fill="url(#yg-bell)" />
+          <circle className="bellglow" cx="0" cy="-238" r="26" fill="url(#yg-bell)" pointerEvents="none" />
           <path
             className="ring"
             d="M-15 -246 Q-20 -238 -15 -230 M15 -246 Q20 -238 15 -230 M-21 -250 Q-28 -238 -21 -226 M21 -250 Q28 -238 21 -226"
