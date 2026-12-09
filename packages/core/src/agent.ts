@@ -170,6 +170,9 @@ async function waitOutHold(db: Db, harness: string, stopped: () => boolean): Pro
   }
 }
 
+// A default for every session; a value the daemon's own environment already has wins.
+const SESSION_ENV_DEFAULTS = { PSTACK_DISABLE_WORKTREES: "1" };
+
 async function runOnce(
   ctx: RunContext,
   s: SessionSpec,
@@ -190,7 +193,7 @@ async function runOnce(
     cwd: s.cwd,
     detached: true,
     stdio: ["pipe", "pipe", "pipe"],
-    env: { ...process.env, ...s.adapter.env, ...s.env, ...added },
+    env: { ...SESSION_ENV_DEFAULTS, ...process.env, ...s.adapter.env, ...s.env, ...added },
   });
   s.recorder.started(child.pid ?? null);
   const began = Date.now();
