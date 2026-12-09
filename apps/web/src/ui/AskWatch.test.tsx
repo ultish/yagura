@@ -69,6 +69,9 @@ const shop = () => ({
 
 const say = (threadId: number, role: string, body: string) => messages.push({ id: messages.length + 1, threadId, role, body });
 
+URL.createObjectURL = (f: Blob) => `blob:${(f as File).name}`;
+URL.revokeObjectURL = () => {};
+
 vi.stubGlobal("fetch", async (path: string, init: { method: string; body?: string }) => {
   const body = init.body ? JSON.parse(init.body) : undefined;
   if (init.method !== "GET") posts.push({ path, method: init.method, body });
@@ -127,6 +130,16 @@ const send = async (text: string) => {
   await act(async () => void el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
   await flush();
 };
+const pngFile = (name = "shot.png", type = "image/png", bytes = [0x89, 0x50, 0x4e, 0x47]) => new File([new Uint8Array(bytes)], name, { type });
+const paste = async (...files: File[]) => {
+  const event = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), {
+    clipboardData: { files, items: files.map((f) => ({ kind: "file", type: f.type, getAsFile: () => f })), getData: () => "" },
+  });
+  await act(async () => void composer().dispatchEvent(event));
+  await flush();
+  return event;
+};
+const previews = () => [...host.querySelectorAll<HTMLImageElement>(".pasted-images img")].map((i) => i.getAttribute("src"));
 const talkLink = () => [...host.querySelectorAll("a")].find((a) => a.textContent?.startsWith("Open on Talk"))!.getAttribute("href");
 
 const mount = async (origin: number | null) => {
@@ -149,6 +162,61 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+});
+
+describe("pasting an image into the watch input", () => {
+  it("shows a thumbnail with a remove button, and sends the image with the message", async () => {
+    await mount(null);
+    await click("Ask the watch");
+    const event = await paste(pngFile());
+    expect(event.defaultPrevented).toBe(true);
+    expect(previews()).toEqual(["blob:shot.png"]);
+    await send("what is this?");
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.body).toEqual({ message: "what is this?", images: [{ type: "image/png", data: btoa("\x89PNG") }] });
+    expect(previews()).toEqual([]);
+  });
+
+  it("drops a removed image from the preview and from what is sent", async () => {
+    await mount(null);
+    await click("Ask the watch");
+    await paste(pngFile("a.png"), pngFile("b.png"));
+    expect(previews()).toEqual(["blob:a.png", "blob:b.png"]);
+    await act(async () => host.querySelectorAll<HTMLButtonElement>(".pasted-images button")[0]!.click());
+    expect(previews()).toEqual(["blob:b.png"]);
+    await send("one only");
+    expect((posts[0]!.body as { images: unknown[] }).images).toEqual([{ type: "image/png", data: btoa("\x89PNG") }]);
+  });
+
+  it("sends an image alone, and sends no images field when nothing was pasted", async () => {
+    await mount(null);
+    await click("Ask the watch");
+    await send("plain words");
+    expect(posts[0]!.body).toEqual({ message: "plain words" });
+    await paste(pngFile());
+    await type("");
+    await act(async () => button("Send").click());
+    await flush();
+    expect(posts[1]!.body).toEqual({ message: "", images: [{ type: "image/png", data: btoa("\x89PNG") }] });
+  });
+
+  it("refuses a file that is not an accepted image, says why, and leaves the paste alone", async () => {
+    await mount(null);
+    await click("Ask the watch");
+    const event = await paste(pngFile("x.svg", "image/svg+xml"));
+    expect(previews()).toEqual([]);
+    expect(event.defaultPrevented).toBe(true);
+    expect(host.querySelector('[role="alert"]')!.textContent).toContain("png, jpeg, gif and webp");
+  });
+
+  it("lets a text paste through untouched", async () => {
+    await mount(null);
+    await click("Ask the watch");
+    const event = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { files: [], items: [], getData: () => "hello" } });
+    await act(async () => void composer().dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(false);
+    expect(previews()).toEqual([]);
+  });
 });
 
 describe("Ask the watch on a unit page", () => {

@@ -11,6 +11,7 @@ import type { HarnessAdapter } from "./harness/adapter.js";
 import { parseClaudeLine } from "./harness/claude.js";
 import { githubForge, readGitlabIssue } from "./forge.js";
 import { answerIssue, approvalOf, listIssues, pollIssues } from "./issues.js";
+import { attachImages, decodeImages, saveImages } from "./images.js";
 import { layout } from "./paths.js";
 import { addProject, addRepo, getRepo, getUnit, listUnits, openStore, setMergePolicy, setProjectState, setRepoForge, setRepoUrl, type Db } from "./store.js";
 import { Engine } from "./engine.js";
@@ -204,6 +205,30 @@ describe("forge issues (§30, fake gh)", () => {
         .map((c) => c.body)
         .join("\n"),
     ).not.toContain(replies[1]!.body.split("\n")[0]);
+  }, 60_000);
+
+  it("never posts a dashboard image or its path on the issue, even when the issue speaks in the same turn", async () => {
+    await cycle();
+    open(8, "stranger", "what does it do?");
+    await cycle();
+    const [row] = listIssues(db, "testbed" as RepoId);
+    const stored = saveImages(
+      ctx.boot,
+      row!.threadId,
+      decodeImages([{ type: "image/png", data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]).toString("base64") }]),
+    );
+    queueMessage(db, row!.threadId, attachImages("my private screenshot", stored));
+    comment(8, "stranger", "hello?");
+    await cycle();
+    const mine = listMessages(db, row!.threadId).find((m) => m.body.includes("my private screenshot"));
+    expect(mine!.body).toContain(stored[0]!);
+    const everything = posted(8)
+      .map((c) => c.body)
+      .join("\n");
+    expect(posted(8).length).toBeGreaterThan(1);
+    expect(everything).not.toContain(stored[0]!);
+    expect(everything).not.toContain("images/");
+    expect(everything).not.toContain("my private screenshot");
   }, 60_000);
 
   it("tells the issue each decision and how its work moves, once, without being asked", async () => {

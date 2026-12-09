@@ -45,6 +45,11 @@ import {
   reopenProject,
   runQueuedTurns,
   queueMessage,
+  attachImages,
+  decodeImages,
+  saveImages,
+  ImageRejected,
+  type DecodedImage,
   queuedMessages,
   cancelQueuedMessage,
   withdrawTurn,
@@ -902,6 +907,14 @@ export function createApp(opts: ServerOptions): Hono {
     clearWatchmanSession(db, id);
     return true;
   };
+  const pastedImages = (b: Record<string, unknown>): { images: DecodedImage[] } | { error: string } => {
+    try {
+      return { images: decodeImages(b.images) };
+    } catch (e) {
+      if (e instanceof ImageRejected) return { error: e.message };
+      throw e;
+    }
+  };
   const body = async (c: Context) => (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
 
   app.get("/api/mentions", (c) => c.json(suggestMentions(db, c.req.query("q") ?? "")));
@@ -910,9 +923,12 @@ export function createApp(opts: ServerOptions): Hono {
   app.get("/api/threads/search", (c) => c.json(searchMessages(db, c.req.query("q") ?? "", c.req.query("thread") ? Number(c.req.query("thread")) : undefined)));
   app.post("/api/threads", async (c) => {
     const b = await body(c);
-    if (typeof b.message !== "string" || !b.message.trim()) return c.json({ error: "message is required" }, 400);
-    const thread = createThread(db, { title: b.message.trim().slice(0, 60), autonomy: b.autonomy === "go" ? "go" : "propose" });
-    void talk(thread.id, b.message.trim());
+    const pasted = pastedImages(b);
+    if ("error" in pasted) return c.json({ error: pasted.error }, 400);
+    const words = typeof b.message === "string" ? b.message.trim() : "";
+    if (!words && !pasted.images.length) return c.json({ error: "message is required" }, 400);
+    const thread = createThread(db, { title: (words || "image").slice(0, 60), autonomy: b.autonomy === "go" ? "go" : "propose" });
+    void talk(thread.id, attachImages(words, saveImages(boot, thread.id, pasted.images)));
     return c.json(threadView(thread.id), 202);
   });
   const ROLE_UNIT: Record<PromptRole, string> = {
@@ -1000,17 +1016,21 @@ export function createApp(opts: ServerOptions): Hono {
     const id = Number(c.req.param("id"));
     const b = await body(c);
     getThread(db, id);
-    if (typeof b.message !== "string" || !b.message.trim()) return c.json({ error: "message is required" }, 400);
-    if (b.message.trim() === "/clear") {
+    const pasted = pastedImages(b);
+    if ("error" in pasted) return c.json({ error: pasted.error }, 400);
+    const words = typeof b.message === "string" ? b.message.trim() : "";
+    if (!words && !pasted.images.length) return c.json({ error: "message is required" }, 400);
+    if (words === "/clear" && !pasted.images.length) {
       if (busy(id)) return c.json({ error: `thread ${id} is waiting on the watchman; stop it or wait before starting a new session` }, 409);
       clearSession(id);
       return c.json(threadView(id));
     }
+    const text = attachImages(words, saveImages(boot, id, pasted.images));
     if (busy(id)) {
-      queueMessage(db, id, b.message.trim());
+      queueMessage(db, id, text);
       return c.json(threadView(id), 202);
     }
-    void talk(id, b.message.trim());
+    void talk(id, text);
     return c.json(threadView(id), 202);
   });
   app.delete("/api/threads/:id/messages/:messageId", (c) => {

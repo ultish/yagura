@@ -3354,3 +3354,37 @@ input:not([type="checkbox"], [type="radio"]) {
   font-size: 12px;
   color: var(--muted, inherit);
 }
+
+/* Images pasted into the watch input (ui/Conversation.tsx Composer), shown above it until sent. */
+.pasted-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.pasted-image {
+  position: relative;
+  display: inline-flex;
+}
+.pasted-image img {
+  height: 64px;
+  max-width: 120px;
+  object-fit: cover;
+  border: 1px solid var(--btnline);
+  border-radius: 4px;
+  background: var(--bg);
+}
+.pasted-image button {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  line-height: 1;
+  border-radius: 50%;
+  border: 1px solid var(--btnline);
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}

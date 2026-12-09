@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -747,6 +747,80 @@ describe("watchman API", () => {
     const hits = (await (await app.request("/api/mentions/shop/messages", { headers: auth })).json()) as { body: string }[];
     expect(hits.map((h) => h.body)).toEqual(["how is @shop/U1 going?"]);
     expect(await (await app.request("/api/projects/shop", { headers: auth })).json()).toMatchObject({ originThreadId: null, threads: [thread.id] });
+  });
+
+  describe("pasted images", () => {
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("pixels")]);
+    const adapters = {
+      claude: {
+        id: "claude",
+        canResume: true,
+        command: (run: { resume?: string | null; prompt: string }) => ({
+          argv: [process.execPath, fakeAgent, ...(run.resume ? ["--resume", run.resume] : [])],
+          stdin: run.prompt,
+        }),
+        parse: parseClaudeLine,
+      },
+    };
+    const post = (a: ReturnType<typeof createApp>, path: string, payload: unknown) =>
+      a.request(path, { method: "POST", headers: auth, body: JSON.stringify(payload) });
+    type View = { thread: { id: number }; messages: { role: string; body: string }[] };
+
+    it("stores a pasted image under the thread and puts its path in the message, on a new thread and on a later message", async () => {
+      process.env.FAKE_MODE = "engine";
+      const a = createApp({ db, boot, token: "secret", adapters });
+      const first = await post(a, "/api/threads", { message: "what is wrong here?", images: [{ type: "image/png", data: png.toString("base64") }] });
+      expect(first.status).toBe(202);
+      const v1 = (await first.json()) as View;
+      const line = v1.messages[0]!.body.split("\n").at(-1)!;
+      const path = line.replace(/^\[image attached: (.*)\]$/, "$1");
+      expect(path.startsWith(join(boot.home, "threads", String(v1.thread.id), "images") + "/")).toBe(true);
+      expect(path.endsWith(".png")).toBe(true);
+      expect(readFileSync(path).equals(png)).toBe(true);
+      expect(v1.messages[0]!.body.startsWith("what is wrong here?")).toBe(true);
+
+      const second = await post(a, `/api/threads/${v1.thread.id}/messages`, {
+        message: "and this one",
+        images: [{ type: "image/png", data: png.toString("base64") }],
+      });
+      expect(second.status).toBe(202);
+      const v2 = (await second.json()) as View;
+      const path2 = v2.messages
+        .filter((m) => m.role === "human")
+        .at(-1)!
+        .body.match(/\[image attached: (.*)\]/)![1]!;
+      expect(path2).not.toBe(path);
+      expect(existsSync(path2)).toBe(true);
+    });
+
+    it("answers 400 and stores nothing, and starts no thread, for a wrong type or an image over 5 MB", async () => {
+      const a = createApp({ db, boot, token: "secret", adapters });
+      const before = (db.prepare("SELECT COUNT(*) AS n FROM threads").get() as { n: number }).n;
+      const svg = await post(a, "/api/threads", { message: "x", images: [{ type: "image/svg+xml", data: Buffer.from("<svg/>").toString("base64") }] });
+      expect(svg.status).toBe(400);
+      const big = Buffer.concat([png, Buffer.alloc(5 * 1024 * 1024)]);
+      const huge = await post(a, "/api/threads", { message: "x", images: [{ type: "image/png", data: big.toString("base64") }] });
+      expect(huge.status).toBe(400);
+      expect(((await huge.json()) as { error: string }).error).toMatch(/5 MB/);
+      expect((db.prepare("SELECT COUNT(*) AS n FROM threads").get() as { n: number }).n).toBe(before);
+
+      const thread = createThread(db, { title: "t", autonomy: "propose" });
+      const refused = await post(a, `/api/threads/${thread.id}/messages`, {
+        message: "x",
+        images: [{ type: "image/png", data: Buffer.from("not an image").toString("base64") }],
+      });
+      expect(refused.status).toBe(400);
+      expect(existsSync(join(boot.home, "threads", String(thread.id), "images"))).toBe(false);
+      expect(listMessages(db, thread.id)).toEqual([]);
+    });
+
+    it("accepts an image with no words", async () => {
+      process.env.FAKE_MODE = "engine";
+      const a = createApp({ db, boot, token: "secret", adapters });
+      const r = await post(a, "/api/threads", { message: "", images: [{ type: "image/png", data: png.toString("base64") }] });
+      expect(r.status).toBe(202);
+      expect(((await r.json()) as View).messages[0]!.body).toMatch(/^\[image attached: .*\.png\]$/);
+    });
   });
 
   describe("cancelling a queued message", () => {
