@@ -171,6 +171,13 @@ export function getRepo(db: Db, id: RepoId): Repo {
   };
 }
 
+export function checkProjectAfter(db: Db, id: string, after: ProjectId): void {
+  if (getProject(db, after).standing)
+    throw new Error(
+      `${id}: after ${after}, a standing project, which never closes by itself, so ${id} could wait forever; drop it and put after on the unit that needs the work instead, naming the unit (${after}/U3)`,
+    );
+}
+
 export function addProject(
   db: Db,
   p: {
@@ -189,7 +196,7 @@ export function addProject(
   },
 ): Project {
   db.transaction(() => {
-    for (const dep of p.after ?? []) getProject(db, dep);
+    for (const dep of p.after ?? []) checkProjectAfter(db, p.id, dep);
     if (p.environmentId) getEnvironment(db, p.environmentId);
     db.prepare(
       `INSERT INTO projects (id, name, goal, predicate, state, refs_json, after_json, phase_gate, standing, merge_policy, land, environment_id, created_at)

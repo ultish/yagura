@@ -13,7 +13,19 @@ import { checkRepoFree, inspectRepo, REPO_ID, RepoUnusable, resolveSource, type 
 import { chooseRoute, describeRoute, isRemote, routeOf, RouteNeeded } from "./route.js";
 import { parseSpec, writeSpec } from "./spec.js";
 import { ValueInvalid } from "./envvalues.js";
-import { addEnvironment, addProject, addRepo, getEnvironment, getProject, getRepo, recordEvent, resolveUnitRef, setProjectState, type Db } from "./store.js";
+import {
+  addEnvironment,
+  addProject,
+  addRepo,
+  checkProjectAfter,
+  getEnvironment,
+  getProject,
+  getRepo,
+  recordEvent,
+  resolveUnitRef,
+  setProjectState,
+  type Db,
+} from "./store.js";
 import { checkDraft, createEnvironment, draftFromTemplate, EnvironmentDraft, TemplateInvalid } from "./templates.js";
 import { getProposal, getThread, issueOfThread, linkThreadProject, resolveProposal } from "./threads.js";
 
@@ -205,6 +217,13 @@ export function validateProposal(db: Db, boot: Bootstrap, threadId: number, p: P
         throw new ProposalInvalid(`${proj.id}: after ${a}, which never closes, so ${proj.id} would never start; give ${a} a predicate or drop after`);
       if (!projectExists(a) && !earlier.has(a))
         throw new ProposalInvalid(`${proj.id}: after ${a}, which is neither an existing project nor listed earlier in this proposal`);
+      if (projectExists(a)) {
+        try {
+          checkProjectAfter(db, proj.id, a as ProjectId);
+        } catch (e) {
+          throw new ProposalInvalid((e as Error).message);
+        }
+      }
     }
     if (proj.environment && !newEnvs.includes(proj.environment)) {
       if (!db.prepare("SELECT 1 FROM environments WHERE id = ?").get(proj.environment))

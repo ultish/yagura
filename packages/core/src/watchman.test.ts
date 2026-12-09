@@ -19,7 +19,7 @@ import { parseClaudeLine } from "./harness/claude.js";
 import { layout } from "./paths.js";
 import { applyProposal, proposalRoutes, proposedStanding } from "./proposal.js";
 import { editSpec, parseSpec, relevantSections, renderSpec } from "./spec.js";
-import { addProject, addRepo, getEnvironment, getProject, getRepo, listGates, listUnits, openStore, type Db } from "./store.js";
+import { addProject, addRepo, getEnvironment, getProject, getRepo, listGates, listUnits, openStore, setProjectStanding, type Db } from "./store.js";
 import {
   createThread,
   getProposal,
@@ -248,6 +248,27 @@ describe("watchman turns", () => {
     expect(stored.message.body).toBe("b");
     expect(getSpec(db, "linked")).toMatchObject({ text: "# linked\n\n## Scope\n\nall of it\n", updatedBy: "watchman" });
     expect(db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'project.spec_changed'").get()).toEqual({ n: 1 });
+  });
+
+  it("refuses a proposed project after an existing standing project, and takes one after a project that closes itself", async () => {
+    const t = createThread(db, { title: "t" });
+    addRepo(db, { id: "r", url: "/nowhere", defaultBranch: "main" });
+    addProject(db, { id: "open", name: "o", goal: "g", predicate: "p", standing: true, repos: ["r" as RepoId] });
+    addProject(db, { id: "ends", name: "e", goal: "g", predicate: "p", repos: ["r" as RepoId] });
+    const propose = (after: string[]) => () =>
+      storeTurn(ctx, t.id, {
+        body: "b",
+        records: TurnRecords.parse({ proposal: { summary: "s", projects: [{ id: "next", goal: "g", predicate: "p", repos: ["r"], after }] } }),
+        turnLog: null,
+      });
+    expect(propose(["ends", "open"])).toThrow(/next: after open, a standing project.*open\/U3/);
+    expect(listMessages(db, t.id)).toEqual([]);
+
+    const { proposal } = propose(["ends"])();
+    setProjectStanding(db, "ends" as ProjectId, true);
+    await expect(applyProposal(ctx, proposal!.id)).rejects.toThrow(/next: after ends, a standing project/);
+    setProjectStanding(db, "ends" as ProjectId, false);
+    propose(["ends"])();
   });
 
   it("checks a proposed project's landing route against its repo, and shows the route for the card", () => {
