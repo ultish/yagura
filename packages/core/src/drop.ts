@@ -40,15 +40,19 @@ export async function dropUnit(db: Db, unitId: UnitId, reason = ""): Promise<voi
       } catch {}
     }, KILL_GRACE_MS).unref();
   }
-  // The drop stands without the forge; the engine closes the pull request later.
-  await closeDroppedRequest(db, unitId).catch((e: unknown) => {
-    recordEvent(db, "pr.close_failed", { projectId: unit.projectId, unitId }, { error: e instanceof Error ? e.message : String(e) });
-  });
+  await closeDroppedRequest(db, unitId);
 }
 
-// A unit the developer dropped whose pull request is still open: the forge was away, or a hand-off opened it as the drop came.
+// A dropped unit, however it was dropped, whose pull request is still open: the drop came where there was no forge to call, the forge
+// was away, or a hand-off opened the request as the drop came.
 export function closeDue(db: Db, unit: Unit): boolean {
-  return unit.state === "dropped" && lastTransition(db, unit.id)?.data.by === "developer" && getMergeRequest(db, unit.id)?.state === "open";
+  return unit.state === "dropped" && getMergeRequest(db, unit.id)?.state === "open";
+}
+
+function closingComment(db: Db, unitId: UnitId): string {
+  const { by, reason } = lastTransition(db, unitId)!.data;
+  const text = typeof reason === "string" && reason ? reason : "Dropped.";
+  return by === "planner" ? `The planner cancelled it: ${text}` : text;
 }
 
 export async function closeDroppedRequest(db: Db, unitId: UnitId): Promise<void> {
@@ -60,8 +64,11 @@ export async function closeDroppedRequest(db: Db, unitId: UnitId): Promise<void>
   closing.add(unitId);
   try {
     const { state } = await forge.status(mr.number);
-    if (state === "open") await forge.close(mr.number, String(lastTransition(db, unitId)!.data.reason));
+    if (state === "open") await forge.close(mr.number, closingComment(db, unitId));
     db.prepare("UPDATE merge_requests SET state = ? WHERE unit_id = ?").run(state === "open" ? "closed" : state, unitId);
+  } catch (e) {
+    // The drop stands without the forge; the engine tries again.
+    recordEvent(db, "pr.close_failed", { projectId: unit.projectId, unitId }, { error: e instanceof Error ? e.message : String(e) });
   } finally {
     closing.delete(unitId);
   }

@@ -9,6 +9,7 @@ import { setSetting, type Bootstrap } from "./config.js";
 import type { ProjectId, RepoId, UnitId } from "./domain.js";
 import { dropUnit } from "./drop.js";
 import { Engine } from "./engine.js";
+import { applyDelta, PlanDelta } from "./plan.js";
 import { commitAll, git } from "./git.js";
 import type { HarnessAdapter } from "./harness/adapter.js";
 import { parseClaudeLine } from "./harness/claude.js";
@@ -212,6 +213,47 @@ describe("dropping a unit", () => {
     await tickToIdle();
 
     expect(ghPrs()).toMatchObject([{ state: "CLOSED" }]);
+  }, 30_000);
+
+  it("closes the pull request of a unit the planner cancels, with the planner's reason", async () => {
+    onFakeGithub();
+    const id = await builtUnit();
+    const delta = PlanDelta.parse({ cancel: [{ unit: `U${getUnit(db, id).seq}`, reason: "the project no longer needs it" }] });
+    applyDelta(db, project, delta, null);
+    await tickToIdle();
+
+    expect(getUnit(db, id).state).toBe("dropped");
+    expect(ghPrs()).toMatchObject([{ state: "CLOSED" }]);
+    expect(ghPrs()[0]!.comment).toContain("the project no longer needs it");
+  }, 30_000);
+
+  it("closes a planner-cancelled unit's pull request once the forge is back", async () => {
+    onFakeGithub();
+    const id = await builtUnit();
+    setSetting(db, "global", "", "forge.gh_bin", "/nonexistent/gh");
+    applyDelta(db, project, PlanDelta.parse({ cancel: [{ unit: `U${getUnit(db, id).seq}`, reason: "not needed" }] }), null);
+    await tickToIdle();
+    expect(getUnit(db, id).state).toBe("dropped");
+    expect(ghPrs()).toMatchObject([{ state: "OPEN" }]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'pr.close_failed'").get()).toEqual({ n: 1 });
+    setSetting(db, "global", "", "forge.gh_bin", fixtures("fake-gh.mjs"));
+    await tickToIdle();
+
+    expect(ghPrs()).toMatchObject([{ state: "CLOSED" }]);
+  }, 30_000);
+
+  it("closes the pull request of a unit its lead drops, once", async () => {
+    onFakeGithub();
+    const id = await builtUnit();
+    transitionUnit(db, id, "stuck", { reason: "the worker said it is stuck", trigger: "worker-stuck" });
+    process.env.FAKE_LEAD = "drop";
+    await runLeadRound(ctx, id, { trigger: "worker-stuck", detail: "stuck" });
+    await tickToIdle();
+    delete process.env.FAKE_LEAD;
+
+    expect(getUnit(db, id).state).toBe("dropped");
+    expect(ghPrs()).toMatchObject([{ state: "CLOSED" }]);
+    expect(ghPrs()[0]!.comment).toMatch(/Dropped|drop/i);
   }, 30_000);
 
   it("does not merge a ready unit dropped while yagura was checking it", async () => {

@@ -3,7 +3,7 @@ import { environmentSection } from "./actions.js";
 import { mkdirSync } from "node:fs";
 import { attemptRecorder, runAgentSession, write, type RunContext } from "./agent.js";
 import { resolveSetting } from "./config.js";
-import { isDropped } from "./drop.js";
+import { closeDroppedRequest, isDropped } from "./drop.js";
 import { LEAD_ACTIONS, type Attempt, type Unit, type UnitId } from "./domain.js";
 import { listEvidenceRuns } from "./evidence.js";
 import { ensureRecorded, sessionReport } from "./finish.js";
@@ -296,7 +296,7 @@ export async function applyDecision(ctx: RunContext, unit: Unit, attempt: Attemp
       recordEvent(db, "lead.replan", refs, { reason: d.reason, note: d.note });
       return;
     case "drop":
-      if (forge && mr) await forge.close(mr.number, by(`Dropped: ${d.reason}`));
-      return transitionUnit(db, unit.id, "dropped", { reason: `${LEAD_ACTION_TEXT.drop}: ${d.reason}`, by: "lead" });
+      transitionUnit(db, unit.id, "dropped", { reason: `${LEAD_ACTION_TEXT.drop}: ${d.reason}`, by: "lead" });
+      return closeDroppedRequest(db, unit.id);
   }
 }
