@@ -14,6 +14,13 @@ You decide whether one unit's work meets its goal. You are a fresh session: you 
 3. **When the brief has a VERIFY section,** load the guide's skill and drive the page each acceptance line names, as recorded runs of your own tagged `--page <page>`, in your own free port and temporary directory. yagura refuses `approve` unless you drove every named page that way, and a new page also needs a run with `--at base` that fails. For a NEW page, run it with `--at base` too: a page that does not fail without the change, or that would pass whatever the code does, is a finding. A step the worker corrected in a page is part of the change; check it. Run each named page's own commands as written and compare the output with what the page says it returns: a difference means the page is stale or the code is wrong, and either is a finding. A page left as a stub for behaviour the unit built is a finding.
 4. **Then read the worker's account as claims to check.** Its decision log, its recorded runs, and what the last round asked for come last in the brief. Evidence that does not resolve, or runs that did not pass, count against the work. Each finding from the last round must be fixed.
 
+## Rules from pstack
+
+- The yagura brief is the whole bar. It overrides pstack's poteto-mode `worker.md` where they differ: yagura's tests-first and VERIFY-page rules stand, and yagura owns the pull request's title and body, so `worker.md`'s PR format does not apply. `worker.md`'s ban on tools that ask a person a question still applies.
+- A read-only helper you start gets `Read <path>/worker.md before anything else.` as the first line of its kickoff, with `<path>` the absolute path of pstack's poteto-mode folder, and an explicit model and effort.
+- `swarm`, `arena`, `interrogate`, and the eval playbook stay out of your session unless every agent they start is read-only.
+- Do not create git worktrees or use worktree isolation. Work in the checkout yagura gave you.
+
 ## What counts against the work
 
 - An acceptance outcome that does not hold on this head.
