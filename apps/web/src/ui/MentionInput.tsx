@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ClipboardEvent } from "react";
 import { api, type Suggestion } from "../api";
 import { mentionQuery } from "../lib/mention";
 import { SendTextarea } from "./SendTextarea";
@@ -11,6 +11,8 @@ export function MentionInput({
   label,
   disabled,
   autoFocus,
+  onPaste,
+  extraToSend = false,
   hint = "@ mentions a project, unit, run, thread or repo · Enter sends · Shift+Enter for a new line",
 }: {
   value: string;
@@ -20,6 +22,8 @@ export function MentionInput({
   label: string;
   disabled?: boolean;
   autoFocus?: boolean;
+  onPaste?: (e: ClipboardEvent<HTMLTextAreaElement>) => void;
+  extraToSend?: boolean;
   hint?: string;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -69,7 +73,7 @@ export function MentionInput({
   };
 
   const showList = open !== null && items.length > 0;
-  const canSend = !disabled && value.trim().length > 0;
+  const canSend = !disabled && (value.trim().length > 0 || extraToSend);
   return (
     <div>
       <div style={{ display: "flex", gap: 10, alignItems: "flex-end" }}>
@@ -96,6 +100,7 @@ export function MentionInput({
               onChange(e.target.value);
               refresh(e.target.value);
             }}
+            onPaste={onPaste}
             onClick={() => refresh(value)}
             onBlur={() => setTimeout(() => setOpen(null), 150)}
             onKeyDown={(e) => {

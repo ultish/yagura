@@ -1,10 +1,11 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { api, useApi, type Proposal, type ProjectSummary, type ThreadMessage, type ThreadView } from "../api";
 import { atEnd } from "../lib/follow";
 import { clock } from "../lib/format";
 import { Inline, Markdown } from "../lib/markdown";
 import { hasStarted, startedBy } from "../lib/proposal-result";
 import { useMediaQuery } from "../lib/media";
+import { checkImages, imageFilesOf, toBase64 } from "../lib/pasted-image";
 import { Link } from "./Link";
 import { UnitSpec, type SpecAcceptance } from "./UnitSpec";
 import { MentionInput } from "./MentionInput";
@@ -266,6 +267,11 @@ function Message({
 // Text taken back from the conversation goes ahead of what is already typed: it was written first.
 const joinText = (...parts: string[]) => parts.filter((p) => p.trim()).join("\n\n");
 
+interface Pasted {
+  file: File;
+  url: string;
+}
+
 export function Composer({
   threadId,
   busy,
@@ -286,6 +292,8 @@ export function Composer({
   onStopped: () => void;
 }) {
   const [text, setText] = useState(initial);
+  const [pasted, setPasted] = useState<Pasted[]>([]);
+  const [pasteProblem, setPasteProblem] = useState<string | null>(null);
   const action = useAction();
   const stop = useAction();
   const stopAndEdit = () =>
@@ -301,11 +309,32 @@ export function Composer({
   useEffect(() => {
     setText(initial);
   }, [initial, draftKey]);
+  const pasteImages = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = imageFilesOf(e.clipboardData);
+    if (!files.length) return;
+    e.preventDefault();
+    const { accepted, problem } = checkImages(
+      pasted.map((p) => p.file),
+      files,
+    );
+    setPasteProblem(problem);
+    setPasted((have) => [...have, ...accepted.map((file) => ({ file, url: URL.createObjectURL(file) }))]);
+  };
+  const forget = (p: Pasted) => {
+    URL.revokeObjectURL(p.url);
+    setPasted((have) => have.filter((x) => x !== p));
+    setPasteProblem(null);
+  };
   const send = () =>
     action.run(async () => {
       void stop.run(async () => {});
-      const view = await api<ThreadView>(threadId === null ? "/api/threads" : `/api/threads/${threadId}/messages`, { body: { message: text } });
+      const images = await Promise.all(pasted.map(async (p) => ({ type: p.file.type, data: await toBase64(p.file) })));
+      const view = await api<ThreadView>(threadId === null ? "/api/threads" : `/api/threads/${threadId}/messages`, {
+        body: images.length ? { message: text, images } : { message: text },
+      });
       setText("");
+      for (const p of pasted) URL.revokeObjectURL(p.url);
+      setPasted([]);
       onSent({ threadId: view.thread.id, created: threadId === null, messageId: Math.max(0, ...view.messages.map((m) => m.id)) });
     });
   return (
@@ -327,18 +356,32 @@ export function Composer({
           )}
         </div>
       )}
+      {pasted.length > 0 && (
+        <div className="pasted-images">
+          {pasted.map((p) => (
+            <span key={p.url} className="pasted-image">
+              <img src={p.url} alt="Pasted image to send" />
+              <button type="button" aria-label="Remove image" title="Remove image" onClick={() => forget(p)}>
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
       <MentionInput
         value={text}
         onChange={setText}
         onSubmit={() => void send()}
+        onPaste={pasteImages}
+        extraToSend={pasted.length > 0}
         label="Message the watchman"
         placeholder="Message the watchman"
         disabled={action.busy}
         autoFocus={!touch}
       />
-      {(action.error || stop.error) && (
+      {(action.error || stop.error || pasteProblem) && (
         <div className="s-bell" role="alert" style={{ fontSize: 13, marginTop: 6 }}>
-          {action.error ?? stop.error}
+          {action.error ?? stop.error ?? pasteProblem}
         </div>
       )}
     </div>

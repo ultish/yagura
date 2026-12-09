@@ -30,6 +30,7 @@ export * from "./status.js";
 export * from "./engine.js";
 export * from "./audit.js";
 export * from "./lock.js";
+export * from "./images.js";
 export * from "./threads.js";
 export * from "./spec.js";
 export * from "./proposal.js";
