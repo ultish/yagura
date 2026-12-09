@@ -5,6 +5,7 @@ import { modelName, sha, spend, tokens } from "../lib/format";
 import { type Group, groupOf, isBuild, jobName, latestAttempt, openGateFor, statusLine, unitActions } from "../lib/units";
 import { Inline } from "../lib/markdown";
 import { Beacons } from "../scene/Beacons";
+import { AskWatch } from "../ui/AskWatch";
 import { Link } from "../ui/Link";
 import { PageHead } from "../ui/PageHead";
 import { NoteForm, Row, useAction } from "../ui/rows";
@@ -267,6 +268,7 @@ export function Project({ id }: { id: string }) {
             </button>
           </div>
         </div>
+        <AskWatch key={p.id} projectId={p.id} originThreadId={d.originThreadId} />
       </PageHead>
       <section style={{ padding: "2px 36px 8px", display: "flex", flexDirection: "column", gap: 10 }}>
         {andon && (

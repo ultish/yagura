@@ -629,6 +629,9 @@ describe("watchman API", () => {
 
     const applied = await talkApp.request(`/api/proposals/${view.proposals[0]!.id}/apply`, { method: "POST", headers: auth });
     expect(((await applied.json()) as { result: { projects: string[] } }).result.projects).toEqual(["proto-a", "proto-b"]);
+    const origin = async (id: string) =>
+      ((await (await talkApp.request(`/api/projects/${id}`, { headers: auth })).json()) as { originThreadId: number | null }).originThreadId;
+    expect(await origin("proto-a")).toBe(thread.id);
     const found = (await (await talkApp.request("/api/search?q=prototype", { headers: auth })).json()) as { kind: string; messageId?: number }[];
     expect(found).toEqual([expect.objectContaining({ kind: "message", messageId: 1 })]);
 
@@ -641,6 +644,27 @@ describe("watchman API", () => {
     expect(view.messages.at(-1)).toMatchObject({ role: "system", body: expect.stringMatching(/^New session/) });
     expect(view.messages.filter((m) => m.role === "human").map((m) => m.body)).toEqual(["prototype a chain", "and?"]);
     expect((await talkApp.request(`/api/threads/${thread.id}/clear`, { method: "POST", headers: auth })).status).toBe(200);
+  });
+
+  it("finds a project's mentions through its units, and gives a project no conversation made no origin", async () => {
+    addRepo(db, { id: "r", url: "file:///r", defaultBranch: "main" });
+    for (const id of ["shop", "shop-two"]) addProject(db, { id, name: id, goal: "g", predicate: "x", repos: ["r" as RepoId] });
+    addUnit(db, {
+      projectId: "shop" as ProjectId,
+      type: "work",
+      repoId: "r" as RepoId,
+      goal: "g",
+      acceptance: ["a"],
+      timeboxSeconds: 60,
+      maxAttempts: 2,
+    });
+    const thread = createThread(db, { title: "t", autonomy: "propose" });
+    addMessage(db, { threadId: thread.id, role: "human", body: "how is @shop/U1 going?" });
+    addMessage(db, { threadId: thread.id, role: "human", body: "and @shop-two?" });
+    const app = createApp({ db, boot, token: "secret" });
+    const hits = (await (await app.request("/api/mentions/shop/messages", { headers: auth })).json()) as { body: string }[];
+    expect(hits.map((h) => h.body)).toEqual(["how is @shop/U1 going?"]);
+    expect(await (await app.request("/api/projects/shop", { headers: auth })).json()).toMatchObject({ originThreadId: null, threads: [thread.id] });
   });
 
   describe("cancelling a queued message", () => {

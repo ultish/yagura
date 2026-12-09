@@ -22,6 +22,7 @@ import {
   readTurnCalls,
   logTimesPath,
   threadsForProject,
+  projectOrigin,
   transitionUnit,
   messagesMentioning,
   suggestMentions,
@@ -331,6 +332,7 @@ export function createApp(opts: ServerOptions): Hono {
       repos: projectRepos(db, id),
       units: listUnits(db, id).map((u) => unitView(db, u)),
       threads: threadsForProject(db, id),
+      originThreadId: projectOrigin(db, id),
       deps: listDeps(db, id),
       elsewhere: listDeps(db, id).flatMap((d) => {
         const on = getUnit(db, d.dependsOn);
