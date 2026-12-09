@@ -17,6 +17,7 @@ import { roleOf } from "../lib/units";
 import { RoleLabel } from "../ui/RoleIcon";
 import { clock, duration, modelName, tokens, when } from "../lib/format";
 import { Inline, Markdown } from "../lib/markdown";
+import { SendTextarea } from "../ui/SendTextarea";
 import { byTime, type TimeOrder } from "../lib/sort";
 import { buildTimeline, type Step } from "../lib/timeline";
 import { OrderToggle, useTimeOrder } from "../ui/OrderToggle";
@@ -64,17 +65,20 @@ const STEER_STATE: Record<Steer["state"], string> = {
   undelivered: "not read",
 };
 
-function SteerBox({ attemptId }: { attemptId: number }) {
+export function SteerBox({ attemptId }: { attemptId: number }) {
   const [text, setText] = useState("");
   const steers = useApi<Steer[]>(`/api/attempts/${attemptId}/steers`, { poll: 2000 });
   const action = useAction();
   const open = (steers.data ?? []).filter((s) => s.state !== "delivered");
-  const send = () =>
-    action.run(async () => {
+  const canSend = !action.busy && text.trim().length > 0;
+  const send = () => {
+    if (!canSend) return;
+    void action.run(async () => {
       await api(`/api/attempts/${attemptId}/steer`, { body: { message: text } });
       setText("");
       steers.reload();
     });
+  };
   return (
     <div className="steer-box">
       {open.map((s) => (
@@ -83,27 +87,29 @@ function SteerBox({ attemptId }: { attemptId: number }) {
           {s.reason && <span> ({s.reason})</span>}: {s.body}
         </div>
       ))}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (text.trim()) void send();
-        }}
-        style={{ display: "flex", gap: 8 }}
-      >
-        <label htmlFor="steer" className="sr-only">
-          Tell the agent something
-        </label>
-        <input
-          id="steer"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Tell the agent something; it reads it after its current step"
-          style={{ flexGrow: 1, minWidth: 0, background: "var(--bg)", border: "1px solid var(--btnline)", borderRadius: 4, padding: "8px 10px" }}
-        />
-        <button className="btn sm lamp" type="submit" disabled={action.busy || !text.trim()}>
+      <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+        <div style={{ flexGrow: 1, minWidth: 0 }}>
+          <label htmlFor="steer" className="sr-only">
+            Tell the agent something
+          </label>
+          <SendTextarea
+            id="steer"
+            value={text}
+            readOnly={action.busy}
+            aria-busy={action.busy}
+            aria-describedby="steer-hint"
+            onChange={(e) => setText(e.target.value)}
+            onSend={send}
+            placeholder="Tell the agent something"
+          />
+        </div>
+        <button className="btn lamp" type="button" disabled={!canSend} onClick={send} style={{ height: 44 }}>
           Send
         </button>
-      </form>
+      </div>
+      <div id="steer-hint" className="mono muted" style={{ fontSize: 11.5 }}>
+        It reads this after its current step · Enter sends · Shift+Enter for a new line
+      </div>
       {action.error && <div className="s-bell">{action.error}</div>}
     </div>
   );
@@ -147,7 +153,7 @@ function StepRow({ step, start, live }: { step: Step; start: number | null; live
       return wrap(
         <div className="steer-said">
           <span className="mono">you</span>
-          <Markdown text={step.text} />
+          <Markdown text={step.text} breaks />
         </div>,
       );
     case "final":
