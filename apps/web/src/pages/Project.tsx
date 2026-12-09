@@ -122,9 +122,9 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
               </button>
             )}
             {running && (
-              <button className="btn" type="button" onClick={() => navigate(`/a/${running.id}`)}>
+              <Link className="btn as-button" to={`/a/${running.id}`}>
                 Watch
-              </button>
+              </Link>
             )}
             {can.includes("stop") && (
               <button className="btn" type="button" onClick={() => setStopping(true)}>

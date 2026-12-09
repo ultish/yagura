@@ -59,6 +59,7 @@ interface ProposalBody {
     units?: ProposedUnit[];
   }[];
   amend?: { project: string; units: ProposedUnit[] }[];
+  spec?: { project: string; section: string; body: string | null }[];
 }
 
 function Outcome({ result }: { result: unknown }) {
@@ -166,6 +167,12 @@ function ProposalCard({ p, onEdit }: { p: Proposal & { routes?: Record<string, {
         {body.amend?.map((a) => (
           <li key={`a${a.project}`}>
             <ProposedUnits units={a.units} prefix={a.project} />
+          </li>
+        ))}
+        {body.spec?.map((e) => (
+          <li key={`s${e.project}${e.section}`}>
+            {e.project} spec, {e.body === null ? "delete section" : "section"} <b>{e.section}</b>
+            {e.body !== null && <pre style={{ whiteSpace: "pre-wrap", margin: "4px 0 0" }}>{e.body}</pre>}
           </li>
         ))}
       </ul>
