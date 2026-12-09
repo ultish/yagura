@@ -122,6 +122,7 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
           enabled: setting("work.resume_on_rejection"),
           canResume: adapter.canResume,
           maxContext: setting("work.resume_max_context"),
+          windows: setting("model.context_windows"),
         })
       : { resume: null, fresh: null };
   const from = choice.resume;

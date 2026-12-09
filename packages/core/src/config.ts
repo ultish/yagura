@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { z } from "zod";
 import type { EnvironmentId, ProjectId, RepoId, SettingScope } from "./domain.js";
+import { parseContextWindow } from "./resume.js";
 import { now, type Db } from "./store.js";
 
 export interface Bootstrap {
@@ -177,6 +178,10 @@ export const SETTINGS = {
     .max(1)
     .default(0.6)
     .describe("Start fresh instead when the rejected session used more than this share of its context window"),
+  "model.context_windows": z
+    .array(z.string().refine((e) => parseContextWindow(e) !== null, "use pattern=tokens, e.g. my-model-*=500000"))
+    .default([])
+    .describe("Context window sizes by model: pattern=tokens, * matches any text. A model matching none is guessed: 1M if its name has 1m, else 200k"),
   max_attempts: z.number().int().positive().default(2).describe("Tries a unit gets before it blocks"),
   "git.author_name": z.string().default("yagura").describe("Author name on landed commits"),
   "git.author_email": z.string().default("yagura@localhost").describe("Author email on landed commits"),
@@ -255,6 +260,7 @@ export const SETTING_LAYERS: Record<SettingKey, readonly OverrideScope[]> = {
   "project.budget_hours": P,
   "project.budget_usd": P,
   "work.resume_max_context": PR,
+  "model.context_windows": PR,
   max_attempts: PR,
   "git.author_name": PR,
   "git.author_email": PR,
