@@ -3301,3 +3301,53 @@ input:not([type="checkbox"], [type="radio"]) {
     padding-inline-end: var(--ask-w);
   }
 }
+
+.unit-notes {
+  margin-top: 14px;
+  border-top: 1px solid var(--line2);
+  padding-top: 12px;
+}
+.unit-notes label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.unit-notes textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 4.5em;
+  resize: vertical;
+  background: var(--bg);
+  border: 1px solid var(--btnline);
+  border-radius: 4px;
+  padding: 7px 10px;
+}
+.unit-notes-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.unit-notes p {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+.unit-notes-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.unit-notes-list pre {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.unit-notes-state {
+  font-size: 12px;
+  color: var(--muted, inherit);
+}

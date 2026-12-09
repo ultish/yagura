@@ -12,6 +12,7 @@ import { commitAll, git } from "./git.js";
 import type { HarnessAdapter } from "./harness/adapter.js";
 import { parseClaudeLine } from "./harness/claude.js";
 import { askLead, pendingWake, runLeadRound, type LeadTrigger } from "./lead.js";
+import { addDeveloperNote, notesForBrief, unreadNotes } from "./notes.js";
 import { layout } from "./paths.js";
 import { getRecord } from "./records.js";
 import {
@@ -19,6 +20,7 @@ import {
   addRepo,
   addUnit,
   answerGate,
+  createAttempt,
   getUnit,
   lastTransition,
   listAttempts,
@@ -185,6 +187,30 @@ describe("the unit lead", () => {
     expect(posted).toEqual([
       `\u{1F9ED} **yagura unit lead** · A${lead.agentNo}\n\nThanks, the worker is on it.\n\n<!-- yagura -->\n<!-- yagura-reply:lead-${lead.id} -->`,
     ]);
+  });
+
+  it("reads the developer's note in its brief as a correction that overrides the unit, and deciding on it lets the unit land", async () => {
+    process.env.FAKE_LEAD = "reply";
+    const id = unit();
+    for (const to of ["building", "judging"] as const) transitionUnit(db, id, to);
+    const judge = createAttempt(db, id, "claude", null);
+    db.prepare("UPDATE attempts SET role = 'judge', state = 'handed_off' WHERE id = ?").run(judge.id);
+    notesForBrief(db, id, judge.id);
+    transitionUnit(db, id, "ready");
+    const note = "The command is `pnpm run codegen`,\nnot `generate`.";
+    addDeveloperNote(db, getUnit(db, id), note, () => true);
+    expect(unreadNotes(db, getUnit(db, id))).toHaveLength(1);
+    const wake = pendingWake(db, getUnit(db, id))!;
+    expect(wake.trigger).toBe("developer");
+    await runLeadRound(ctx, id, wake);
+    const lead = listAttempts(db, id).at(-1)!;
+    const brief = readFileSync(layout(ctx.boot).brief(project, 1, lead.n), "utf8");
+    expect(brief).toContain(`## THE DEVELOPER'S NOTES`);
+    expect(brief).toContain("override the goal, acceptance and context where they conflict");
+    expect(brief).toContain(`\n${note}\n`);
+    expect(decided(id)).toBe("reply");
+    expect(unreadNotes(db, getUnit(db, id))).toEqual([]);
+    expect(pendingWake(db, getUnit(db, id))).toBeNull();
   });
 
   it("asks the developer, waits for the answer, and is woken again with it", async () => {

@@ -7,6 +7,7 @@ import type { Repo, Sha, Unit, UnitId } from "./domain.js";
 import { forgeFor, getMergeRequest, recordMergeStatus } from "./forge.js";
 import { gateResolved } from "./gates.js";
 import { pendingWake, recordNewComments } from "./lead.js";
+import { unreadNotes } from "./notes.js";
 import { ensureMirror, git, resolveRef } from "./git.js";
 import { layout } from "./paths.js";
 import type { WorkerRound } from "./resume.js";
@@ -112,6 +113,7 @@ export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ rep
       return null;
     }
   }
+  if (unreadNotes(db, unit).length) return null;
   if (head !== unit.approvedSha) {
     transitionUnit(db, unit.id, "judging", { reason: `the branch moved past the approved head ${unit.approvedSha?.slice(0, 10)} to ${head.slice(0, 10)}` });
     return null;

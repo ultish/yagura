@@ -16,6 +16,7 @@ import { layout } from "./paths.js";
 import { runWorkerRound, type RunContext } from "./runner.js";
 import { setValue } from "./envvalues.js";
 import { setAnswers } from "./actions.js";
+import { addDeveloperNote } from "./notes.js";
 import { getRecord } from "./records.js";
 import {
   addEnvironment,
@@ -132,6 +133,26 @@ describe("runWorkerRound", () => {
     expect(await git(["diff", "--name-only", attempt.baseSha!, "HEAD"], { cwd: attempt.worktreePath! })).toBe("app/orders.py");
     expect(await git(["status", "--porcelain"], { cwd: attempt.worktreePath! })).toBe("");
     expect(readFileSync(paths.leftovers(project, 1, 1), "utf8")).toContain("app/notes.txt");
+  });
+
+  it("gives the worker the developer's notes verbatim, as corrections that override the unit", async () => {
+    process.env.FAKE_MODE = "success";
+    const unit = addUnit(db, {
+      projectId: project,
+      type: "work",
+      repoId: "testbed" as RepoId,
+      goal: "run `pnpm run generate`",
+      acceptance: ["a"],
+      timeboxSeconds: 60,
+      maxAttempts: 2,
+    });
+    const note = "It is `pnpm run codegen`,\n\nnot generate.";
+    addDeveloperNote(db, getUnit(db, unit.id), note, () => true);
+    const attempt = await startRound(unit.id);
+    const brief = readFileSync(layout(boot).brief(project, unit.seq, attempt.n), "utf8");
+    expect(brief).toContain("## THE DEVELOPER'S NOTES\n");
+    expect(brief).toContain("override the goal, acceptance and context where they conflict");
+    expect(brief).toContain(`\n---\n${note}\n---\n`);
   });
 
   it("gives the agent the environment's values with their notes", async () => {

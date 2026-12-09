@@ -623,6 +623,21 @@ export function addUnitNote(db: Db, unitId: UnitId, note: string): void {
   recordEvent(db, "unit.note", { projectId: row.project_id, unitId }, { note });
 }
 
+export function insertDeveloperNote(
+  db: Db,
+  unit: Pick<Unit, "id" | "projectId">,
+  body: string,
+  fields: { route: string; steer_id?: number; attempt_id?: number; reason?: string },
+): number {
+  const id = Number(
+    db
+      .prepare("INSERT INTO developer_notes (unit_id, body, route, steer_id, attempt_id, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(unit.id, body, fields.route, fields.steer_id ?? null, fields.attempt_id ?? null, fields.reason ?? null, now()).lastInsertRowid,
+  );
+  recordEvent(db, "unit.developer_note", { projectId: unit.projectId, unitId: unit.id }, { note: id, route: fields.route });
+  return id;
+}
+
 export function listProjects(db: Db): Project[] {
   return (db.prepare("SELECT id FROM projects ORDER BY created_at").all() as { id: ProjectId }[]).map((r) => getProject(db, r.id));
 }
@@ -784,7 +799,7 @@ export function retryUnit(db: Db, unitId: UnitId, note: string): void {
     if (andonReason) setAndon(db, unit.projectId, null);
     return;
   }
-  if (note) addUnitNote(db, unit.id, `The developer: ${note}`);
+  if (note.trim()) insertDeveloperNote(db, unit, note, { route: "saved" });
   bumpMaxAttempts(db, unit.id, listAttempts(db, unit.id).filter((a) => a.role === "worker").length + 1);
   transitionUnit(db, unit.id, "waiting", { by: "developer", reason });
 }

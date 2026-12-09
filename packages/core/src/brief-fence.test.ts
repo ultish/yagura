@@ -8,6 +8,7 @@ describe("renderBrief with a fenced block", () => {
   const brief = {
     goal: `Write:\n\`\`\`yaml\n${YAML}\n\`\`\``,
     acceptance: ["ok"],
+    notes: [],
     context: ["why", `the file\n\`\`\`yaml\n${YAML}\n\`\`\``],
     repo: { id: "r", worktree: "/w", branch: "b", baseSha: "abc" },
     readonly: [],

@@ -41,6 +41,26 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 9, sql: "ALTER TABLE repos ADD COLUMN path TEXT NOT NULL DEFAULT ''; UPDATE repos SET path = 'repos/' || id;" },
   // A message the developer took back to edit. The row stays because its turn refers to it, and so that its id is never given to a later message.
   { version: 10, sql: "ALTER TABLE thread_messages ADD COLUMN withdrawn_at TEXT;" },
+  // What the developer told a unit's agents in their own words, apart from the notes yagura writes itself; and which of them each agent's brief carried.
+  {
+    version: 11,
+    sql: `CREATE TABLE developer_notes (
+  id INTEGER PRIMARY KEY,
+  unit_id INTEGER NOT NULL REFERENCES units (id),
+  body TEXT NOT NULL,
+  route TEXT NOT NULL CHECK (route IN ('saved', 'steer', 'lead', 'lead-busy')),
+  steer_id INTEGER REFERENCES steers (id),
+  attempt_id INTEGER REFERENCES attempts (id),
+  reason TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX developer_notes_unit ON developer_notes (unit_id);
+CREATE TABLE attempt_notes (
+  attempt_id INTEGER NOT NULL REFERENCES attempts (id),
+  note_id INTEGER NOT NULL REFERENCES developer_notes (id),
+  PRIMARY KEY (attempt_id, note_id)
+);`,
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1)?.version ?? 1;
