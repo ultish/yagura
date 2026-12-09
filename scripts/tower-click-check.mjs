@@ -115,12 +115,12 @@ const open = async (projects) => {
   }));
   await send("Page.navigate", { url: "about:blank" });
   await send("Page.navigate", { url: `${origin}/` });
-  await until("the towers", () => evaluate(`document.querySelectorAll("g[role=link]").length === ${projects.length} && document.fonts.status === "loaded"`));
+  await until("the towers", () => evaluate(`document.querySelectorAll("svg a").length === ${projects.length} && document.fonts.status === "loaded"`));
   await sleep(500);
 };
 const goHome = async (count) => {
   await evaluate(`history.back()`);
-  await until("home again", () => evaluate(`location.pathname === "/" && document.querySelectorAll("g[role=link]").length === ${count}`));
+  await until("home again", () => evaluate(`location.pathname === "/" && document.querySelectorAll("svg a").length === ${count}`));
 };
 
 // Points in tower units (the drawing's own coordinates) where nothing is painted.
@@ -136,12 +136,12 @@ const gaps = {
 // Points in scene units below the tower's base, clear of both text lines.
 const below = { "between the base and the name": [-30, 3] };
 
-const points = (gapList, belowList) => `(() => [...document.querySelectorAll("g[role=link]")].map((link) => {
+const points = (gapList, belowList) => `(() => [...document.querySelectorAll("svg a")].map((link) => {
   const tower = link.querySelector("g[transform]");
   const [, tx, ty, s] = tower.getAttribute("transform").match(/translate\\(([\\d.-]+) ([\\d.-]+)\\) scale\\(([\\d.]+)\\)/).map(Number);
   const svg = link.ownerSVGElement;
   const screen = (x, y) => { const p = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM()); return [p.x, p.y]; };
-  const spacing = 1440 / document.querySelectorAll("g[role=link]").length;
+  const spacing = 1440 / document.querySelectorAll("svg a").length;
   const all = [
     ...Object.entries(${JSON.stringify(gapList)}).map(([where, [x, y]]) => [where, x * s, y * s]),
     ...Object.entries(${JSON.stringify(belowList)}).map(([where, [x, y]]) => [where, x * s, y]),
@@ -151,19 +151,19 @@ const points = (gapList, belowList) => `(() => [...document.querySelectorAll("g[
 
 const at = (x, y) => `(() => {
   const el = document.elementFromPoint(${x}, ${y});
-  return { hit: el?.closest("g[role=link]")?.getAttribute("aria-label").split(":")[0] ?? null, cursor: el && getComputedStyle(el).cursor };
+  return { hit: el?.closest("svg a")?.getAttribute("aria-label").split(":")[0] ?? null, cursor: el && getComputedStyle(el).cursor };
 })()`;
 
 // Every screen pixel (step 3) that opens a tower must lie in that tower's own footprint or on its own text.
 const strays = `(() => {
-  const links = [...document.querySelectorAll("g[role=link]")];
+  const links = [...document.querySelectorAll("svg a")];
   const svg = links[0].ownerSVGElement;
   const box = svg.getBoundingClientRect();
   const inverse = svg.getScreenCTM().inverse();
   const found = {};
   for (let y = Math.max(0, box.top - 60); y < box.bottom + 20; y += 3)
     for (let x = box.left; x < box.right; x += 3) {
-      const link = document.elementFromPoint(x, y)?.closest("g[role=link]");
+      const link = document.elementFromPoint(x, y)?.closest("svg a");
       if (!link) continue;
       const [, tx, ty, s] = link.querySelector("g[transform]").getAttribute("transform").match(/translate\\(([\\d.-]+) ([\\d.-]+)\\) scale\\(([\\d.]+)\\)/).map(Number);
       const p = new DOMPoint(x, y).matrixTransform(inverse);
@@ -179,7 +179,7 @@ let checked = 0;
 for (const [scene, projects] of Object.entries(scenes)) {
   await open(projects);
   const clip = await evaluate(
-    `(() => { const r = document.querySelector("g[role=link]").ownerSVGElement.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height, scale: 1 }; })()`,
+    `(() => { const r = document.querySelector("svg a").ownerSVGElement.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height, scale: 1 }; })()`,
   );
   const shot = await send("Page.captureScreenshot", { format: "png", clip });
   writeFileSync(join(out, `scene-${scene}.png`), Buffer.from(shot.data, "base64"));
@@ -214,7 +214,7 @@ const press = async (key, code, windowsVirtualKeyCode, text) => {
   await send("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode, text });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode });
 };
-const focused = `document.activeElement?.closest("g[role=link]")?.getAttribute("aria-label").split(":")[0] ?? null`;
+const focused = `document.activeElement?.closest("svg a")?.getAttribute("aria-label").split(":")[0] ?? null`;
 for (let i = 0; i < 40 && !(await evaluate(focused)); i++) await press("Tab", "Tab", 9);
 await press("Tab", "Tab", 9);
 const name = await evaluate(focused);
