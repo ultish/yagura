@@ -1,6 +1,7 @@
 import { debug } from "./debug.js";
 import { stopAttempt, type RunContext } from "./agent.js";
 import { resolveSetting } from "./config.js";
+import { closeDroppedRequest, closeDue } from "./drop.js";
 import { TERMINAL_STATES, isBuild, type EnvironmentId, type Project, type ProjectId, type Unit, type UnitId } from "./domain.js";
 import { layout } from "./paths.js";
 import { projectSkillChecks } from "./skills.js";
@@ -84,6 +85,7 @@ export class Engine {
   private lastRevertScan = 0;
   private readonly issuesPolledAt = new Map<string, number>();
   private readonly tagTriedAt = new Map<UnitId, number>();
+  private readonly closeTriedAt = new Map<UnitId, number>();
   private readonly tagConflicts = new Set<UnitId>();
   private readonly readyCheckedAt = new Map<UnitId, number>();
   private readonly basePolledAt = new Map<string, number>();
@@ -130,6 +132,12 @@ export class Engine {
 
   private recoverCrashed(unitId: UnitId, e: unknown): void {
     const unit = getUnit(this.db, unitId);
+    // A round that outlives its unit's drop fails on whatever it tries next; its result is of no use to anyone.
+    if (unit.state === "dropped") {
+      for (const a of listAttempts(this.db, unitId))
+        if (a.state === "running" || a.state === "queued") updateAttempt(this.db, a.id, { state: "stopped", endedAt: now() });
+      return;
+    }
     recordEvent(this.db, "engine.error", { projectId: unit.projectId, unitId }, { error: e instanceof Error ? e.message : String(e) });
     for (const a of listAttempts(this.db, unitId))
       if (a.state === "running" || a.state === "queued") updateAttempt(this.db, a.id, { state: "failed", endedAt: now(), failureMode: "harness-error" });
@@ -288,6 +296,22 @@ export class Engine {
           }
         },
         (e) => this.log(`✗ tag ${project.id}/U${u.seq}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`),
+        true,
+      );
+    }
+  }
+
+  private closes(project: Project): void {
+    const poll = resolveSetting(this.db, "forge.poll_seconds").value * 1000;
+    for (const u of listUnits(this.db, project.id)) {
+      const key = `close:${u.id}`;
+      if (!closeDue(this.db, u) || this.inflight.has(key) || Date.now() - (this.closeTriedAt.get(u.id) ?? 0) < poll) continue;
+      this.closeTriedAt.set(u.id, Date.now());
+      this.start(
+        key,
+        `close the pull request of ${project.id}/U${u.seq}`,
+        () => closeDroppedRequest(this.db, u.id),
+        (e) => this.log(`✗ close ${project.id}/U${u.seq}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`),
         true,
       );
     }
@@ -466,6 +490,7 @@ export class Engine {
     for (const project of this.scope()) {
       this.retro(project);
       this.tags(project);
+      this.closes(project);
     }
     if (!this.opts.projectId)
       for (const u of await scheduleUpkeep(this.db, this.ctx.boot).catch((e: unknown) => {

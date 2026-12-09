@@ -6,6 +6,7 @@ import { attemptRecorder, runAgentSession, write, type RunContext } from "./agen
 import { checkoutUnit } from "./branch.js";
 import { removeCheckout } from "./cleanup.js";
 import { resolveSetting } from "./config.js";
+import { isDropped } from "./drop.js";
 import type { Attempt, Sha, Unit, UnitId } from "./domain.js";
 import { baseWorktree, listEvidenceRuns } from "./evidence.js";
 import { classifyFailure, ensureRecorded, sessionReport } from "./finish.js";
@@ -202,6 +203,10 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
   const diff = await git(["diff", "--stat", "--patch", "--no-color", diffBase, head], { gitDir: mirror });
   const decisions = threadsForProject(db, project.id).flatMap((t) => listDecisions(db, t, { activeOnly: true }).map((d) => `D${d.id}: ${d.text}`));
 
+  if (isDropped(db, unit.id)) {
+    await removeCheckouts(db, refs, checkout);
+    return;
+  }
   const attempt = createAttempt(db, unit.id, harnessId, setting("role.judge.model"));
   const brief = renderJudgeBrief({
     unit: `${project.id}/U${unit.seq}`,
@@ -249,7 +254,12 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
       logPath: reminder ? paths.log(project.id, unit.seq, attempt.n).replace(/\.jsonl$/, ".resume.jsonl") : paths.log(project.id, unit.seq, attempt.n),
     });
   const first = await judge(brief, undefined);
-  const session = await ensureRecorded(db, attempt.id, role, first, (prompt, sessionId) => judge(prompt, sessionId, true));
+  const session = isDropped(db, unit.id) ? first : await ensureRecorded(db, attempt.id, role, first, (prompt, sessionId) => judge(prompt, sessionId, true));
+  if (isDropped(db, unit.id)) {
+    updateAttempt(db, attempt.id, { state: "stopped", endedAt: now(), exitCode: session.exitCode });
+    await removeCheckouts(db, { ...refs, attemptId: attempt.id }, checkout);
+    return;
+  }
   write(paths.handoff(project.id, unit.seq, attempt.n), sessionReport(first, session) ?? "");
   const verdict = getRecord(db, attempt.id, "judge");
   const mode = verdict

@@ -3110,6 +3110,14 @@ input:not([type="checkbox"], [type="radio"]) {
   margin: 0 0 8px;
   line-height: 1.5;
 }
+.confirm-text input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+}
 .confirm-actions {
   display: flex;
   justify-content: flex-end;

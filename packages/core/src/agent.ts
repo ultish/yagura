@@ -153,7 +153,7 @@ export async function runAgentSession(ctx: RunContext, s: SessionSpec): Promise<
     s.recorder.limited(until);
     const resumed = await waitOutHold(ctx.db, s.adapter.id, () => s.recorder.stopRequested?.() ?? false);
     s.recorder.limited(null);
-    if (!resumed) {
+    if (!resumed || s.recorder.stopRequested?.()) {
       const missing = s.recorder.finished(skills);
       return { ...once.result, skills, missingSkills: missing };
     }

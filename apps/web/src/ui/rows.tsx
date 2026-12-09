@@ -1,3 +1,4 @@
+import { DropButton } from "./DropButton";
 import { useState, type ReactNode } from "react";
 import { api, navigate, useNow, type BellItem } from "../api";
 import { gateOptionLabel, ifUnanswered } from "../lib/gates";
@@ -219,14 +220,7 @@ export function BellRow({ item, showProject }: { item: BellItem; showProject: bo
               <button className="btn" type="button" onClick={() => setRetrying(true)}>
                 Retry with a note
               </button>
-              <button
-                className="btn"
-                type="button"
-                disabled={action.busy}
-                onClick={() => action.run(() => api(`/api/projects/${item.projectId}/units/${item.unit.seq}/cancel`, { body: {} }))}
-              >
-                Cancel
-              </button>
+              <DropButton projectId={item.projectId} seq={item.unit.seq} agent={null} />
             </>
           )
         }
