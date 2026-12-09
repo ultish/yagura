@@ -62,7 +62,7 @@ beforeEach(() => {
   });
   transitionUnit(db, unit.id, "building");
   const attempt = createAttempt(db, unit.id, "claude", null);
-  updateAttempt(db, attempt.id, { state: "running", pid: 999999 });
+  updateAttempt(db, attempt.id, { state: "running", pid: 999999, role: "worker" });
   const log = layout(boot).log(project, unit.seq, attempt.n);
   mkdirSync(dirname(log), { recursive: true });
   writeFileSync(
