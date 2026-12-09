@@ -77,8 +77,12 @@ export function parseClaudeLine(line: string): HarnessEvent[] {
       }));
   }
 
-  if (o.type === "result")
+  // The result's last iteration is the final request's size, for endpoints that report input usage nowhere else.
+  if (o.type === "result") {
+    const iterations = (o.usage as { iterations?: Usage[] } | undefined)?.iterations;
+    const contextTokens = iterations?.length ? inputTokens(iterations[iterations.length - 1]!) : 0;
     return [
+      ...(contextTokens ? [{ kind: "usage" as const, outputTokens: 0, contextTokens }] : []),
       {
         kind: "final",
         text: typeof o.result === "string" ? o.result : "",
@@ -87,6 +91,7 @@ export function parseClaudeLine(line: string): HarnessEvent[] {
         costUsd: typeof o.total_cost_usd === "number" ? o.total_cost_usd : null,
       },
     ];
+  }
 
   if (o.type === "rate_limit_event") return [limitEvent(o.rate_limit_info as RateLimitInfo | undefined, false)];
 
