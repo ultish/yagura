@@ -7,6 +7,7 @@ import { Inline } from "../lib/markdown";
 import { Beacons } from "../scene/Beacons";
 import { Project } from "../pages/Project";
 import { Row } from "./rows";
+import { readFileSync } from "node:fs";
 
 const page = vi.hoisted(() => ({ data: null as unknown }));
 vi.mock("../api", async (original) => ({
@@ -102,6 +103,38 @@ describe("the beacon diagram", () => {
       followsLikeALink(a, a.getAttribute("href")!);
     }
     expect(host.querySelector("a a")).toBeNull();
+  });
+});
+
+describe("the beacon diagram's pulse", () => {
+  const worker = { id: 7, role: "worker", state: "running", startedAt: "2026-01-01T00:00:00Z" };
+  const diagram = (units: object[]) =>
+    ({
+      project: { id: "p" },
+      repos: [{ id: "r", defaultBranch: "main" }],
+      units,
+      deps: [],
+      gates: [],
+      waiting: [],
+      elsewhere: [],
+      lastLanded: null,
+    }) as unknown as ProjectDetail;
+  const unit = (id: number, state: string, attempts: object[] = []) => ({ id, seq: id, type: "work", state, repoId: "r", title: `Unit ${id}`, attempts });
+
+  it("rings the beacon of a unit that is being worked on, and no other", () => {
+    render(
+      createElement(Beacons, {
+        d: diagram([unit(1, "building", [worker]), unit(2, "waiting"), unit(3, "merged", [{ ...worker, id: 8, state: "succeeded" }])]),
+        now: 0,
+      }),
+    );
+    expect(host.querySelectorAll("circle.statemap-pulse")).toHaveLength(1);
+  });
+
+  it("stops under reduced motion, like the unit page's pulse", () => {
+    const css = readFileSync("src/theme.css", "utf8");
+    const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
+    expect(reduced.slice(0, reduced.indexOf("}")).includes(".statemap-pulse")).toBe(true);
   });
 });
 
