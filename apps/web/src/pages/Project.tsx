@@ -174,6 +174,36 @@ function ProjectGates({ d }: { d: ProjectDetail }) {
   );
 }
 
+const RECENT_THREADS = 6;
+
+function Conversations({ threads }: { threads: number[] }) {
+  const [all, setAll] = useState(false);
+  if (!threads.length) return null;
+  const newest = threads.toReversed();
+  const shown = all ? newest : newest.slice(0, RECENT_THREADS);
+  return (
+    <nav aria-label="Conversations" className="mono" style={{ fontSize: 12, display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px 14px" }}>
+      <span className="muted">conversations</span>
+      {shown.map((t) => (
+        <Link key={t} to={`/talk/${t}`}>
+          thread {t}
+        </Link>
+      ))}
+      {threads.length > RECENT_THREADS && (
+        <button
+          type="button"
+          className="mono"
+          aria-expanded={all}
+          onClick={() => setAll((v) => !v)}
+          style={{ fontSize: 12, background: "none", border: 0, padding: 0, color: "var(--amber)", cursor: "pointer" }}
+        >
+          {all ? `show latest ${RECENT_THREADS}` : `show all ${threads.length}`}
+        </button>
+      )}
+    </nav>
+  );
+}
+
 export function Project({ id }: { id: string }) {
   const now = useNow(1000);
   const { data: d, error, reload } = useApi<ProjectDetail>(`/api/projects/${id}`);
@@ -293,24 +323,13 @@ export function Project({ id }: { id: string }) {
             Planner: <Inline text={d.summary} />
           </p>
         )}
-        <div className="mono" style={{ fontSize: 12 }}>
-          {d.threads.length > 0 && (
-            <>
-              conversations:{" "}
-              {d.threads.map((t) => (
-                <Link key={t} to={`/talk/${t}`} style={{ marginRight: 10 }}>
-                  thread {t}
-                </Link>
-              ))}
-              {" · "}
-            </>
-          )}
+        <nav aria-label="Project pages" className="mono" style={{ fontSize: 12, display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px 16px" }}>
+          <span className="muted">project pages</span>
           <Link to={`/p/${d.project.id}/spec`}>spec →</Link>
-          {" · "}
           <Link to={`/p/${d.project.id}/graph`}>all units as a graph →</Link>
-          {" · "}
           <Link to={`/p/${d.project.id}/prompts`}>prompts: what its agents are told →</Link>
-        </div>
+        </nav>
+        <Conversations threads={d.threads} />
       </section>
       <Beacons d={d} now={now} />
       <section
