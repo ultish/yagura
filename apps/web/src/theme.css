@@ -581,6 +581,7 @@ textarea {
   .ring,
   .bellglow,
   .flame,
+  .statemap-pulse,
   .signal,
   .ember {
     animation: none;

@@ -31,6 +31,7 @@ function Beacon({ x, y, stage }: { x: number; y: number; stage: Stage }) {
         <g>
           <circle className="breathe" cx={x} cy={y} r="30" fill="url(#yg-lamp)" />
           <circle cx={x} cy={y} r="14" fill="none" style={{ stroke: "var(--lamp)" }} strokeOpacity=".5" />
+          <circle cx={x} cy={y} r="8.5" fill="none" style={{ stroke: "var(--lamp)" }} strokeWidth="2" className="statemap-pulse" />
           <circle className="flame" cx={x} cy={y} r="8.5" style={{ fill: "var(--lamp)" }} />
           {text("var(--amber-text)")}
         </g>
