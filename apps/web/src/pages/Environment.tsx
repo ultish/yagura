@@ -410,7 +410,7 @@ export function Environment({ id }: { id: string }) {
         </div>
         <h1 className="serif story-title">{env.name}</h1>
       </PageHead>
-      <dl className="unit-facts">
+      <dl className="unit-facts env-facts">
         <div>
           <dt>Runs on</dt>
           <dd className="mono">
