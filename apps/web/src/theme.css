@@ -845,6 +845,15 @@ textarea {
 .unit-facts > div {
   min-width: 0;
 }
+.unit-facts.env-facts {
+  top: var(--pin-h);
+  z-index: 9;
+  max-height: none;
+  padding: 12px 0;
+  border-left: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
 .unit-facts dt {
   font-size: 12px;
   letter-spacing: 0.05em;
