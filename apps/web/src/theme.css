@@ -2327,6 +2327,8 @@ svg a:hover {
 .setting-eg span {
   color: var(--amber-text);
   white-space: pre-line;
+  display: inline-block;
+  vertical-align: top;
 }
 .setting-group {
   margin-top: 8px;
