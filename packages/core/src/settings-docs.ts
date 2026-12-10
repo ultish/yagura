@@ -176,7 +176,7 @@ export const SETTING_DOCS: Record<SettingKey, SettingDoc> = {
     emptyMeans: "guess from the model name: 1M if it has 1m in it, else 200k",
     title: "Context window by model",
     help: "How many tokens of context a model has, one entry per model as name=tokens. A * matches any text, and the most specific entry wins. yagura uses it to decide whether a sent-back worker still has room to resume.",
-    example: "my-llm-*=500000",
+    example: "my-llm-*=500000\nmy-llm-small=128000\nclaude-sonnet-*=200000",
     lines: true,
     advanced: true,
   },

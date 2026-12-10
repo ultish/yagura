@@ -4,6 +4,7 @@ import { SETTING_DOCS, SETTING_GROUPS } from "./settings-docs.js";
 import { openStore, addRepo } from "./store.js";
 import { setSetting } from "./config.js";
 import type { RepoId } from "./domain.js";
+import { parseContextWindow, contextWindow } from "./resume.js";
 
 const keys = Object.keys(SETTINGS) as SettingKey[];
 
@@ -38,6 +39,14 @@ describe("setting docs", () => {
 
   it("type a list one per line only when it is a list", () => {
     for (const k of keys) if (SETTING_DOCS[k].lines) expect(Array.isArray(SETTINGS[k].parse(undefined)), k).toBe(true);
+  });
+
+  it("show model.context_windows as several valid pattern=tokens lines, where a specific entry beats a wildcard", () => {
+    const lines = SETTING_DOCS["model.context_windows"].example!.split("\n");
+    expect(lines.length).toBeGreaterThanOrEqual(3);
+    for (const l of lines) expect(parseContextWindow(l), l).not.toBeNull();
+    expect(contextWindow("my-llm-small", lines)).toBe(128000);
+    expect(contextWindow("my-llm-big", lines)).toBe(500000);
   });
 
   it("reach every global setting from the page that lists them", () => {
