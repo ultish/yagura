@@ -83,6 +83,27 @@ const post = (path: string, body: unknown) =>
   app.request(path, { method: "POST", headers: { authorization: "Bearer secret", "content-type": "application/json" }, body: JSON.stringify(body) });
 
 describe("daemon API", () => {
+  it("lists each unit waiting on an unmerged unit of another project, until it merges", async () => {
+    addProject(db, { id: "billing" as ProjectId, name: "Billing", goal: "bill", predicate: "done", repos: ["testbed" as RepoId] });
+    const on = addUnit(db, { projectId: project, type: "work", repoId: "testbed" as RepoId, goal: "x", acceptance: ["a"], timeboxSeconds: 60, maxAttempts: 2 });
+    const mine = addUnit(db, {
+      projectId: "billing" as ProjectId,
+      type: "work",
+      repoId: "testbed" as RepoId,
+      goal: "y",
+      acceptance: ["a"],
+      after: [on.id],
+      timeboxSeconds: 60,
+      maxAttempts: 2,
+    });
+    const waits = async (id: string) =>
+      ((await (await get("/api/projects")).json()) as { project: { id: string }; unitWaits: unknown[] }[]).find((p) => p.project.id === id)!.unitWaits;
+    expect(await waits("billing")).toEqual([{ seq: mine.seq, on: { projectId: project, seq: on.seq } }]);
+    expect(await waits(project)).toEqual([]);
+    for (const state of ["building", "judging", "ready", "merged"] as const) transitionUnit(db, on.id, state);
+    expect(await waits("billing")).toEqual([]);
+  });
+
   it("serves the project graph with every unit, its state, its after-edges, and its origin group", async () => {
     const second = addUnit(db, {
       projectId: project,

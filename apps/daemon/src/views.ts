@@ -3,6 +3,7 @@ import {
   listValues,
   PRESETS,
   isBuild,
+  TERMINAL_STATES,
   diffRange,
   diffFilesBetween,
   getAttempt,
@@ -71,6 +72,14 @@ export function projectSummary(db: Db, projectId: ProjectId) {
     summary: latestDelta(db, projectId)?.summary ?? null,
     costUsd: projectCost(db, projectId),
     budgetUsd: resolveSetting(db, "project.budget_usd", { projectId }).value,
+    unitWaits: units.flatMap((u) =>
+      TERMINAL_STATES.has(u.state)
+        ? []
+        : u.after.flatMap((id) => {
+            const on = getUnit(db, id);
+            return on.projectId === projectId || TERMINAL_STATES.has(on.state) ? [] : [{ seq: u.seq, on: { projectId: on.projectId, seq: on.seq } }];
+          }),
+    ),
   };
 }
 
