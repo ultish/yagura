@@ -237,6 +237,20 @@ describe("the unit lead", () => {
     expect(brief).toContain("## METHOD\nLoad the yagura-unit-lead skill first and follow it.");
   });
 
+  it("tells the unit lead a manual developer step must be recorded as ask, and the skill says the same", async () => {
+    const id = stuck(["building"], { reason: "stuck", trigger: "worker-stuck" });
+    await runLeadRound(ctx, id, pendingWake(db, getUnit(db, id))!);
+    const lead = listAttempts(db, id)
+      .filter((a) => a.role === "lead")
+      .at(-1)!;
+    const brief = readFileSync(layout(ctx.boot).brief(project, getUnit(db, id).seq, lead.n), "utf8");
+    expect(brief).toContain("something only the developer can do by hand");
+    expect(brief).toContain("never resume, answer or fresh");
+    const skill = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../plugins/yagura/skills/yagura-unit-lead/SKILL.md"), "utf8");
+    expect(skill).toContain("never `resume`, `answer` or `fresh`");
+    expect(skill).toContain("final message alone does not make the unit wait");
+  });
+
   it("closes its own open question when the developer answers with a note instead and it decides again", async () => {
     process.env.FAKE_LEAD = "ask";
     const id = stuck(["building"], { reason: "stuck", trigger: "worker-stuck" });
