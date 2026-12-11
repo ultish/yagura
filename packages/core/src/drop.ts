@@ -9,6 +9,18 @@ const KILL_GRACE_MS = 10_000;
 export const merging = new Set<UnitId>();
 const closing = new Set<UnitId>();
 
+// Whatever agent runs on the unit is asked to end, and killed if it has not ended after a grace period.
+export function endRunningAgents(db: Db, unitId: UnitId, note: string | null): void {
+  for (const a of listAttempts(db, unitId)) {
+    if (a.state !== "running" || !stopAttempt(db, a.id, note)) continue;
+    setTimeout(() => {
+      try {
+        if (getAttempt(db, a.id).state === "running") process.kill(-a.pid!, "SIGKILL");
+      } catch {}
+    }, KILL_GRACE_MS).unref();
+  }
+}
+
 export const isDropped = (db: Db, unitId: UnitId) => getUnit(db, unitId).state === "dropped";
 
 function refuseDrop(db: Db, unitId: UnitId): Unit {
@@ -32,14 +44,7 @@ export async function dropUnit(db: Db, unitId: UnitId, reason = ""): Promise<voi
   const said = reason.trim() ? `The developer dropped it: ${reason.trim()}` : "The developer dropped it.";
   transitionUnit(db, unitId, "dropped", { by: "developer", reason: said });
   cancelOpenGates(db, unitId, ["land", "lead"], "the developer dropped the unit");
-  for (const a of listAttempts(db, unitId)) {
-    if (a.state !== "running" || !stopAttempt(db, a.id, null)) continue;
-    setTimeout(() => {
-      try {
-        if (getAttempt(db, a.id).state === "running") process.kill(-a.pid!, "SIGKILL");
-      } catch {}
-    }, KILL_GRACE_MS).unref();
-  }
+  endRunningAgents(db, unitId, null);
   await closeDroppedRequest(db, unitId);
 }
 

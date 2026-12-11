@@ -72,6 +72,8 @@ UPDATE units SET origin_proposal_id = (
   ORDER BY p.id LIMIT 1
 );`,
   },
+  // A developer's hold on one unit: while held_at is set, no agent starts on it. Stored, so it survives a restart.
+  { version: 13, sql: "ALTER TABLE units ADD COLUMN held_at TEXT; ALTER TABLE units ADD COLUMN hold_reason TEXT;" },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1)?.version ?? 1;

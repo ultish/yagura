@@ -156,6 +156,27 @@ describe("daemon API", () => {
     expect(await again.json()).toEqual({ error: "U1 is dropped and cannot be dropped" });
   });
 
+  it("holds a unit and releases it, saying why when it cannot", async () => {
+    const hold = await post("/api/projects/orders/units/1/hold", { note: "schema not deployed" });
+    expect(hold.status).toBe(200);
+    expect(await hold.json()).toMatchObject({ heldAt: expect.any(String), holdReason: "schema not deployed" });
+    const story = (await (await get("/api/projects/orders/units/1/story")).json()) as { now: { headline: string; detail: string[] } };
+    expect(story.now.detail).toEqual(["schema not deployed"]);
+    expect(db.prepare("SELECT state FROM attempts WHERE id = 1").get()).toEqual({ state: "running" });
+
+    const again = await post("/api/projects/orders/units/1/hold", {});
+    expect(again.status).toBe(409);
+    expect(await again.json()).toEqual({ error: "U1 is already held" });
+
+    const released = await post("/api/projects/orders/units/1/release", { note: "deployed" });
+    expect(await released.json()).toMatchObject({
+      heldAt: null,
+      holdReason: null,
+      notes: ["Held by the developer: schema not deployed", "Released by the developer: deployed"],
+    });
+    expect((await post("/api/projects/orders/units/1/release", {})).status).toBe(409);
+  });
+
   it("imports, lists, exports, and deletes environment templates, all in the store", async () => {
     const post = (path: string, body: object) =>
       app.request(path, { method: "POST", headers: { authorization: "Bearer secret", "content-type": "application/json" }, body: JSON.stringify(body) });

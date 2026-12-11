@@ -5,6 +5,7 @@ import { mkdirSync } from "node:fs";
 import { attemptRecorder, runAgentSession, write, type RunContext } from "./agent.js";
 import { resolveSetting } from "./config.js";
 import { closeDroppedRequest, isDropped } from "./drop.js";
+import { HOLD_STOP_NOTE, isHeld } from "./hold.js";
 import { LEAD_ACTIONS, type Attempt, type Unit, type UnitId } from "./domain.js";
 import { listEvidenceRuns } from "./evidence.js";
 import { ensureRecorded, sessionReport } from "./finish.js";
@@ -52,7 +53,9 @@ export interface LeadWake {
   detail: string;
 }
 
-const leadAttempts = (db: Db, unitId: UnitId) => listAttempts(db, unitId).filter((a) => a.role === "lead");
+// A lead ended by a hold decided nothing: its wake is still pending once the unit is released.
+const leadAttempts = (db: Db, unitId: UnitId) =>
+  listAttempts(db, unitId).filter((a) => a.role === "lead" && !(a.state === "stopped" && a.stopNote === HOLD_STOP_NOTE));
 
 const eventsSince = (db: Db, unitId: UnitId, type: string, since: string) =>
   (
@@ -257,8 +260,11 @@ export async function runLeadRound(ctx: RunContext, unitId: UnitId, wake: LeadWa
       logPath: reminder ? paths.log(project.id, unit.seq, attempt.n).replace(/\.jsonl$/, ".resume.jsonl") : paths.log(project.id, unit.seq, attempt.n),
     });
   const first = await lead(brief, undefined);
-  const session = isDropped(db, unit.id) ? first : await ensureRecorded(db, attempt.id, role, first, (prompt, sessionId) => lead(prompt, sessionId, true));
-  if (isDropped(db, unit.id)) return updateAttempt(db, attempt.id, { state: "stopped", endedAt: now(), exitCode: session.exitCode });
+  const session =
+    isDropped(db, unit.id) || isHeld(db, unit.id)
+      ? first
+      : await ensureRecorded(db, attempt.id, role, first, (prompt, sessionId) => lead(prompt, sessionId, true));
+  if (isDropped(db, unit.id) || isHeld(db, unit.id)) return updateAttempt(db, attempt.id, { state: "stopped", endedAt: now(), exitCode: session.exitCode });
   write(paths.handoff(project.id, unit.seq, attempt.n), sessionReport(first, session) ?? "");
   const decision = getRecord(db, attempt.id, "decision");
   updateAttempt(db, attempt.id, { state: decision ? "handed_off" : "failed", endedAt: now(), exitCode: session.exitCode });
