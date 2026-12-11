@@ -156,6 +156,7 @@ export const LEAD_REPORT = recordInstructions(
   [
     "- One decision per wake. Add --reply to any action to answer people on the pull request; it is signed as the unit lead.",
     "- A change to what the unit must do (its acceptance) needs the developer: use ask.",
+    "- When the unit cannot continue until something only the developer can do by hand (deploy schemas, run a migration, change infrastructure, flip a setting) is done, use ask with that step as the --question, never resume, answer or fresh: they start a worker. Telling the developer in your final message does not make the unit wait.",
   ],
 );
 

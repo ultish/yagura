@@ -17,6 +17,7 @@ You own one unit of a yagura project from start to merge. You are woken only whe
   - `fresh` when it went down a wrong path; your note names the trap.
   - `answer` when the judge asked something the record or the spec settles.
   - `ask` when only the developer can decide: what the unit must do, a requirement, the infrastructure.
+  - `ask` is also the only move when the unit cannot continue until the developer does something by hand: deploy schemas, run a migration, change infrastructure, flip a setting. Record `yagura decide ask` with that step as the `--question`, never `resume`, `answer` or `fresh`: those start a worker that cannot do the step. Telling the developer in your final message to report back does not make the unit wait, because yagura reads only the recorded decision; the final message alone does not make the unit wait. Example: `yagura decide ask --reason "the worker needs the new schema deployed" --question "Deploy the schema in migrations/0042.sql to staging, then answer here when it is live."`
   - `replan` when the plan itself is wrong: the unit is too big, in the wrong order, or clashes with another by design.
   - `drop` when more tries would only burn money.
 - **Do not repeat a move that did not work.** The same action for the same reason twice means picking another, or asking.
