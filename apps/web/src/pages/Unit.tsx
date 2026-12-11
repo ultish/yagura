@@ -460,7 +460,7 @@ function NoteBox({ story, reload }: { story: UnitStory; reload: () => void }) {
   );
 }
 
-type Form = "retry" | "stop" | "disagree" | null;
+type Form = "retry" | "stop" | "hold" | "release" | "disagree" | null;
 
 function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; reload: () => void }) {
   const [form, setForm] = useState<Form>(null);
@@ -498,6 +498,14 @@ function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; r
           onDone={done}
         />
       )}
+      {(form === "hold" || form === "release") && (
+        <NoteForm
+          label={form === "hold" ? "Hold" : "Release"}
+          placeholder={form === "hold" ? "Why hold it? (optional)" : "Note for the next worker (optional)"}
+          submit={(note) => api(`${base}/${form}`, { body: { note } })}
+          onDone={done}
+        />
+      )}
       {form === "disagree" && lines.length > 0 && (
         <Disagreement unit={{ projectId: story.projectId, seq: u.seq }} options={lines} initial={lines.at(-1)!.ref} onDone={done} />
       )}
@@ -514,6 +522,16 @@ function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; r
           {actions.includes("stop") && (
             <button className="btn" type="button" onClick={() => setForm("stop")}>
               Stop the {role}
+            </button>
+          )}
+          {actions.includes("hold") && (
+            <button className="btn" type="button" onClick={() => setForm("hold")}>
+              Hold
+            </button>
+          )}
+          {actions.includes("release") && (
+            <button className="btn" type="button" onClick={() => setForm("release")}>
+              Release
             </button>
           )}
           {actions.includes("drop") && (

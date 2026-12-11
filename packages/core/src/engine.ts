@@ -132,8 +132,9 @@ export class Engine {
 
   private recoverCrashed(unitId: UnitId, e: unknown): void {
     const unit = getUnit(this.db, unitId);
-    // A round that outlives its unit's drop fails on whatever it tries next; its result is of no use to anyone.
-    if (unit.state === "dropped") {
+    // A round that outlives its unit's drop fails on whatever it tries next; its result is of no use to anyone. A held unit's
+    // round is only paused: its attempt ends as stopped and the unit stays where it is.
+    if (unit.state === "dropped" || unit.heldAt) {
       for (const a of listAttempts(this.db, unitId))
         if (a.state === "running" || a.state === "queued") updateAttempt(this.db, a.id, { state: "stopped", endedAt: now() });
       return;
@@ -220,7 +221,7 @@ export class Engine {
     const at = (u: Unit) => ({ projectId: project.id, repoId: u.repoId ?? undefined });
     const startable = new Set(r.ready.filter((u) => this.mayStart(project, u)).map((u) => u.id));
     for (const u of listUnits(this.db, project.id)) {
-      if (!isBuild(u) || this.inflight.has(`unit:${u.id}`)) continue;
+      if (!isBuild(u) || u.heldAt || this.inflight.has(`unit:${u.id}`)) continue;
       const label = `U${u.seq}: ${u.title}`;
       const wake = u.state === "stuck" || u.state === "ready" ? pendingWake(this.db, u) : null;
       if (wake) {
@@ -587,11 +588,13 @@ export class Engine {
       if (p.andonReason || held) return true;
       if (this.planNeeded(p)) return false;
       if (publishDue(this.db, p.id).length) return false;
-      if (readiness(this.db, p.id).ready.some((u) => this.mayStart(p, u))) return false;
+      if (readiness(this.db, p.id).ready.some((u) => !u.heldAt && this.mayStart(p, u))) return false;
       // A ready unit is settled only while it waits for the developer's go.
       const waitsForYou = (u: Unit) => listGates(this.db, p.id, "open").some((g) => g.unitId === u.id);
       return !listUnits(this.db, p.id).some(
-        (u) => u.state === "building" || u.state === "judging" || (u.state === "ready" && !waitsForYou(u)) || (u.state === "stuck" && pendingWake(this.db, u)),
+        (u) =>
+          !u.heldAt &&
+          (u.state === "building" || u.state === "judging" || (u.state === "ready" && !waitsForYou(u)) || (u.state === "stuck" && pendingWake(this.db, u))),
       );
     });
   }

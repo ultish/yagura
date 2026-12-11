@@ -24,6 +24,8 @@ import {
   runWatchmanTurn,
   closeProject,
   dropUnit,
+  holdUnit,
+  releaseUnit,
   reopenProject,
   RouteNeeded,
   describeRoute,
@@ -206,6 +208,7 @@ const USAGE = `yagura — agent orchestration
   yagura gates [project]                 open questions for a human
   yagura gate answer <id> <option>
   yagura unit requeue|drop <project> <unit#> [--note <text>]   requeue puts a stuck unit back to waiting; drop gives it up
+  yagura unit hold|release <project> <unit#> [--note <text>]   hold keeps every agent off the unit (a running one is stopped) until release; the note is a unit note
   yagura unit title <project> <unit#> <text>   rename a unit (the goal the worker has is unchanged)
   yagura unit tag <project> <unit#> <tag>   yagura tags the commit that merged the unit and pushes the tag to the forge (a worker cannot push a tag)
   yagura unit note <project> <unit#> --note <text>          a correction every agent on the unit reads, overriding its goal, acceptance and context
@@ -245,7 +248,7 @@ Watch
 
 Steer
   yagura steer <project>/U<n> <message>    tell a running agent something
-  yagura unit requeue|drop|wake|note <project> <unit#>
+  yagura unit requeue|drop|hold|release|wake|note <project> <unit#>
   yagura set <key> <json>  |  yagura settings
 
 More
@@ -587,6 +590,16 @@ async function main() {
         const u = getUnitBySeq(db, projectId as ProjectId, Number(positionals[2]));
         setUnitTag(db, u.id, positionals[3]);
         console.log(`U${u.seq} will be tagged ${positionals[3]} ${u.state === "merged" ? "by the daemon within a minute" : "once it has merged"}`);
+        return;
+      }
+      if ((positionals[0] === "hold" || positionals[0] === "release") && projectId && positionals[2]) {
+        const u = getUnitBySeq(db, projectId, Number(positionals[2]));
+        try {
+          (positionals[0] === "hold" ? holdUnit : releaseUnit)(db, u.id, values.note ?? "");
+        } catch (e) {
+          fail(e instanceof Error ? e.message : String(e));
+        }
+        console.log(`U${u.seq} ${positionals[0] === "hold" ? "held" : "released"}`);
         return;
       }
       if ((positionals[0] === "requeue" || positionals[0] === "drop") && projectId && positionals[2]) {

@@ -510,6 +510,8 @@ function nowOf(
   const pr = s.mr ? `PR #${s.mr.number}` : "the pull request";
   const finding = (e: StoryEntry | undefined) => e?.lines.filter((l) => l.kind === "claimed" && !l.ref.includes(":run:")).map((l) => l.text) ?? [];
   const agent = s.running ? `A${s.running.agentNo}` : null;
+  if (unit.heldAt && unit.state !== "merged" && unit.state !== "dropped")
+    return { headline: `Held by the developer in ${unit.state}. No agent starts until it is released.`, detail: unit.holdReason ? [unit.holdReason] : [] };
   switch (unit.state) {
     case "waiting": {
       const before = s.deps.filter((d) => d.direction === "needs" && d.other.state !== "merged");

@@ -42,6 +42,8 @@ import {
   runWatchmanTurn,
   closeProject,
   dropUnit,
+  holdUnit,
+  releaseUnit,
   reopenProject,
   runQueuedTurns,
   queueMessage,
@@ -472,6 +474,21 @@ export function createApp(opts: ServerOptions): Hono {
     }
     return c.json(unitView(db, getUnit(db, unit.id)));
   });
+
+  for (const [verb, act] of [
+    ["hold", holdUnit],
+    ["release", releaseUnit],
+  ] as const)
+    app.post(`/api/projects/:id/units/:seq/${verb}`, async (c) => {
+      const unit = getUnitBySeq(db, c.req.param("id") as ProjectId, Number(c.req.param("seq")));
+      const note = String(((await c.req.json().catch(() => ({}))) as { note?: unknown }).note ?? "");
+      try {
+        act(db, unit.id, note);
+      } catch (e) {
+        return c.json({ error: e instanceof Error ? e.message : String(e) }, 409);
+      }
+      return c.json(unitView(db, getUnit(db, unit.id)));
+    });
 
   app.get("/api/attempts/:id/log", (c) => {
     const { lines, next } = readLog(opts, Number(c.req.param("id")) as AttemptId, Number(c.req.query("from") ?? 0));

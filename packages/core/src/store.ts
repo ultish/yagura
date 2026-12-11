@@ -354,6 +354,8 @@ function toUnit(r: Record<string, unknown>, after: UnitId[]): Unit {
     maxAttempts: r.max_attempts as number,
     createdByDrainId: (r.created_by_drain_id as Unit["createdByDrainId"]) ?? null,
     originProposalId: (r.origin_proposal_id as number | null) ?? null,
+    heldAt: (r.held_at as IsoTime | null) ?? null,
+    holdReason: (r.hold_reason as string | null) ?? null,
     createdAt: r.created_at as IsoTime,
     updatedAt: r.updated_at as IsoTime,
   };

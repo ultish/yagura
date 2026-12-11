@@ -11,6 +11,7 @@ import { notesForBrief } from "./notes.js";
 import { checkoutUnit, commitBaseMerge, createUnitBranch, mergeWithBase, publishBranch, pushCheckout, syncCheckout, unitBranch } from "./branch.js";
 import { resolveSetting } from "./config.js";
 import { isDropped } from "./drop.js";
+import { isHeld } from "./hold.js";
 import { isBuild, type Attempt, type EnvironmentId, type ProjectId, type RenderedBrief, type RepoId, type Sha, type Unit, type UnitId } from "./domain.js";
 import { listValues } from "./envvalues.js";
 import { environmentSection } from "./actions.js";
@@ -194,7 +195,7 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
     : renderBrief(brief);
   write(paths.brief(project.id, unit.seq, attempt.n), briefText);
 
-  if (isDropped(db, unit.id)) return updateAttempt(db, attempt.id, { state: "stopped", endedAt: now() });
+  if (isDropped(db, unit.id) || isHeld(db, unit.id)) return updateAttempt(db, attempt.id, { state: "stopped", endedAt: now() });
   const startedAt = now();
   updateAttempt(db, attempt.id, {
     state: "running",
@@ -242,9 +243,9 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
     recordEvent(db, "attempt.ended", refs, { stopped: true });
   };
   const stop = stopRequested(db, attempt.id);
-  if (stop.stopped || isDropped(db, unit.id)) {
+  if (stop.stopped || isDropped(db, unit.id) || isHeld(db, unit.id)) {
     await endStopped(first.exitCode);
-    if (isDropped(db, unit.id)) return;
+    if (isDropped(db, unit.id) || isHeld(db, unit.id)) return;
     if (stop.note) addUnitNote(db, unit.id, `The developer stopped attempt ${attempt.n}: ${stop.note}`);
     transitionUnit(db, unit.id, "waiting", { reason: "stopped by the developer", attempt: attempt.n });
     return;
@@ -252,7 +253,7 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
 
   // The handoff comes from what the agent recorded with yagura handoff; a clean session that recorded nothing is asked once.
   const session = await ensureRecorded(db, attempt.id, role, first, (prompt, sessionId) => work(prompt, sessionId, true));
-  if (isDropped(db, unit.id)) return endStopped(session.exitCode);
+  if (isDropped(db, unit.id) || isHeld(db, unit.id)) return endStopped(session.exitCode);
   const leftovers = await discardLeftovers(checkout);
   if (leftovers.paths.length) write(paths.leftovers(project.id, unit.seq, attempt.n), leftovers.patch);
   const head = (await headSha(checkout)) as Sha;

@@ -302,6 +302,9 @@ export interface Unit {
   createdByDrainId: DrainId | null;
   // The applied proposal that made this unit; null for units from planning rounds, by hand, or from before it was recorded and not derivable.
   originProposalId: number | null;
+  // Set while the developer holds the unit: no worker, judge or unit lead starts on it until it is released.
+  heldAt: IsoTime | null;
+  holdReason: string | null;
   createdAt: IsoTime;
   updatedAt: IsoTime;
 }

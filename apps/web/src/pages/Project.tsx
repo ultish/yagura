@@ -28,6 +28,7 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
   const [retrying, setRetrying] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [waking, setWaking] = useState(false);
+  const [holding, setHolding] = useState(false);
   const status = statusLine(d, u, now);
   const gate = openGateFor(d, u);
   const last = latestAttempt(u);
@@ -78,6 +79,14 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
               onDone={() => setWaking(false)}
             />
           )}
+          {holding && (
+            <NoteForm
+              label={u.heldAt ? "Release" : "Hold"}
+              placeholder={u.heldAt ? "Note for the next worker (optional)" : "Why hold it? (optional)"}
+              submit={(note) => api(`${base}/${u.heldAt ? "release" : "hold"}`, { body: { note } })}
+              onDone={() => setHolding(false)}
+            />
+          )}
           {stopping && running && (
             <NoteForm
               label="Stop"
@@ -96,6 +105,7 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
       actions={
         !retrying &&
         !waking &&
+        !holding &&
         !stopping && (
           <>
             {gate &&
@@ -129,6 +139,11 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
             {can.includes("stop") && (
               <button className="btn" type="button" onClick={() => setStopping(true)}>
                 Stop
+              </button>
+            )}
+            {(can.includes("hold") || can.includes("release")) && (
+              <button className="btn" type="button" onClick={() => setHolding(true)}>
+                {can.includes("release") ? "Release" : "Hold"}
               </button>
             )}
             {can.includes("drop") && (

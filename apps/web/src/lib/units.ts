@@ -99,6 +99,8 @@ export function statusLine(d: ProjectDetail, u: UnitView, now: number): { text: 
   const work = running(u.attempts);
   const tries = `try ${u.attempts.filter((a) => a.role !== "judge" && a.role !== "lead").length} of ${u.maxAttempts}`;
   const repo = u.repoId ?? "the repo";
+  if (u.heldAt && u.state !== "merged" && u.state !== "dropped")
+    return { text: `Held by you${u.holdReason ? `: ${u.holdReason}` : ""}. Nothing starts until you release it.`, tone: "bell" };
   switch (u.state) {
     case "building":
       return { text: work ? `Worker running for ${elapsed(work, now)} (${tries}).` : "Worker starting.", tone: "lamp" };
@@ -153,19 +155,20 @@ export function groupOf(d: ProjectDetail, u: UnitView): Group {
   if (u.state === "stuck" || openGateFor(d, u)) return "bell";
   if (u.state === "merged") return "merged";
   if (u.state === "dropped") return "dropped";
+  if (u.heldAt) return "bell";
   if (["building", "judging", "ready"].includes(u.state)) return "lit";
   return "waiting";
 }
 
 // What the developer can do to a unit, on its page and its project row alike. The daemon refuses the rest.
-export type UnitAction = "answer" | "retry" | "ask-lead" | "stop" | "drop" | "disagree";
-export function unitActions(u: { state: string; type: string }, openGates: number, agentRunning: boolean): UnitAction[] {
+export type UnitAction = "answer" | "retry" | "ask-lead" | "stop" | "hold" | "release" | "drop" | "disagree";
+export function unitActions(u: { state: string; type: string; heldAt?: string | null }, openGates: number, agentRunning: boolean): UnitAction[] {
   const out: UnitAction[] = [];
   if (openGates) out.push("answer");
   if (u.state === "stuck" && !agentRunning) out.push("retry");
   if (u.type === "work" && ((u.state === "stuck" && !agentRunning) || u.state === "ready")) out.push("ask-lead");
   if (agentRunning) out.push("stop");
-  if (u.type === "work" && u.state !== "merged" && u.state !== "dropped") out.push("drop");
+  if (u.type === "work" && u.state !== "merged" && u.state !== "dropped") out.push(u.heldAt ? "release" : "hold", "drop");
   if (u.state === "merged") out.push("disagree");
   return out;
 }
