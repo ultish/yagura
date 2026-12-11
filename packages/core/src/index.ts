@@ -50,6 +50,7 @@ export * from "./action-cli.js";
 export * from "./doctor.js";
 export * from "./presets.js";
 export * from "./templates.js";
+export * from "./definitions.js";
 export * from "./resume.js";
 export * from "./skills.js";
 export * from "./forge.js";

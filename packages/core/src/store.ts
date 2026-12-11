@@ -157,6 +157,10 @@ export function addRepo(db: Db, r: { id: string; url: string; defaultBranch: str
   return getRepo(db, r.id as RepoId);
 }
 
+export function listRepos(db: Db): Repo[] {
+  return (db.prepare("SELECT id FROM repos ORDER BY created_at, id").all() as { id: RepoId }[]).map((r) => getRepo(db, r.id));
+}
+
 export function getRepo(db: Db, id: RepoId): Repo {
   const r = db.prepare("SELECT * FROM repos WHERE id = ?").get(id) as Record<string, unknown> | undefined;
   if (!r) throw new Error(`repo ${id} not found`);
