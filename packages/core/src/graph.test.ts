@@ -107,7 +107,7 @@ describe("recording a unit's origin", () => {
     const t = createThread(old, { title: "t" });
     const p = addProposal(old, { threadId: t.id, messageId: null, body: { summary: "Made U1 and U3" } });
     old.prepare("UPDATE proposals SET state = 'applied', result_json = ? WHERE id = ?").run(JSON.stringify({ units: { orders: ["U1", "U3"] } }), p.id);
-    old.exec("ALTER TABLE units DROP COLUMN origin_proposal_id; UPDATE schema_version SET version = 11");
+    old.exec("ALTER TABLE units DROP COLUMN origin_proposal_id; ALTER TABLE units DROP COLUMN held_at; ALTER TABLE units DROP COLUMN hold_reason; UPDATE schema_version SET version = 11");
     old.close();
     old = openStore(path);
     const origins = (old.prepare("SELECT seq, origin_proposal_id AS o FROM units ORDER BY seq").all() as { seq: number; o: number | null }[]).map((r) => [
