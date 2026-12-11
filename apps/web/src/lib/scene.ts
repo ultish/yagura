@@ -14,6 +14,7 @@ export interface Arc {
   from: PlacedTower;
   to: PlacedTower;
   label: string;
+  units: string[];
 }
 
 const DAY = 24 * 3600 * 1000;
@@ -65,11 +66,29 @@ export function layoutScene(all: ProjectSummary[], now: number, width = 1440): {
     };
   });
   const byId = new Map(towers.map((t) => [t.s.project.id as string, t]));
-  const arcs: Arc[] = [];
-  for (const t of towers)
+  const open = (t: PlacedTower | undefined): t is PlacedTower => !!t && t.s.project.state !== "closed";
+  const links = new Map<string, { from: PlacedTower; to: PlacedTower; project: boolean; units: Set<string> }>();
+  const link = (from: PlacedTower, to: PlacedTower) => {
+    const key = [from.s.project.id, to.s.project.id].sort().join("\0");
+    const l = links.get(key) ?? { from, to, project: false, units: new Set<string>() };
+    links.set(key, l);
+    return l;
+  };
+  for (const t of towers) {
     for (const a of t.s.project.after) {
       const to = byId.get(a);
-      if (to && to.s.project.state !== "closed") arcs.push({ from: t, to, label: `${t.s.project.id} waits on ${a}` });
+      if (open(to)) link(t, to).project = true;
     }
+    for (const w of t.s.unitWaits ?? []) {
+      const to = byId.get(w.on.projectId);
+      if (open(t) && open(to)) link(t, to).units.add(`${w.on.projectId}/U${w.on.seq}`);
+    }
+  }
+  const arcs: Arc[] = [...links.values()].map((l) => {
+    const units = [...l.units];
+    const base = `${l.from.s.project.id} waits on ${l.to.s.project.id}`;
+    const label = !units.length ? base : l.project ? `${base} (${units.join(", ")})` : `${l.from.s.project.id} waits on ${units.join(", ")}`;
+    return { from: l.from, to: l.to, label, units };
+  });
   return { towers, quiet: visible.length - shown.length, arcs };
 }

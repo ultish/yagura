@@ -23,7 +23,7 @@ function Legend({ narrow }: { narrow: boolean }) {
       </span>
       <span style={item}>
         <span style={{ width: 24, borderTop: "2px dashed var(--lamp)" }} />
-        signal: waiting on another project
+        signal: waiting on another project or its unit
       </span>
       <span style={item}>
         <span style={{ width: 8, height: 8, borderRadius: 4, background: "var(--lamp)" }} />

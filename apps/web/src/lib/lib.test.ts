@@ -277,6 +277,7 @@ const summary = (id: string, over: Partial<ProjectSummary> & { state?: string; a
     blocked: 0,
     lastLanded: null,
     summary: null,
+    unitWaits: [],
     ...over,
   }) as ProjectSummary;
 
@@ -315,6 +316,41 @@ describe("layoutScene", () => {
     const closed = summary("a", { state: "closed", closedAt: "2026-09-26T23:00:00Z" });
     expect(layoutScene([closed, b], NOW).arcs).toEqual([]);
     expect(subLabel(b, [closed, b])).toBe("ready to start");
+  });
+});
+
+describe("layoutScene unit dependencies across projects", () => {
+  const waits = (seq: number, projectId: string, onSeq: number) => ({ seq, on: { projectId, seq: onSeq } });
+
+  it("draws an arc to the project a unit waits on, naming the unit", () => {
+    const a = summary("a", { running: 1 });
+    const b = summary("b", { unitWaits: [waits(2, "a", 3)] });
+    const { arcs } = layoutScene([a, b], NOW);
+    expect(arcs.map((x) => [x.from.s.project.id, x.to.s.project.id, x.label])).toEqual([["b", "a", "b waits on a/U3"]]);
+  });
+
+  it("lists several units on one arc", () => {
+    const a = summary("a");
+    const b = summary("b", { unitWaits: [waits(1, "a", 3), waits(2, "a", 5), waits(3, "a", 3)] });
+    expect(layoutScene([a, b], NOW).arcs.map((x) => x.label)).toEqual(["b waits on a/U3, a/U5"]);
+  });
+
+  it("draws no arc when nothing is waiting, or a project is closed or not shown", () => {
+    const b = summary("b", { unitWaits: [waits(1, "a", 3)] });
+    expect(layoutScene([summary("a"), { ...b, unitWaits: [] }], NOW).arcs).toEqual([]);
+    expect(layoutScene([b], NOW).arcs).toEqual([]);
+    const closedA = summary("a", { state: "closed", closedAt: "2026-09-26T23:00:00Z" });
+    expect(layoutScene([closedA, b], NOW).arcs).toEqual([]);
+    const closedB = summary("b", { state: "closed", closedAt: "2026-09-26T23:00:00Z", unitWaits: [waits(1, "a", 3)] });
+    expect(layoutScene([summary("a"), closedB], NOW).arcs).toEqual([]);
+  });
+
+  it("adds the unit to the project-level arc instead of drawing a second one", () => {
+    const a = summary("a");
+    const b = summary("b", { after: ["a"], unitWaits: [waits(1, "a", 3)] });
+    const { arcs } = layoutScene([a, b], NOW);
+    expect(arcs.map((x) => x.label)).toEqual(["b waits on a (a/U3)"]);
+    expect(layoutScene([a, { ...b, unitWaits: [] }], NOW).arcs.map((x) => x.label)).toEqual(["b waits on a"]);
   });
 });
 

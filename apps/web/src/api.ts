@@ -64,6 +64,8 @@ export interface ProjectSummary {
   summary: string | null;
   costUsd: number;
   budgetUsd: number | null;
+  // Unmerged units of this project that wait on an unmerged unit of another project.
+  unitWaits: { seq: number; on: { projectId: string; seq: number } }[];
 }
 
 export interface RepoView {

@@ -65,6 +65,7 @@ export function Watch({ projects, now }: { projects: ProjectSummary[]; now: numb
         // `from` waits on `to`: drawn from the one waited on, so the dashes travel the way the release will.
         return (
           <g key={a.label}>
+            <title>{a.label}</title>
             <path
               className="signal"
               d={`M${x2} ${a.to.y - 170 * a.to.scale} Q ${(x1 + x2) / 2} ${Math.max(6, top - 30)} ${x1} ${a.from.y - 170 * a.from.scale}`}

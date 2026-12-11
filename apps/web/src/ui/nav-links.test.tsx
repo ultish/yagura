@@ -82,6 +82,18 @@ describe("the home page's towers", () => {
   });
 });
 
+describe("the home page's signal arcs", () => {
+  it("draw an arc between two towers when a unit waits on another project's unit", () => {
+    const b = { ...summary("beta"), unitWaits: [{ seq: 2, on: { projectId: "alpha", seq: 3 } }] } as ProjectSummary;
+    render(createElement(Watch, { projects: [summary("alpha"), b], now: 0 }));
+    expect(host.querySelectorAll("path.signal")).toHaveLength(1);
+    expect(host.querySelector("path.signal + text")?.textContent).toBe("beta waits on alpha/U3");
+    expect(host.querySelector("title")?.textContent).toBe("beta waits on alpha/U3");
+    render(createElement(Watch, { projects: [summary("alpha"), summary("beta")], now: 0 }));
+    expect(host.querySelectorAll("path.signal")).toHaveLength(0);
+  });
+});
+
 describe("a table row", () => {
   it("leaves a click on the row to its one link, so a modified click is never taken", () => {
     render(
