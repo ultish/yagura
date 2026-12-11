@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -89,6 +89,9 @@ import {
   setSetting,
   projectSkillChecks,
   clearSetting,
+  exportDefinitions,
+  importDefinitions,
+  DefinitionsInvalid,
   exportSettings,
   importSettings,
   updateEnvironment,
@@ -171,6 +174,8 @@ const USAGE = `yagura — agent orchestration
   yagura doctor report [--works <text>] [--fails <text>] [--unknown <text>]   (inside a doctor run)
   yagura env doctor <id> [--note <text>]         ask for a doctor on each repo of the projects in the environment
   yagura env actions <id>                        the commands agents and yagura may run there, with what each is for and whether it is proven
+  yagura export > file.yaml                         settings, repos and projects as YAML; environments go with template export
+  yagura import <file.yaml | ->                     set the settings, register missing repos, create missing projects; existing ones are skipped
   yagura template list
   yagura template save <env> <name> [--description <text>] [--ask <NAME>...]
   yagura template apply <name> --id <new env> [--name <text>] [--answer <NAME=value>...]
@@ -708,6 +713,19 @@ async function main() {
       const [source] = rest;
       if (!source) fail(USAGE);
       const dir = source!.replace(/^~(?=\/|$)/, homedir());
+      if (source === "-" || (!dir.endsWith(".db") && existsSync(dir) && !statSync(dir).isDirectory())) {
+        let report;
+        try {
+          report = await importDefinitions({ db, boot }, readFileSync(source === "-" ? 0 : dir, "utf8"));
+        } catch (e) {
+          if (e instanceof RouteNeeded) fail(`${e.message}\n  e.g. yagura repo add <git URL> --forge gh`);
+          if (e instanceof DefinitionsInvalid) fail(e.message);
+          throw e;
+        }
+        console.log(`set ${report.settingsSet} setting(s); added ${report.reposAdded.length} repo(s), ${report.projectsAdded.length} project(s)`);
+        for (const line of report.skipped) console.log(`skipped ${line}`);
+        return;
+      }
       const path = dir.endsWith(".db") ? dir : join(dir, "yagura.db");
       if (!existsSync(path)) fail(`no yagura database at ${path}`);
       console.log(describeImport(importHome(db, path)));
@@ -1058,6 +1076,8 @@ async function main() {
         }
       return;
     }
+    case "export":
+      return void process.stdout.write(exportDefinitions(db));
     case "settings": {
       const { positionals, values } = args({ project: { type: "string" }, repo: { type: "string" } });
       if (positionals[0] === "export") return void process.stdout.write(exportSettings(db));
