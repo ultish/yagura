@@ -8,6 +8,9 @@ import { Castle, SceneDefs } from "./Tower";
 const XS = { plan: 456, work: 636, judge: 816, merge: 996 } as const;
 const ROW = 56;
 const TOP = 80;
+const MIN_HEIGHT = 440;
+// The keep stays beside the first rows, where the landed units' lines end, however far down the view goes.
+const CASTLE_Y = 32;
 const TONE_STROKE = { amber: "var(--lamp)", bell: "var(--bell)", pine: "var(--pine)", muted: "var(--faint)" } as const;
 const mono = { fontFamily: "JetBrains Mono, monospace", fontSize: 12 } as const;
 
@@ -76,11 +79,25 @@ export function visibleUnits(d: ProjectDetail): UnitView[] {
   return [...landed.slice(-4), ...rest];
 }
 
+// The ground that carries the keep once the view outgrows it. Its left flank stays right of the merge column's labels.
+function KeepHill({ height }: { height: number }) {
+  const top = CASTLE_Y + 326;
+  const foot = height - 30;
+  const upper = top + (foot - top) * 0.35;
+  const lower = foot - (foot - top) * 0.25;
+  return (
+    <path
+      className="keep-hill"
+      d={`M1132 ${top} L1348 ${top} C 1366 ${upper} 1370 ${lower} 1440 ${foot - 10} L1440 ${foot} L1050 ${foot} C 1120 ${lower} 1110 ${upper} 1132 ${top} Z`}
+      style={{ fill: "var(--ridge2)" }}
+    />
+  );
+}
+
 export function Beacons({ d, now }: { d: ProjectDetail; now: number }) {
   const units = visibleUnits(d);
-  const height = Math.max(440, TOP + units.length * ROW + 40);
+  const height = Math.max(MIN_HEIGHT, TOP + units.length * ROW + 40);
   const rowY = new Map(units.map((u, i) => [u.id, TOP - 5 + i * ROW]));
-  const castleY = height - 408;
   const landedEarlier = d.units.filter((u) => isBuild(u) && u.state === "merged").length - units.filter((u) => u.state === "merged").length;
   return (
     <svg
@@ -107,9 +124,10 @@ export function Beacons({ d, now }: { d: ProjectDetail; now: number }) {
           );
         })}
       </g>
+      {height > MIN_HEIGHT && <KeepHill height={height} />}
       <Castle
         x={1240}
-        y={castleY}
+        y={CASTLE_Y}
         name={d.repos[0]?.defaultBranch ?? "main"}
         line1={d.lastLanded ? `${sha(d.lastLanded.sha)} · U${d.lastLanded.seq}` : "nothing landed yet"}
         line2={d.repos.map((r) => r.id).join(", ")}
