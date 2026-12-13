@@ -256,7 +256,7 @@ describe("daemon API", () => {
     await save("Use tabs.");
     await save("Use spaces.");
     const history = (await (await get(`/api/prompts/history?project=${project}&role=worker`)).json()) as {
-      guidance: { current: boolean }[];
+      guidance: { sha: string | null; current: boolean }[];
       notes: { text: string; current: boolean; units: number }[];
     };
     expect(history.notes.map((v) => [v.text, v.current, v.units])).toEqual([
@@ -265,7 +265,11 @@ describe("daemon API", () => {
       ["Use tabs.\n", false, 0],
       ["Use spaces.\n", true, 0],
     ]);
-    expect(history.guidance.map((v) => v.current)).toEqual([true]);
+    expect(history.guidance.map((v) => [v.sha === null, v.current])).toEqual([
+      [true, false],
+      [false, true],
+    ]);
+    expect(JSON.stringify(history.notes)).not.toMatch(/cost|token/i);
     expect((await get(`/api/prompts/history?project=${project}&role=doctor`)).status).toBe(400);
     expect((await get("/api/prompts/history?project=nope&role=worker")).status).toBe(404);
   });
