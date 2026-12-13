@@ -58,6 +58,8 @@ export interface PromptReview {
 export interface ReviewEvidence {
   units: { id: UnitId; seq: number; title: string; why: string[] }[];
   omitted: number;
+  // The sha of each current/<role>-guidance.md, which a suggested replacement is written against.
+  guidance: Partial<Record<HistoryRole, string>>;
   files: Map<string, string>;
 }
 
@@ -110,14 +112,16 @@ export function collectEvidence(db: Db, boot: Bootstrap, projectId: ProjectId): 
   for (const { unit, records, notes, disagreements, broke, why } of kept) {
     const planner = db
       .prepare(
-        `SELECT a.n, u.seq FROM units w JOIN drains d ON d.id = w.created_by_drain_id
+        `SELECT a.n, u.seq, a.guidance_sha AS guidance, a.notes_sha AS notes FROM units w JOIN drains d ON d.id = w.created_by_drain_id
          JOIN attempts a ON a.id = d.planner_attempt_id JOIN units u ON u.id = a.unit_id WHERE w.id = ?`,
       )
-      .get(unit.id) as { n: number; seq: number } | undefined;
-    const plannerBrief =
-      planner && copy(`briefs/u${planner.seq}.${planner.n}.md`, paths.brief(projectId, planner.seq, planner.n))
-        ? `briefs/u${planner.seq}.${planner.n}.md`
-        : null;
+      .get(unit.id) as { n: number; seq: number; guidance: string | null; notes: string | null } | undefined;
+    const planned: string[] = [];
+    if (planner) {
+      const brief = `briefs/u${planner.seq}.${planner.n}.md`;
+      if (copy(brief, paths.brief(projectId, planner.seq, planner.n))) planned.push(`brief: ${brief}`);
+      planned.push(`guidance it got: ${version(planner.guidance)}`, `notes it got: ${version(planner.notes)}`);
+    }
     const runs = records.map(({ a, judge, decision, handoff }) => {
       const brief = `briefs/u${unit.seq}.${a.n}.md`;
       const said = [
@@ -147,7 +151,7 @@ export function collectEvidence(db: Db, boot: Bootstrap, projectId: ProjectId): 
         `## Goal\n${unit.goal}`,
         `## Acceptance\n${bullets(unit.acceptance)}`,
         unit.context.length ? `## Context the unit was given\n${bullets(unit.context)}` : "",
-        plannerBrief ? `The project lead's brief when it planned this unit: ${plannerBrief}` : "",
+        planned.length ? `## The project lead's run that planned this unit\n${bullets(planned)}` : "",
         `## Runs, in order\n${runs.join("\n\n")}`,
         notes.length ? `## Developer notes\n${bullets(notes.map((n) => n.body))}` : "",
         disagreements.length ? `## Developer disagreements\n${bullets(disagreements.map((d) => `about: ${d.about}\nreason: ${d.reason}`))}` : "",
@@ -157,14 +161,18 @@ export function collectEvidence(db: Db, boot: Bootstrap, projectId: ProjectId): 
         .join("\n\n") + "\n",
     );
   }
+  const guidance: ReviewEvidence["guidance"] = {};
   if (kept.length)
     for (const role of HISTORY_ROLES) {
-      files.set(`current/${role}-guidance.md`, effectiveGuidance(db, boot, role, projectId).text);
+      const current = effectiveGuidance(db, boot, role, projectId);
+      guidance[role] = current.sha;
+      files.set(`current/${role}-guidance.md`, current.text);
       files.set(`current/${role}-notes.md`, standingFor(db, projectId, role));
     }
   return {
     units: kept.map(({ unit, why }) => ({ id: unit.id, seq: unit.seq, title: unit.title, why })),
     omitted: found.length - kept.length,
+    guidance,
     files,
   };
 }
@@ -344,9 +352,10 @@ export async function runPromptReview(ctx: RunContext, id: number): Promise<void
     for (const [name, text] of evidence.files) write(join(cwd, name), text);
     const brief = renderReviewBrief(projectId, evidence);
     write(join(dir, "brief.md"), brief);
-    db.prepare("UPDATE prompt_reviews SET state = 'running', token = ?, units_json = ?, harness = ? WHERE id = ?").run(
+    db.prepare("UPDATE prompt_reviews SET state = 'running', token = ?, units_json = ?, guidance_json = ?, harness = ? WHERE id = ?").run(
       token,
       JSON.stringify(evidence.units.map((u) => u.seq)),
+      JSON.stringify(evidence.guidance),
       harnessId,
       id,
     );
@@ -474,7 +483,7 @@ export async function reviewCli(argv: string[], env: NodeJS.ProcessEnv = process
       text,
       values.why.trim(),
       JSON.stringify(units),
-      base.sha,
+      (JSON.parse(row.guidance_json as string) as ReviewEvidence["guidance"])[role]!,
     );
     return { code: 0, output: "suggestion recorded; the developer decides\n" };
   } finally {

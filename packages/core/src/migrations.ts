@@ -96,6 +96,7 @@ CREATE TABLE project_prompt_versions (
   project_id TEXT NOT NULL REFERENCES projects (id),
   state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'done', 'failed', 'stopped')),
   units_json TEXT NOT NULL DEFAULT '[]',
+  guidance_json TEXT NOT NULL DEFAULT '{}',
   summary TEXT,
   error TEXT,
   harness TEXT,

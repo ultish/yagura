@@ -14,7 +14,7 @@ import { parseClaudeLine } from "./harness/claude.js";
 import { layout } from "./paths.js";
 import { promptHistory } from "./prompt-history.js";
 import { acceptSuggestion, collectEvidence, getPromptReview, rejectSuggestion, requestPromptReview, reviewCli, runPromptReview } from "./prompt-review.js";
-import { effectiveGuidance, getPromptText, setPromptText } from "./prompts.js";
+import { briefStanding, effectiveGuidance, getPromptText, HISTORY_ROLES, promptPlugin, setPromptText } from "./prompts.js";
 import { putRecord } from "./records.js";
 import { addProject, addRepo, addUnit, createAttempt, openStore, updateAttempt, type Db } from "./store.js";
 
@@ -89,7 +89,11 @@ function history() {
 function open() {
   history();
   const review = requestPromptReview(db, project);
-  db.prepare("UPDATE prompt_reviews SET state = 'running', token = 'tok', units_json = '[1,3]' WHERE id = ?").run(review.id);
+  const read = Object.fromEntries(HISTORY_ROLES.map((r) => [r, effectiveGuidance(db, boot, r, project).sha]));
+  db.prepare("UPDATE prompt_reviews SET state = 'running', token = 'tok', units_json = '[1,3]', guidance_json = ? WHERE id = ?").run(
+    JSON.stringify(read),
+    review.id,
+  );
   const env = { YAGURA_HOME: boot.home, YAGURA_REVIEW: String(review.id), YAGURA_REVIEW_TOKEN: "tok" };
   return { id: review.id, record: (...argv: string[]) => reviewCli(argv, env) };
 }
@@ -109,6 +113,27 @@ describe("what a prompt review reads", () => {
     expect(evidence.files.get("units/U3.md")).toContain("too deep");
     expect(evidence.files.get("current/worker-guidance.md")).toBe(effectiveGuidance(db, boot, "worker", project).text);
     expect([...evidence.files.values()].join("\n")).not.toMatch(/12\.34|987654|876543|cost|token/i);
+  });
+
+  it("holds the guidance and notes the project lead had when it planned the unit, as they were then", () => {
+    setPromptText(db, boot, "project", project, "planner", "guidance", "Plan as it was.");
+    setPromptText(db, boot, "project", project, "planner", "notes", "Planner note as it was.");
+    const planning = addUnit(db, { projectId: project, type: "plan", repoId: null, goal: "plan", acceptance: [], timeboxSeconds: 60, maxAttempts: 1 });
+    const planner = ran(planning.id, "planner", "PLAN BRIEF");
+    briefStanding(db, project, "planner", planner.id);
+    promptPlugin(db, boot, project, { attemptId: planner.id, role: "planner" });
+    const drain = db.prepare("INSERT INTO drains (project_id, planner_attempt_id, started_at) VALUES (?, ?, '')").run(project, planner.id);
+    const { sent } = history();
+    db.prepare("UPDATE units SET created_by_drain_id = ? WHERE id = ?").run(drain.lastInsertRowid, sent.id);
+    setPromptText(db, boot, "project", project, "planner", "guidance", "Plan as it is now.");
+    setPromptText(db, boot, "project", project, "planner", "notes", "Planner note as it is now.");
+
+    const { files } = collectEvidence(db, boot, project);
+    const unit = [...files].find(([, text]) => text.includes("greet works"))![1];
+    const about = /project lead.*?(?=\n\n## )/s.exec(unit)![0];
+    const got = (label: string) => files.get(new RegExp(`${label} it got: (\\S+)`).exec(about)![1]!);
+    expect(got("guidance")).toBe("Plan as it was.\n");
+    expect(got("notes")).toBe("Planner note as it was.\n");
   });
 });
 
@@ -137,6 +162,25 @@ describe("running a prompt review", () => {
     ]);
     expect(notes("worker")).toBeNull();
     expect(getPromptText(db, "project", project, "worker", "guidance")).toBeNull();
+  }, 60_000);
+
+  it("marks a replacement stale when the guidance was edited after the reviewer read it, before it suggested", async () => {
+    history();
+    process.env.FAKE_MODE = "engine";
+    process.env.FAKE_REVIEW = "replace";
+    const editing: HarnessAdapter = {
+      ...fake,
+      command: (run) => {
+        setPromptText(db, boot, "project", project, "judge", "guidance", "Mine.");
+        return fake.command(run);
+      },
+    };
+    const asked = requestPromptReview(db, project);
+    await runPromptReview({ ...ctx, adapters: { claude: editing } }, asked.id);
+    const s = view(asked.id).suggestions[0]!;
+    expect(s).toMatchObject({ kind: "guidance", role: "judge", stale: true });
+    expect(() => acceptSuggestion(db, boot, s.id)).toThrow(/changed/);
+    expect(getPromptText(db, "project", project, "judge", "guidance")).toBe("Mine.\n");
   }, 60_000);
 
   it("can end with no suggestions and says why", async () => {
