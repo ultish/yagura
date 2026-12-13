@@ -1,4 +1,4 @@
-import { developerNotesSection } from "./brief.js";
+import { developerNotesSection, targetNote } from "./brief.js";
 import { notesForBrief } from "./notes.js";
 import { readVerifyGuides, verifySection } from "./verify-guide.js";
 import { environmentSection } from "./actions.js";
@@ -14,7 +14,7 @@ import type { Attempt, Sha, Unit, UnitId } from "./domain.js";
 import { baseWorktree, listEvidenceRuns } from "./evidence.js";
 import { classifyFailure, ensureRecorded, sessionReport } from "./finish.js";
 import { forgeFor, getMergeRequest } from "./forge.js";
-import { ensureMirror, git, resolveRef } from "./git.js";
+import { ensureMirror, git, resolveRef, remoteBranch } from "./git.js";
 import { layout } from "./paths.js";
 import { briefStanding, promptPlugin } from "./prompts.js";
 import { describeRecords, getRecord } from "./records.js";
@@ -36,6 +36,7 @@ import {
   transitionUnit,
   updateAttempt,
   type Db,
+  unitBase,
 } from "./store.js";
 
 const DIFF_LIMIT = 200_000;
@@ -187,9 +188,10 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
   if (!adapter) throw new Error(`no adapter for harness ${harnessId}`);
   const paths = layout(boot);
   const mirror = paths.mirror(repo.id);
-  await ensureMirror(repo.url, mirror);
+  const base = unitBase(db, unit);
+  await ensureMirror(repo.url, mirror, base);
   const head = await resolveRef(mirror, `refs/heads/${unit.branch!}`);
-  const baseSha = await resolveRef(mirror, `refs/remotes/origin/${unit.base ?? repo.defaultBranch}`);
+  const baseSha = await remoteBranch(mirror, repo.id, base);
   const diffBase = (await git(["merge-base", head, baseSha], { gitDir: mirror })) as Sha;
 
   const refs = { projectId: project.id, unitId: unit.id };
@@ -216,7 +218,7 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
     unit: `${project.id}/U${unit.seq}`,
     goal: unit.goal,
     acceptance: unit.acceptance,
-    context: unit.context,
+    context: [...targetNote(repo, base), ...unit.context],
     notes: notesForBrief(db, unit.id, attempt.id),
     decisions,
     checkout,

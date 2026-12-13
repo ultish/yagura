@@ -7,7 +7,7 @@ import { listDisagreements, type Disagreement } from "./disagreements.js";
 import { ROLE_NAMES, spendsAttempt, type Attempt, type IsoTime, type LeadAction, type Unit, type UnitId, type UnitState } from "./domain.js";
 import { getMergeRequest } from "./forge.js";
 import { getEvidenceRun } from "./evidence.js";
-import { getProject, getRepo, getUnit, listAttempts, listGates, type Db, type Gate } from "./store.js";
+import { getProject, getRepo, getUnit, listAttempts, listGates, type Db, type Gate, unitBase } from "./store.js";
 import { dependencyEdges, type DepEdge } from "./chain.js";
 import { getRecord } from "./records.js";
 import type { WorkerRound } from "./resume.js";
@@ -363,7 +363,7 @@ export function unitStory(db: Db, _boot: Bootstrap, unit: Unit): UnitStory {
     lines,
     folded: null,
   });
-  const base = unit.base ?? (unit.repoId ? getRepo(db, unit.repoId).defaultBranch : null);
+  const base = unit.repoId ? unitBase(db, unit) : unit.base;
   for (const e of events) {
     const to = e.data.to as UnitState | undefined;
     if (e.type === "pr.opened")

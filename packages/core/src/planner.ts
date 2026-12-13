@@ -4,10 +4,10 @@ import { getSpec } from "./spec.js";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { attemptRecorder, runAgentSession, stopRequested, write, type RunContext } from "./agent.js";
-import { renderPlanBrief } from "./brief.js";
+import { renderPlanBrief, targetNote } from "./brief.js";
 import { resolveSetting } from "./config.js";
 import type { ProjectId } from "./domain.js";
-import { addDetachedWorktree, ensureMirror, removeWorktree, resolveRef } from "./git.js";
+import { addDetachedWorktree, ensureMirror, removeWorktree, remoteBranch } from "./git.js";
 import { layout } from "./paths.js";
 import { applyDelta, PlanRejected, WORK_PLAYBOOKS, type PlanDelta } from "./plan.js";
 import { generateStatus, otherProjectsUnits } from "./status.js";
@@ -19,6 +19,7 @@ import {
   getUnit,
   now,
   projectRepos,
+  targetBranch,
   recordEvent,
   PLANNER_ANDON,
   setAndon,
@@ -88,7 +89,7 @@ export async function runPlanner(ctx: RunContext, projectId: ProjectId): Promise
   const attempt = createAttempt(db, unit.id, harnessId, setting("role.planner.model"));
   db.prepare("UPDATE drains SET planner_attempt_id = ? WHERE id = ?").run(attempt.id, drainId);
 
-  const checkouts: { id: string; path: string; trunkSha: string; mirror: string }[] = [];
+  const checkouts: { id: string; path: string; trunkSha: string; mirror: string; note?: string }[] = [];
 
   const finish = (outcome: PlanResult["outcome"], reason: string, delta: PlanDelta | null): PlanResult => {
     db.prepare("UPDATE drains SET delta_json = ?, applied = ?, rejection = ?, finished_at = ? WHERE id = ?").run(
@@ -108,18 +109,19 @@ export async function runPlanner(ctx: RunContext, projectId: ProjectId): Promise
   try {
     for (const repo of projectRepos(db, projectId)) {
       const mirror = paths.mirror(repo.id);
-      await ensureMirror(repo.url, mirror);
-      const trunkSha = await resolveRef(mirror, `origin/${repo.defaultBranch}`);
+      const branch = targetBranch(db, projectId, repo.id);
+      await ensureMirror(repo.url, mirror, branch);
+      const trunkSha = await remoteBranch(mirror, repo.id, branch);
       const path = join(dirname(paths.worktree(repo.id, projectId, unit.seq, attempt.n)), `${projectId}-plan${drainId}`);
       mkdirSync(dirname(path), { recursive: true });
       await addDetachedWorktree(mirror, path, trunkSha);
-      checkouts.push({ id: repo.id, path, trunkSha, mirror });
+      checkouts.push({ id: repo.id, path, trunkSha, mirror, note: targetNote(repo, branch)[0] });
     }
     const status = generateStatus(db, boot, projectId, since);
     write(join(boot.home, "projects", projectId, "status.md"), status);
     const briefText = renderPlanBrief({
       project: { id: project.id, goal: project.goal, predicate: project.predicate, standing: project.standing },
-      repos: checkouts.map(({ id, path, trunkSha }) => ({ id, path, trunkSha })),
+      repos: checkouts.map(({ id, path, trunkSha, note }) => ({ id, path, trunkSha, note })),
       status,
       others: otherProjectsUnits(db, projectId),
       playbooks: WORK_PLAYBOOKS,

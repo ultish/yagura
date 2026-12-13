@@ -111,7 +111,7 @@ function ProposalCard({ p, onEdit }: { p: Proposal & { routes?: Record<string, {
           <li key={`r${r.id}`}>
             {r.existing ? "existing" : "new"} repo <span className="mono">{r.id}</span>
             {r.existing ? `: ${r.existing}` : r.description ? `: ${r.description}` : ""}
-            {r.forge ? ` · forge ${r.forge}` : r.land === "push" ? " · pushes to its default branch" : ""}
+            {r.forge ? ` · forge ${r.forge}` : r.land === "push" ? " · pushes to its target or default branch" : ""}
           </li>
         ))}
         {body.environments?.map((e) => (

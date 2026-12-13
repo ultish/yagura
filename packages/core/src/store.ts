@@ -13,6 +13,7 @@ import type {
   Provider,
   IsoTime,
   Project,
+  ProjectRepo,
   ProjectId,
   Repo,
   RepoId,
@@ -651,10 +652,32 @@ export function listProjects(db: Db): Project[] {
   return (db.prepare("SELECT id FROM projects ORDER BY created_at").all() as { id: ProjectId }[]).map((r) => getProject(db, r.id));
 }
 
-export function projectRepos(db: Db, projectId: ProjectId): Repo[] {
-  return (db.prepare("SELECT repo_id FROM project_repos WHERE project_id = ? ORDER BY repo_id").all(projectId) as { repo_id: RepoId }[]).map((r) =>
-    getRepo(db, r.repo_id),
-  );
+export function projectRepos(db: Db, projectId: ProjectId): ProjectRepo[] {
+  return (
+    db.prepare("SELECT repo_id, target FROM project_repos WHERE project_id = ? ORDER BY repo_id").all(projectId) as {
+      repo_id: RepoId;
+      target: string | null;
+    }[]
+  ).map((r) => ({ ...getRepo(db, r.repo_id), target: r.target }));
+}
+
+// The branch a project's work in a repo goes to: its target, or the repo's default branch.
+export function targetBranch(db: Db, projectId: ProjectId, repoId: RepoId): string {
+  const row = db.prepare("SELECT target FROM project_repos WHERE project_id = ? AND repo_id = ?").get(projectId, repoId) as
+    { target: string | null } | undefined;
+  return row?.target ?? getRepo(db, repoId).defaultBranch;
+}
+
+// The branch a unit starts from and merges into: the one it names or began from, else its project's target.
+export function unitBase(db: Db, unit: Pick<Unit, "base" | "projectId" | "repoId">): string {
+  return unit.base ?? targetBranch(db, unit.projectId, unit.repoId!);
+}
+
+export function setProjectTarget(db: Db, projectId: ProjectId, repoId: RepoId, branch: string | null): void {
+  const changed = db
+    .prepare("UPDATE project_repos SET target = ? WHERE project_id = ? AND repo_id = ? AND target IS NOT ?")
+    .run(branch, projectId, repoId, branch);
+  if (changed.changes) recordEvent(db, "project.target_changed", { projectId }, { repo: repoId, branch });
 }
 
 // What the project's agent sessions have cost; watchman turns belong to threads, which can span projects.
@@ -879,6 +902,7 @@ export function setApprovedSha(db: Db, unitId: UnitId, sha: string | null): void
   db.prepare("UPDATE units SET approved_sha = ?, updated_at = ? WHERE id = ?").run(sha, now(), unitId);
 }
 
-export function setUnitBranch(db: Db, unitId: UnitId, branch: string): void {
-  db.prepare("UPDATE units SET branch = ?, updated_at = ? WHERE id = ?").run(branch, now(), unitId);
+// base is the branch the unit's own branch was made from, kept so a later change of the project's target leaves the unit where it began.
+export function setUnitBranch(db: Db, unitId: UnitId, branch: string, base: string | null = null): void {
+  db.prepare("UPDATE units SET branch = ?, base = COALESCE(base, ?), updated_at = ? WHERE id = ?").run(branch, base, now(), unitId);
 }

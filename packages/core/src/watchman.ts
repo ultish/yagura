@@ -31,6 +31,7 @@ import { lastDrainEventId, latestDelta } from "./planner.js";
 import { WORK_PLAYBOOKS } from "./plan.js";
 import {
   applyProposal,
+  checkProposalTargets,
   describeProposal,
   SpecEdit,
   inspectProposalRepos,
@@ -264,7 +265,7 @@ Reply to the developer in plain prose. Then end your final message with exactly 
     ],
     "projects": [{
       "id": "kafka-diff", "goal": "…", "predicate": "checkable done condition, or omit it for a project that stays open", "repos": ["kafka-diff"],
-      "environment": null, "merge": "auto", "land": "pr", "after": [], "phaseGate": false,
+      "environment": null, "merge": "auto", "land": "pr", "target": { "billing": "release" }, "after": [], "phaseGate": false,
       "spec": "# kafka-diff\\n\\n## Scope\\n…", "units": [],
       "skills": { "scaffold": ["setup-gradle"], "work": [] }, "references": ["billing"]
     }],
@@ -299,6 +300,7 @@ function catalog(db: Db, boot: RunContext["boot"]): string {
   );
   return [
     `- registered repos (use them by id in a project's repos; never list them again in the proposal's repos): ${repos.map((r) => `${r.id} (${r.url}, ${r.defaultBranch}, lands ${describeRoute(r)}, on disk ${join(boot.home, r.path, "origin.git")})`).join("; ") || "(none)"}`,
+    `- target branch: a project's work goes to each repo's default branch unless its "target" names another for it, e.g. { "billing": "release" }; set it only when the developer asks, and only to a branch that already exists on the remote`,
     `- landing: set a project's "land" to "pr" when the developer wants pull or merge requests and "push" when they agree to commits straight on the default branch; yagura rejects a project whose land does not match its repo's route, and a remote repo with no confirmed route. An existing repo you register needs "forge" ("gh" or "glab") or "land": "push" unless its host is github.com or a known GitLab host; ask if unsure`,
     `- environments: ${envs.map(envLine).join("; ") || `(none; a project with environment null gets a new local-process "local")`}`,
     `- environment presets: ${PRESETS.map((p) => `${p.id} (${p.values.map((v) => v.name).join(", ")})`).join("; ")}`,
@@ -830,7 +832,10 @@ export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: s
     const parsed = parseReply(text);
     if (!parsed.records) return { stored: null, body: parsed.body, problem: parsed.error };
     try {
-      if (parsed.records.proposal) await inspectProposalRepos(parsed.records.proposal);
+      if (parsed.records.proposal) {
+        await inspectProposalRepos(parsed.records.proposal);
+        await checkProposalTargets(db, parsed.records.proposal);
+      }
       if (withdrawn()) return { stored: null, body: parsed.body, problem: WITHDRAWN };
       return { stored: storeTurn(ctx, threadId, { body: parsed.body, records: parsed.records, turnLog: log }), body: parsed.body, problem: null };
     } catch (e) {

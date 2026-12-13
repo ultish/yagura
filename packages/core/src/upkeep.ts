@@ -4,7 +4,7 @@ import { TERMINAL_STATES, type ProjectId, type RepoId, type Unit } from "./domai
 import { git } from "./git.js";
 import { GUIDE_CREATE_PLAYBOOK, guideCreationUnder } from "./guide.js";
 import { layout } from "./paths.js";
-import { addUnit, getRepo, listProjects, projectRepos, recordEvent, type Db } from "./store.js";
+import { addUnit, getRepo, listProjects, projectRepos, recordEvent, targetBranch, type Db } from "./store.js";
 
 // A guide upkeep is an ordinary work unit whose job is the repo's verification guide: drive every page against the app and correct the
 // pages that no longer match it. It goes through the usual branch, judge, and merge; it never changes product code.
@@ -98,10 +98,10 @@ export function requestUpkeep(db: Db, repoId: RepoId, note: string): ProjectId |
   return upkeepProject(db, repoId);
 }
 
-export async function repoHasGuide(db: Db, boot: Bootstrap, repoId: RepoId): Promise<boolean> {
+export async function repoHasGuide(db: Db, boot: Bootstrap, repoId: RepoId, branch = getRepo(db, repoId).defaultBranch): Promise<boolean> {
   const mirror = layout(boot).mirror(repoId);
   if (!existsSync(mirror)) return false;
-  const files = await git(["ls-tree", "-r", "--name-only", `origin/${getRepo(db, repoId).defaultBranch}`], { gitDir: mirror }).catch(() => "");
+  const files = await git(["ls-tree", "-r", "--name-only", `origin/${branch}`], { gitDir: mirror }).catch(() => "");
   return /^\.claude\/skills\/verify-[^/]+\/SKILL\.md$/m.test(files);
 }
 
@@ -115,14 +115,14 @@ const ACCEPTANCE = [
 export async function scheduleUpkeep(
   db: Db,
   boot: Bootstrap,
-  hasGuide: (repoId: RepoId) => Promise<boolean> = (r) => repoHasGuide(db, boot, r),
+  hasGuide: (repoId: RepoId, branch: string) => Promise<boolean> = (r, branch) => repoHasGuide(db, boot, r, branch),
 ): Promise<Unit[]> {
   const created: Unit[] = [];
   const repos = new Set(listProjects(db).flatMap((p) => (p.state === "active" ? projectRepos(db, p.id).map((r) => r.id) : [])));
   for (const repoId of repos) {
     const due = upkeepDue(db, repoId);
     const projectId = due ? upkeepProject(db, repoId) : null;
-    if (!due || !projectId || !(await hasGuide(repoId))) continue;
+    if (!due || !projectId || !(await hasGuide(repoId, targetBranch(db, projectId, repoId)))) continue;
     const at = { projectId, repoId };
     const unit = addUnit(db, {
       projectId,

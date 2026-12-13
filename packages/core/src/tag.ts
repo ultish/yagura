@@ -4,13 +4,11 @@ import { resolveSetting } from "./config.js";
 import type { Unit } from "./domain.js";
 import { ensureMirror, git } from "./git.js";
 import { layout } from "./paths.js";
-import { getProject, getRepo, getUnit, markTagPushed, recordEvent, type Db } from "./store.js";
+import { getProject, getRepo, getUnit, markTagPushed, recordEvent, type Db, unitBase } from "./store.js";
 
 // A release tag is yagura's to push, never a worker's: the mirror takes a worker's push only for its own unit's branch. After the unit has merged,
 // yagura tags the commit that merged it and pushes that one tag to the forge, which is what starts a repo's release workflow.
 export type TagOutcome = "pushed" | "waiting" | "conflict" | "none";
-
-const baseOf = (db: Db, unit: Unit) => unit.base ?? getRepo(db, unit.repoId!).defaultBranch;
 
 // The commit a tag the forge already has points at, peeled through an annotated tag; null when the forge has no such tag.
 async function remoteTarget(gitDir: string, tag: string): Promise<string | null> {
@@ -32,7 +30,7 @@ export async function pushUnitTag(ctx: RunContext, unitId: Unit["id"]): Promise<
   await ensureMirror(repo.url, mirror);
 
   // The forge must already have the commit on the branch the unit merged into; tagging a commit it lacks would push a branch's worth of history.
-  const onBranch = await git(["merge-base", "--is-ancestor", sha, `refs/remotes/origin/${baseOf(db, unit)}`], { gitDir: mirror }).then(
+  const onBranch = await git(["merge-base", "--is-ancestor", sha, `refs/remotes/origin/${unitBase(db, unit)}`], { gitDir: mirror }).then(
     () => true,
     () => false,
   );

@@ -94,7 +94,7 @@ export function generateStatus(db: Db, boot: Bootstrap, projectId: ProjectId, si
 - predicate: ${project.predicate}
 - merge: ${project.mergePolicy} · state: ${project.state}${project.andonReason ? ` · ANDON: ${project.andonReason}` : ""}
 - repos: ${projectRepos(db, projectId)
-    .map((repo) => `${repo.id} (${repo.defaultBranch})`)
+    .map((repo) => (repo.target ? `${repo.id} (target branch ${repo.target}; default ${repo.defaultBranch})` : `${repo.id} (${repo.defaultBranch})`))
     .join(", ")}
 
 ## Units

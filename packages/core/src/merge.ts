@@ -3,12 +3,12 @@ import { mergeMessage, pullRequestBody } from "./audit.js";
 import { commitBaseMerge, mergeWithBase, mergeWithoutForge } from "./branch.js";
 import { resolveSetting } from "./config.js";
 import { isDropped, merging } from "./drop.js";
-import type { Repo, Sha, Unit, UnitId } from "./domain.js";
+import type { Sha, Unit, UnitId } from "./domain.js";
 import { forgeFor, getMergeRequest, recordMergeStatus } from "./forge.js";
 import { gateResolved } from "./gates.js";
 import { pendingWake, recordNewComments } from "./lead.js";
 import { unreadNotes } from "./notes.js";
-import { ensureMirror, git, resolveRef } from "./git.js";
+import { ensureMirror, git, remoteBranch, resolveRef } from "./git.js";
 import { layout } from "./paths.js";
 import type { WorkerRound } from "./resume.js";
 import {
@@ -24,9 +24,9 @@ import {
   setMergedSha,
   transitionUnit,
   type Db,
+  unitBase,
 } from "./store.js";
 
-const baseOf = (repo: Repo, unit: Unit) => unit.base ?? repo.defaultBranch;
 const author = (db: Db, unit: Unit) => {
   const at = { projectId: unit.projectId, repoId: unit.repoId ?? undefined };
   return { name: resolveSetting(db, "git.author_name", at).value, email: resolveSetting(db, "git.author_email", at).value };
@@ -39,10 +39,10 @@ export async function syncWithBase(ctx: RunContext, unitId: UnitId): Promise<"cu
   const unit = getUnit(db, unitId);
   const repo = getRepo(db, unit.repoId!);
   const mirror = layout(boot).mirror(repo.id);
-  await ensureMirror(repo.url, mirror);
-  const base = baseOf(repo, unit);
+  const base = unitBase(db, unit);
+  await ensureMirror(repo.url, mirror, base);
   const head = await resolveRef(mirror, `refs/heads/${unit.branch!}`);
-  const merge = await mergeWithBase(mirror, head, await resolveRef(mirror, `refs/remotes/origin/${base}`));
+  const merge = await mergeWithBase(mirror, head, await remoteBranch(mirror, repo.id, base));
   if (merge.kind === "current") return "current";
   if (merge.kind === "conflict") {
     transitionUnit(db, unit.id, "building", { round: { kind: "conflict", base, baseSha: merge.base, files: merge.files } satisfies WorkerRound });
@@ -59,7 +59,7 @@ export async function syncWithBase(ctx: RunContext, unitId: UnitId): Promise<"cu
 export function unitsOnBase(db: Db, repoId: string, base: string): Unit[] {
   return listProjects(db)
     .flatMap((p) => listUnits(db, p.id))
-    .filter((u) => u.repoId === repoId && u.branch && ["judging", "ready"].includes(u.state) && baseOf(getRepo(db, u.repoId), u) === base);
+    .filter((u) => u.repoId === repoId && u.branch && ["judging", "ready"].includes(u.state) && unitBase(db, u) === base);
 }
 
 function finishMerged(db: Db, unit: Unit, sha: Sha): void {
@@ -80,7 +80,7 @@ export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ rep
   const mr = getMergeRequest(db, unit.id);
   const mirror = layout(boot).mirror(repo.id);
   const refs = { projectId: project.id, unitId: unit.id };
-  await ensureMirror(repo.url, mirror);
+  await ensureMirror(repo.url, mirror, unitBase(db, unit));
 
   let head = await resolveRef(mirror, `refs/heads/${unit.branch!}`);
   if (forge && mr) {
@@ -89,7 +89,7 @@ export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ rep
     recordMergeStatus(db, unit.id, status);
     if (status.state === "merged") {
       finishMerged(db, unit, status.mergedSha!);
-      return { repoId: repo.id, base: baseOf(repo, unit) };
+      return { repoId: repo.id, base: unitBase(db, unit) };
     }
     if (status.state === "closed") {
       transitionUnit(db, unit.id, "stuck", { reason: `its ${mr.url} was closed on the forge` });
@@ -119,7 +119,7 @@ export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ rep
     return null;
   }
   if (isDropped(db, unit.id) || (await syncWithBase(ctx, unit.id)) !== "current") return null;
-  const base = baseOf(repo, unit);
+  const base = unitBase(db, unit);
   const [headTree, baseTree] = await Promise.all([head, `refs/remotes/origin/${base}`].map((ref) => git(["rev-parse", `${ref}^{tree}`], { gitDir: mirror })));
   const unchanged = headTree === baseTree;
   if (isDropped(db, unit.id)) return null;
@@ -165,11 +165,11 @@ export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ rep
       if (status.state !== "merged") return null;
       finishMerged(db, unit, status.mergedSha!);
     } else {
-      finishMerged(db, unit, await mergeWithoutForge(mirror, head, baseOf(repo, unit), `${message.subject}\n\n${message.body}`, author(db, unit)));
+      finishMerged(db, unit, await mergeWithoutForge(mirror, head, unitBase(db, unit), `${message.subject}\n\n${message.body}`, author(db, unit)));
     }
   } finally {
     merging.delete(unit.id);
   }
   await ensureMirror(repo.url, mirror);
-  return { repoId: repo.id, base: baseOf(repo, unit) };
+  return { repoId: repo.id, base: unitBase(db, unit) };
 }

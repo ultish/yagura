@@ -1,15 +1,15 @@
 import { execFile } from "node:child_process";
 import type { Sha } from "./domain.js";
-import { git, resolveRef } from "./git.js";
+import { git, remoteBranch, resolveRef } from "./git.js";
 import { PUSH_BRANCH_VAR } from "./relay.js";
 
 export const unitBranch = (prefix: string, projectId: string, seq: number) => `${prefix}/${projectId}/u${seq}`;
 
 // The unit's branch lives in yagura's mirror; it is made from the base the first time a worker starts, and kept after.
-export async function createUnitBranch(mirror: string, branch: string, base: string): Promise<Sha> {
+export async function createUnitBranch(mirror: string, repoId: string, branch: string, base: string): Promise<Sha> {
   const existing = await resolveRef(mirror, `refs/heads/${branch}`).catch(() => null);
   if (existing) return existing;
-  const from = await resolveRef(mirror, `refs/remotes/origin/${base}`);
+  const from = await remoteBranch(mirror, repoId, base);
   await git(["update-ref", `refs/heads/${branch}`, from, ""], { gitDir: mirror });
   return from;
 }
@@ -22,7 +22,8 @@ export async function checkoutUnit(mirror: string, path: string, branch: string)
 
 // Brings a checkout with no uncommitted work up to its branch in the mirror (after yagura merged the base into it).
 export async function syncCheckout(path: string, branch: string): Promise<void> {
-  await git(["fetch", "--quiet", "origin", branch], { cwd: path });
+  // Every branch, so origin/<base> in the checkout is current too.
+  await git(["fetch", "--quiet", "origin"], { cwd: path });
   await git(["merge", "--quiet", "--ff-only", `origin/${branch}`], { cwd: path });
 }
 

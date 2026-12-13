@@ -249,6 +249,11 @@ export interface Repo {
   createdAt: IsoTime;
 }
 
+// A repo as one project uses it: target is the branch the project's work in it starts from and lands on, null for the default branch.
+export interface ProjectRepo extends Repo {
+  target: string | null;
+}
+
 export interface Project {
   id: ProjectId;
   name: string;
@@ -275,7 +280,7 @@ export interface Unit {
   type: UnitType;
   state: UnitState;
   repoId: RepoId | null;
-  // The branch the unit starts from and merges into; null means the repo's default branch.
+  // The branch the unit starts from and merges into. Null until the unit starts, unless the plan named one; then the project's target or the repo's default branch is written here.
   base: string | null;
   title: string;
   goal: string;

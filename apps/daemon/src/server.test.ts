@@ -370,6 +370,32 @@ describe("daemon API", () => {
     expect(await (await get("/api/settings?project=orders")).json()).toMatchObject({ "project.max_in_flight": { value: 1, source: "project" } });
   });
 
+  it("sets, changes and clears a project's target branch per repo, refusing a branch the remote lacks", async () => {
+    const work = mkdtempSync(join(tmpdir(), "yagura-target-api-"));
+    await git(["init", "--quiet", "-b", "master"], { cwd: work });
+    await commitAll(work, "init", { name: "t", email: "t@t" }).catch(() => false);
+    writeFileSync(join(work, "f"), "x\n");
+    await commitAll(work, "f", { name: "t", email: "t@t" });
+    await git(["branch", "release"], { cwd: work });
+    addRepo(db, { id: "lib", url: work, defaultBranch: "master" });
+    addProject(db, { id: "two", name: "Two", goal: "g", predicate: "p", repos: ["lib" as RepoId] });
+    const targets = async () =>
+      ((await (await get("/api/projects/two")).json()) as { repos: { id: string; target: string | null }[] }).repos.map((r) => [r.id, r.target]);
+
+    expect((await post("/api/projects/two/options", { targets: { lib: "release" } })).status).toBe(200);
+    expect(await targets()).toEqual([["lib", "release"]]);
+
+    const refused = await post("/api/projects/two/options", { merge: "auto", targets: { lib: "gone" } });
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error: string }).error).toMatch(/repo lib has no branch gone/);
+    expect(await targets()).toEqual([["lib", "release"]]);
+    expect(await (await get("/api/projects/two")).json()).toMatchObject({ project: { mergePolicy: "human" } });
+
+    expect((await post("/api/projects/two/options", { targets: { testbed: "release" } })).status).toBe(400);
+    expect((await post("/api/projects/two/options", { targets: { lib: null } })).status).toBe(200);
+    expect(await targets()).toEqual([["lib", null]]);
+  });
+
   it("changes a project's own options, and records a change of merge policy", async () => {
     await post("/api/environments", { id: "dev", provider: "local-process", capacity: 1 });
     const changed = await post("/api/projects/orders/options", { merge: "auto", environmentId: "dev", standing: true, refs: ["testbed#5", "gitlab#7"] });

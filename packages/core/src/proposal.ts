@@ -6,10 +6,10 @@ import { write } from "./agent.js";
 import { resolveSetting, setSetting, type Bootstrap } from "./config.js";
 import { SKILL_PURPOSES } from "./skills.js";
 import { LAND_ROUTES, MERGE_POLICIES, type EnvironmentId, type LandRoute, type ProjectId, type RepoId, type Unit } from "./domain.js";
-import { commitAll, git } from "./git.js";
+import { commitAll, git, NoSuchBranch } from "./git.js";
 import { layout } from "./paths.js";
 import { applyDelta, PlanDelta, PlanRejected, PlanUnit } from "./plan.js";
-import { checkRepoFree, inspectRepo, REPO_ID, RepoUnusable, resolveSource, type RepoInspection } from "./repos.js";
+import { checkRepoFree, inspectRepo, REPO_ID, RepoUnusable, requireBranch, resolveSource, type RepoInspection } from "./repos.js";
 import { chooseRoute, describeRoute, isRemote, routeOf, RouteNeeded } from "./route.js";
 import { editSpec, parseSpec, readSpec, writeSpec } from "./spec.js";
 import { ValueInvalid } from "./envvalues.js";
@@ -24,6 +24,7 @@ import {
   recordEvent,
   resolveUnitRef,
   setProjectState,
+  setProjectTarget,
   type Db,
 } from "./store.js";
 import { checkDraft, createEnvironment, draftFromTemplate, EnvironmentDraft, TemplateInvalid } from "./templates.js";
@@ -65,6 +66,8 @@ export const ProposalBody = z
             environment: z.string().nullable().default(null),
             merge: z.enum(MERGE_POLICIES).default("human"),
             land: z.enum(LAND_ROUTES).optional(),
+            // The branch each repo's work goes to, for the repos where it is not the default one.
+            target: z.record(z.string().min(1)).default({}),
             after: z.array(z.string()).default([]),
             phaseGate: z.boolean().default(false),
             refs: z.array(z.string().min(1)).default([]),
@@ -160,6 +163,23 @@ function proposedRoutes(db: Db, p: ProposalBody): Map<string, { route: LandRoute
   return out;
 }
 
+// Asks each repo's remote for the branches the proposal targets; a new repo starts with main alone.
+export async function checkProposalTargets(db: Db, p: ProposalBody): Promise<void> {
+  for (const project of p.projects)
+    for (const [id, branch] of Object.entries(project.target)) {
+      if (!project.repos.includes(id)) throw new ProposalInvalid(`${project.id}: target names ${id}, which is not one of the project's repos`);
+      const proposed = p.repos.find((r) => r.id === id);
+      try {
+        if (proposed && !isExisting(proposed)) {
+          if (branch !== "main") throw new NoSuchBranch(id, branch);
+        } else await requireBranch(id, proposed ? resolveSource(proposed.existing) : getRepo(db, id as RepoId).url, branch);
+      } catch (e) {
+        if (e instanceof NoSuchBranch || e instanceof RepoUnusable) throw new ProposalInvalid(`${project.id}: ${e.message}`);
+        throw e;
+      }
+    }
+}
+
 // How each proposed project would land, for the proposal card: shown before Go, flagged when it would not land as agreed.
 export function proposalRoutes(db: Db, body: unknown): Record<string, { text: string; ok: boolean }> {
   const parsed = ProposalBody.safeParse(body);
@@ -173,9 +193,13 @@ export function proposalRoutes(db: Db, body: unknown): Record<string, { text: st
   }
   return Object.fromEntries(
     parsed.data.projects.map((p) => {
-      const each = p.repos.map((r) => ({ repo: r, route: routes.get(r) }));
+      const each = p.repos.map((r) => ({ repo: r, route: routes.get(r), target: p.target[r] }));
       const ok = each.every(({ route }) => route && !route.problem && (!p.land || p.land === route.route));
-      const text = each.map(({ repo, route }) => (each.length > 1 ? `${repo} ` : "") + (route ? `lands ${route.describe}` : "unknown repo")).join("; ");
+      const where = (route: { route: LandRoute; describe: string }, target: string | undefined) =>
+        !target ? route.describe : route.route === "push" ? `by pushing to ${target}` : `${route.describe} into ${target}`;
+      const text = each
+        .map(({ repo, route, target }) => (each.length > 1 ? `${repo} ` : "") + (route ? `lands ${where(route, target)}` : "unknown repo"))
+        .join("; ");
       return [p.id, { text, ok }];
     }),
   );
@@ -234,6 +258,8 @@ export function validateProposal(db: Db, boot: Bootstrap, threadId: number, p: P
         throw new ProposalInvalid(`${proj.id}: environment ${proj.environment} does not exist`);
     }
     if (!proj.environment) defaultEnvironment(db, newEnvs);
+    for (const r of Object.keys(proj.target))
+      if (!proj.repos.includes(r)) throw new ProposalInvalid(`${proj.id}: target names ${r}, which is not one of the project's repos`);
     for (const r of proj.references)
       if (!repoExists(r) && !newRepos.has(r)) throw new ProposalInvalid(`${proj.id}: reference repo ${r} is neither registered nor created by this proposal`);
     for (const u of proj.units)
@@ -317,6 +343,7 @@ export async function applyProposal(ctx: { db: Db; boot: Bootstrap }, proposalId
   const body = ProposalBody.parse(proposal.body);
   try {
     validateProposal(db, boot, proposal.threadId, body);
+    await checkProposalTargets(db, body);
     const drafts = environmentDrafts(db, boot, body);
     const created: string[] = [];
     for (const [i, d] of drafts.entries()) {
@@ -363,6 +390,7 @@ export async function applyProposal(ctx: { db: Db; boot: Bootstrap }, proposalId
           land: p.land ?? null,
           environmentId: env as EnvironmentId,
         });
+        for (const [repo, branch] of Object.entries(p.target)) setProjectTarget(db, project.id, repo as RepoId, branch);
         linkThreadProject(db, proposal.threadId, project.id);
         for (const purpose of SKILL_PURPOSES) {
           const skills = p.skills[purpose];
@@ -424,9 +452,9 @@ export function describeProposal(body: ProposalBody): string {
   }
   for (const p of body.projects) {
     const facts = [
-      `repos ${p.repos.join(", ")}`,
+      `repos ${p.repos.map((r) => (p.target[r] ? `${r} (target branch ${p.target[r]})` : r)).join(", ")}`,
       `merge ${p.merge}`,
-      p.land === "pr" ? "lands through pull/merge requests" : p.land === "push" ? "pushes to the default branch" : "",
+      p.land === "pr" ? "lands through pull/merge requests" : p.land === "push" ? "pushes to the target or default branch" : "",
       p.after.length ? `after ${p.after.join(", ")}` : "",
       p.phaseGate ? "phase gate" : "",
       p.environment ? `env ${p.environment}` : "",
