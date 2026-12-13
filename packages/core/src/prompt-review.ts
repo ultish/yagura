@@ -234,7 +234,7 @@ const appended = (notes: string, text: string) => [notes.trimEnd(), text.trim()]
 function toSuggestion(db: Db, boot: Bootstrap, projectId: ProjectId, r: Row): PromptSuggestion {
   const role = r.role as HistoryRole;
   const kind = r.kind as PromptKind;
-  const text = r.text as string;
+  const text = (r.accepted_text as string | null) ?? (r.text as string);
   const state = r.state as SuggestionState;
   const current = effectiveGuidance(db, boot, role, projectId);
   const before =
@@ -473,8 +473,17 @@ export async function reviewCli(argv: string[], env: NodeJS.ProcessEnv = process
     const projectId = row.project_id as ProjectId;
     const base = effectiveGuidance(db, boot, role, projectId);
     if (kind === "guidance" && base.text.trim() === text) return no("that is the guidance as it is now");
-    // Running a command again replaces what it recorded: one replacement per role, one note per wording.
-    db.prepare("DELETE FROM prompt_suggestions WHERE review_id = ? AND role = ? AND kind = ? AND (kind = 'guidance' OR text = ?)").run(id, role, kind, text);
+    const decidedAlready = db
+      .prepare("SELECT state FROM prompt_suggestions WHERE review_id = ? AND role = ? AND kind = ? AND text = ? AND state != 'open'")
+      .get(id, role, kind, text) as { state: SuggestionState } | undefined;
+    if (decidedAlready) return { code: 0, output: `the developer already ${decidedAlready.state} that suggestion; nothing recorded\n` };
+    // Running a command again replaces what is still open: one replacement per role, one note per wording.
+    db.prepare("DELETE FROM prompt_suggestions WHERE review_id = ? AND role = ? AND kind = ? AND state = 'open' AND (kind = 'guidance' OR text = ?)").run(
+      id,
+      role,
+      kind,
+      text,
+    );
     db.prepare("INSERT INTO prompt_suggestions (review_id, role, kind, cause, text, why, units_json, base_sha) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(
       id,
       role,
@@ -499,13 +508,20 @@ function openSuggestion(db: Db, id: number) {
   return s;
 }
 
-const decided = (db: Db, s: Row, state: "accepted" | "rejected", before: string, text: string) => {
-  db.prepare("UPDATE prompt_suggestions SET state = ?, before_text = ?, text = ?, decided_at = ? WHERE id = ?").run(state, before, text, now(), s.id);
+const decided = (db: Db, s: Row, state: "accepted" | "rejected", before: string, accepted: string | null) => {
+  db.prepare("UPDATE prompt_suggestions SET state = ?, before_text = ?, accepted_text = ?, decided_at = ? WHERE id = ?").run(
+    state,
+    before,
+    accepted,
+    now(),
+    s.id,
+  );
   recordEvent(db, `prompt_suggestion.${state}`, { projectId: s.project_id as ProjectId }, { suggestion: s.id, role: s.role, kind: s.kind });
 };
 
-// The only way a suggestion reaches a prompt. `edited` is the developer's own wording in place of the reviewer's.
-export function acceptSuggestion(db: Db, boot: Bootstrap, id: number, edited?: string): void {
+// The only way a suggestion reaches a prompt. `edited` is the developer's own wording in place of the reviewer's;
+// `seen` is the guidance their diff was against, so a replacement never overwrites text they were not shown.
+export function acceptSuggestion(db: Db, boot: Bootstrap, id: number, edited?: string, seen?: string): void {
   db.transaction(() => {
     const s = openSuggestion(db, id);
     const projectId = s.project_id as ProjectId;
@@ -514,6 +530,8 @@ export function acceptSuggestion(db: Db, boot: Bootstrap, id: number, edited?: s
     const text = (edited ?? (s.text as string)).trim();
     if (!text) throw new Error("the text is empty; reject the suggestion instead");
     const view = toSuggestion(db, boot, projectId, s);
+    if (kind === "guidance" && seen !== undefined && seen !== view.before)
+      throw new Error(`the ${role} guidance changed since this diff was shown; check it again`);
     if (view.stale && edited === undefined)
       throw new Error(`the ${role} guidance changed since this was suggested; edit the suggestion against what it says now, or reject it`);
     setPromptText(db, boot, "project", projectId, role, kind, kind === "guidance" ? text : appended(view.before, text));
@@ -524,6 +542,6 @@ export function acceptSuggestion(db: Db, boot: Bootstrap, id: number, edited?: s
 export function rejectSuggestion(db: Db, boot: Bootstrap, id: number): void {
   db.transaction(() => {
     const s = openSuggestion(db, id);
-    decided(db, s, "rejected", toSuggestion(db, boot, s.project_id as ProjectId, s).before, s.text as string);
+    decided(db, s, "rejected", toSuggestion(db, boot, s.project_id as ProjectId, s).before, null);
   })();
 }

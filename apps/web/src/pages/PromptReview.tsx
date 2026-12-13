@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, useApi } from "../api";
 import { Link } from "../ui/Link";
 import { useAction } from "../ui/rows";
@@ -55,12 +55,17 @@ function Units({ projectId, units }: { projectId: string; units: number[] }) {
 function SuggestionCard({ projectId, s, decided }: { projectId: string; s: Suggestion; decided: () => void }) {
   const [edit, setEdit] = useState<string | null>(null);
   const action = useAction();
+  // A refusal means what the card shows is out of date, so it reloads either way.
   const decide = (decision: "accept" | "reject", body: object) =>
     action.run(async () => {
-      await api(`/api/prompt-suggestions/${s.id}/${decision}`, { method: "POST", body });
-      setEdit(null);
-      decided();
+      try {
+        await api(`/api/prompt-suggestions/${s.id}/${decision}`, { method: "POST", body });
+        setEdit(null);
+      } finally {
+        decided();
+      }
     });
+  const seen = s.kind === "guidance" ? { before: s.before } : {};
   const after = edit === null ? s.after : s.kind === "guidance" ? `${edit.trimEnd()}\n` : `${[s.before.trimEnd(), edit.trim()].filter(Boolean).join("\n")}\n`;
   return (
     <div
@@ -115,7 +120,7 @@ function SuggestionCard({ projectId, s, decided }: { projectId: string; s: Sugge
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {edit === null ? (
             <>
-              <button type="button" className="btn sm" disabled={action.busy || s.stale} onClick={() => decide("accept", {})}>
+              <button type="button" className="btn sm" disabled={action.busy || s.stale} onClick={() => decide("accept", seen)}>
                 Accept
               </button>
               <button type="button" className="btn sm" disabled={action.busy} onClick={() => setEdit(s.text)}>
@@ -127,7 +132,7 @@ function SuggestionCard({ projectId, s, decided }: { projectId: string; s: Sugge
             </>
           ) : (
             <>
-              <button type="button" className="btn sm" disabled={action.busy || !edit.trim()} onClick={() => decide("accept", { text: edit })}>
+              <button type="button" className="btn sm" disabled={action.busy || !edit.trim()} onClick={() => decide("accept", { text: edit, ...seen })}>
                 Accept edited
               </button>
               <button type="button" className="btn sm" disabled={action.busy} onClick={() => setEdit(null)}>
@@ -203,7 +208,8 @@ function Result({ projectId, review, reload, onChange }: { projectId: string; re
   );
 }
 
-export function PromptReviews({ projectId, onChange }: { projectId: string; onChange: () => void }) {
+// `prompts` changes whenever the page's guidance or notes do: a suggestion's diff is against them, and saving one records no event.
+export function PromptReviews({ projectId, prompts, onChange }: { projectId: string; prompts?: string; onChange: () => void }) {
   const [busy, setBusy] = useState(false);
   const path = `/api/projects/${projectId}/prompt-reviews`;
   const reviews = useApi<Review[]>(path, { poll: busy ? 2000 : undefined });
@@ -211,6 +217,8 @@ export function PromptReviews({ projectId, onChange }: { projectId: string; onCh
   const under = latest?.state === "queued" || latest?.state === "running";
   if (under !== busy) setBusy(under);
   const action = useAction();
+  const { reload } = reviews;
+  useEffect(() => reload(), [prompts, reload]);
   return (
     <section
       aria-label="Prompt review"

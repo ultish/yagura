@@ -1035,10 +1035,10 @@ export function createApp(opts: ServerOptions): Hono {
   });
   app.post("/api/prompt-suggestions/:id/:decision{accept|reject}", async (c) => {
     const id = Number(c.req.param("id"));
-    const { text } = await body(c);
+    const { text, before } = await body(c);
     try {
       if (c.req.param("decision") === "reject") rejectSuggestion(db, boot, id);
-      else acceptSuggestion(db, boot, id, typeof text === "string" ? text : undefined);
+      else acceptSuggestion(db, boot, id, typeof text === "string" ? text : undefined, typeof before === "string" ? before : undefined);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       return c.json({ error: message }, /not found/.test(message) ? 404 : 409);

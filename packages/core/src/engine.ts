@@ -278,8 +278,6 @@ export class Engine {
       }
   }
 
-  // A merged unit that asked for a tag gets it from yagura, never from a worker: the tag goes on the commit that merged it and is pushed alone.
-  // Tried again at the forge poll rate until the forge has it, since the merge may not have reached the forge's branch yet.
   private reviews(): void {
     for (const r of queuedPromptReviews(this.db)) {
       const key = `review:${r.id}`;
@@ -294,6 +292,8 @@ export class Engine {
     }
   }
 
+  // A merged unit that asked for a tag gets it from yagura, never from a worker: the tag goes on the commit that merged it and is pushed alone.
+  // Tried again at the forge poll rate until the forge has it, since the merge may not have reached the forge's branch yet.
   private tags(project: Project): void {
     const poll = resolveSetting(this.db, "forge.poll_seconds").value * 1000;
     for (const u of listUnits(this.db, project.id)) {

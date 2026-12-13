@@ -126,6 +126,7 @@ CREATE TABLE prompt_suggestions (
   why TEXT NOT NULL,
   units_json TEXT NOT NULL,
   base_sha TEXT NOT NULL,
+  accepted_text TEXT,
   state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'accepted', 'rejected')),
   before_text TEXT,
   decided_at TEXT

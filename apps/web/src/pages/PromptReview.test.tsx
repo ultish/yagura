@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PromptReviews } from "./PromptReview";
+import { Prompts } from "./Prompts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -88,7 +89,7 @@ describe("a project's prompt review", () => {
     await click("Accept");
     await click("Reject");
     expect(sent).toEqual([
-      { path: "/api/prompt-suggestions/9/accept", method: "POST", body: {} },
+      { path: "/api/prompt-suggestions/9/accept", method: "POST", body: { before: "Judge everything.\n" } },
       { path: "/api/prompt-suggestions/9/reject", method: "POST", body: {} },
     ]);
     expect(changed).toBe(2);
@@ -104,7 +105,66 @@ describe("a project's prompt review", () => {
     });
     expect([...host.querySelectorAll("[data-diff] > div")].map((d) => d.textContent)).toEqual(["- Judge everything.", "+ My wording."]);
     await click("Accept edited");
-    expect(sent).toEqual([{ path: "/api/prompt-suggestions/9/accept", method: "POST", body: { text: "My wording." } }]);
+    expect(sent).toEqual([{ path: "/api/prompt-suggestions/9/accept", method: "POST", body: { text: "My wording.", before: "Judge everything.\n" } }]);
+  });
+
+  const lines = () => [...host.querySelectorAll("[data-suggestion] [data-diff] > div")].map((d) => d.textContent);
+  const type = async (area: HTMLTextAreaElement, text: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, text);
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+
+  it("shows the diff against guidance the developer saves on the same page", async () => {
+    let guidance = "Judge everything.\n";
+    vi.stubGlobal("fetch", async (path: string, init?: { method?: string; body?: string }) => {
+      const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+      if (path === "/api/prompts" && init?.method === "PUT") guidance = `${JSON.parse(init.body!).text}\n`;
+      if (path.startsWith("/api/projects/p/prompt-reviews"))
+        return json([review({ suggestions: [{ ...suggestion, before: guidance, stale: guidance !== suggestion.before }] })]);
+      if (path.startsWith("/api/prompts?"))
+        return json({
+          projectId: "p",
+          allNotes: null,
+          roles: [
+            {
+              role: "judge",
+              default: "Judge everything.\n",
+              global: null,
+              project: guidance,
+              source: "project",
+              sha: guidance,
+              notes: null,
+              lastAttemptId: null,
+              followUps: [],
+            },
+          ],
+        });
+      return json({ guidance: [], notes: [] });
+    });
+    await act(async () => root.render(createElement(Prompts, { projectId: "p" })));
+    await settle();
+    expect(lines()).toEqual(["- Judge everything.", "+ Judge only acceptance."]);
+    await type(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Judge guidance"]')!, "My own guidance.");
+    await click("Save for this project");
+    await settle();
+    expect(lines()).toEqual(["- My own guidance.", "+ Judge only acceptance."]);
+    expect(host.textContent).toContain("The guidance changed since this was suggested");
+    expect(button("Accept").disabled).toBe(true);
+  });
+
+  it("shows what is there now after a decision is refused", async () => {
+    await show();
+    vi.stubGlobal("fetch", async (_path: string, init?: { method?: string }) => {
+      const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+      if (init?.method !== "GET") return json({ error: "the judge guidance changed" }, 409);
+      return json([review({ suggestions: [{ ...suggestion, before: "Edited elsewhere.\n", stale: true }] })]);
+    });
+    await click("Accept");
+    expect(host.textContent).toContain("the judge guidance changed");
+    expect(lines()).toEqual(["- Edited elsewhere.", "+ Judge only acceptance."]);
+    expect(changed).toBe(1);
   });
 
   it("starts a review, and shows one under way", async () => {

@@ -261,6 +261,24 @@ describe("deciding a suggestion", () => {
     expect(view(id).suggestions[0]).toMatchObject({ state: "accepted", text: "Greetings end with a period." });
   });
 
+  it.each([
+    ["accepted", (id: number) => acceptSuggestion(db, boot, id), "Use tabs.\nEnd with a full stop.\n"],
+    ["accepted", (id: number) => acceptSuggestion(db, boot, id, "My words."), "Use tabs.\nMy words.\n"],
+    ["rejected", (id: number) => rejectSuggestion(db, boot, id), "Use tabs.\n"],
+  ])("a suggestion recorded again after it was %s stays as the developer left it", async (state, decide, after) => {
+    setPromptText(db, boot, "project", project, "worker", "notes", "Use tabs.");
+    const { id, record } = open();
+    const suggest = () =>
+      record("suggest", "--role", "worker", "--cause", "worker-lacked-information", "--unit", "U1", "--why", "w", "--note", "End with a full stop.");
+    await suggest();
+    decide(view(id).suggestions[0]!.id);
+    const decided = view(id).suggestions;
+    expect((await suggest()).code).toBe(0);
+    expect(view(id).suggestions).toEqual(decided);
+    expect(decided.map((s) => s.state)).toEqual([state]);
+    expect(notes("worker")).toBe(after);
+  });
+
   it("reject changes nothing and cannot be accepted afterwards", async () => {
     const { id, suggestion } = await noted();
     rejectSuggestion(db, boot, suggestion);
@@ -283,8 +301,10 @@ describe("deciding a suggestion", () => {
     expect(view(id).suggestions[0]!.stale).toBe(true);
     expect(() => acceptSuggestion(db, boot, s.id)).toThrow(/changed/);
     expect(getPromptText(db, "project", project, "judge", "guidance")).toBe("Mine.\n");
+    expect(() => acceptSuggestion(db, boot, s.id, "My edit.", s.before)).toThrow(/changed/);
+    expect(getPromptText(db, "project", project, "judge", "guidance")).toBe("Mine.\n");
 
-    acceptSuggestion(db, boot, s.id, "Mine, and only acceptance.");
+    acceptSuggestion(db, boot, s.id, "Mine, and only acceptance.", view(id).suggestions[0]!.before);
     expect(effectiveGuidance(db, boot, "judge", project)).toMatchObject({ source: "project", text: "Mine, and only acceptance.\n" });
     expect(promptHistory(db, boot, project, "judge").guidance.find((v) => v.current)?.text).toBe("Mine, and only acceptance.\n");
     expect(existsSync(file) && readFileSync(file, "utf8")).toBe("Judge only what acceptance says.\n");
