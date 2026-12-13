@@ -88,6 +88,50 @@ CREATE TABLE project_prompt_versions (
   UNIQUE (project_id, role, kind, sha)
 );`,
   },
+  // Prompt reviews: an agent reads the units that were sent back and suggests prompt changes, which wait for the developer.
+  {
+    version: 15,
+    sql: `CREATE TABLE prompt_reviews (
+  id INTEGER PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects (id),
+  state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'done', 'failed', 'stopped')),
+  units_json TEXT NOT NULL DEFAULT '[]',
+  guidance_json TEXT NOT NULL DEFAULT '{}',
+  summary TEXT,
+  error TEXT,
+  harness TEXT,
+  model TEXT,
+  session_id TEXT,
+  pid INTEGER,
+  token TEXT,
+  context_peak INTEGER NOT NULL DEFAULT 0,
+  cost_usd REAL NOT NULL DEFAULT 0,
+  started_at TEXT NOT NULL,
+  ended_at TEXT
+);
+CREATE TABLE prompt_review_findings (
+  id INTEGER PRIMARY KEY,
+  review_id INTEGER NOT NULL REFERENCES prompt_reviews (id),
+  cause TEXT NOT NULL,
+  units_json TEXT NOT NULL,
+  text TEXT NOT NULL
+);
+CREATE TABLE prompt_suggestions (
+  id INTEGER PRIMARY KEY,
+  review_id INTEGER NOT NULL REFERENCES prompt_reviews (id),
+  role TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('guidance', 'notes')),
+  cause TEXT NOT NULL,
+  text TEXT NOT NULL,
+  why TEXT NOT NULL,
+  units_json TEXT NOT NULL,
+  base_sha TEXT NOT NULL,
+  accepted_text TEXT,
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'accepted', 'rejected')),
+  before_text TEXT,
+  decided_at TEXT
+);`,
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1)?.version ?? 1;

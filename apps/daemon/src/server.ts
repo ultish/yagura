@@ -17,6 +17,11 @@ import {
   HISTORY_ROLES,
   PROMPT_ROLES,
   promptHistory,
+  acceptSuggestion,
+  listPromptReviews,
+  rejectSuggestion,
+  requestPromptReview,
+  stopPromptReview,
   type HistoryRole,
   defaultGuidance,
   effectiveGuidance,
@@ -1011,6 +1016,34 @@ export function createApp(opts: ServerOptions): Hono {
     const role = c.req.query("role") ?? "";
     if (!(HISTORY_ROLES as readonly string[]).includes(role)) return c.json({ error: `role must be one of ${HISTORY_ROLES.join(", ")}` }, 400);
     return c.json(promptHistory(db, boot, project.id, role as HistoryRole));
+  });
+  app.get("/api/projects/:id/prompt-reviews", (c) => {
+    const project = getProject(db, c.req.param("id") as ProjectId);
+    return c.json(listPromptReviews(db, boot, project.id));
+  });
+  app.post("/api/projects/:id/prompt-reviews", (c) => {
+    const project = getProject(db, c.req.param("id") as ProjectId);
+    try {
+      return c.json(requestPromptReview(db, project.id), 202);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 409);
+    }
+  });
+  app.post("/api/prompt-reviews/:id/stop", (c) => {
+    const stopped = stopPromptReview(db, Number(c.req.param("id")), "stopped by the developer");
+    return stopped ? c.json({ stopped }) : c.json({ error: "that prompt review is not under way" }, 409);
+  });
+  app.post("/api/prompt-suggestions/:id/:decision{accept|reject}", async (c) => {
+    const id = Number(c.req.param("id"));
+    const { text, before } = await body(c);
+    try {
+      if (c.req.param("decision") === "reject") rejectSuggestion(db, boot, id);
+      else acceptSuggestion(db, boot, id, typeof text === "string" ? text : undefined, typeof before === "string" ? before : undefined);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      return c.json({ error: message }, /not found/.test(message) ? 404 : 409);
+    }
+    return c.json({ decided: true });
   });
   app.put("/api/prompts", async (c) => {
     const b = (await c.req.json().catch(() => ({}))) as { scope?: string; projectId?: string; role?: string; kind?: string; text?: string | null };

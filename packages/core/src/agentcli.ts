@@ -24,6 +24,7 @@ const READS: Record<string, (args: string[]) => boolean> = {
   env: (a) => ["values", "presets", "answers", "actions"].includes(a[0] ?? ""),
   action: (a) => a[0] === "propose" || a[0] === "broken",
   doctor: (a) => a[0] === "report",
+  review: (a) => ["finding", "suggest", "done"].includes(a[0] ?? ""),
   template: (a) => a[0] === "list",
   project: (a) => a[0] === "skills",
 };

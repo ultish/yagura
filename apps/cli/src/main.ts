@@ -147,6 +147,7 @@ import {
   createGuideUnit,
   requestUpkeep,
   doctorCli,
+  reviewCli,
   moveHomeLayout,
 } from "@yagura/core";
 
@@ -261,6 +262,7 @@ const AGENT_HELP = `Commands for agents, run inside a yagura session. People rar
   yagura evidence run [--label <name>] [--at base] -- <command>
   yagura action propose --name <name> --use <text> [--all] -- <command> | broken --name <name> --reason <text>
   yagura doctor report [--works <text>] [--fails <text>] [--unknown <text>]
+  yagura review finding | suggest | done   (inside a prompt review; its brief says the flags)
   yagura git <repo> log|show|ls-tree|diff|grep|blame [args]
   yagura trace <commit sha | issue ref>
   yagura show | logs | gates | settings   read-only lookups`;
@@ -278,6 +280,11 @@ if ((RECORD_COMMANDS as readonly string[]).includes(command ?? "")) {
 }
 if (command === "doctor" && rest[0] === "report") {
   const result = await doctorCli(rest);
+  process.stdout.write(result.output);
+  process.exit(result.code);
+}
+if (command === "review") {
+  const result = await reviewCli(rest);
   process.stdout.write(result.output);
   process.exit(result.code);
 }

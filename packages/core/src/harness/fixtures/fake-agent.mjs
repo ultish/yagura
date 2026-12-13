@@ -279,6 +279,46 @@ async function engine(role) {
     record([["doctor", "report", ...(proposed?.code === 0 ? ["--works", "tests: test"] : ["--fails", "tests: the fake command failed"])]]);
     return finish("Doctor done.");
   }
+  // The fake reviewer adds a note for the first unit and reports the second's cause as the environment's; FAKE_REVIEW=none finds only a
+  // correct catch, FAKE_REVIEW=silent records nothing, FAKE_REVIEW=replace replaces the judge's guidance.
+  if (role === "reviewer") {
+    const units = [...brief.matchAll(/^- (U\d+):/gm)].map((m) => m[1]);
+    const review = (...args) => ["review", ...args];
+    if (process.env.FAKE_REVIEW === "silent") return finish("I looked.");
+    if (process.env.FAKE_REVIEW === "none") {
+      record([
+        review("finding", "--cause", "correct-catch", "--unit", units[0], "--text", "the judge was right"),
+        review("done", "--summary", "Every rejection was a correct catch."),
+      ]);
+      return finish("Nothing to suggest.");
+    }
+    if (process.env.FAKE_REVIEW === "replace") {
+      writeFileSync("../judge-guidance.md", "Judge only what acceptance says.\n");
+      record([
+        review("suggest", "--role", "judge", "--cause", "judge", "--unit", units[0], "--why", "w", "--guidance-file", "../judge-guidance.md"),
+        review("done", "--summary", "The judge's guidance is wrong."),
+      ]);
+      return finish("Reviewed.");
+    }
+    record([
+      review(
+        "suggest",
+        "--role",
+        "worker",
+        "--cause",
+        "worker-lacked-information",
+        "--unit",
+        units[0],
+        "--why",
+        "the worker was not told greetings end with a full stop",
+        "--note",
+        "End every greeting with a full stop.",
+      ),
+      review("finding", "--cause", "environment", "--unit", units.at(-1), "--text", "the test command was never set up"),
+      review("done", "--summary", "One missing instruction, one environment problem."),
+    ]);
+    return finish("Reviewed.");
+  }
   if (role === "lead") {
     const woken = /## WHY YOU WERE WOKEN\n(.*)/.exec(brief)?.[1] ?? "";
     const action = process.env.FAKE_LEAD ?? (/commented/.test(woken) ? "resume" : /judge asks/.test(woken) ? "answer" : "fresh");
