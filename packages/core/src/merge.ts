@@ -6,7 +6,7 @@ import { isDropped, merging } from "./drop.js";
 import type { Repo, Sha, Unit, UnitId } from "./domain.js";
 import { forgeFor, getMergeRequest, recordMergeStatus } from "./forge.js";
 import { gateResolved } from "./gates.js";
-import { pendingWake, recordNewComments } from "./lead.js";
+import { noteDecisionLimit, pendingWake, recordNewComments } from "./lead.js";
 import { unreadNotes } from "./notes.js";
 import { ensureMirror, git, resolveRef } from "./git.js";
 import { layout } from "./paths.js";
@@ -98,6 +98,7 @@ export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ rep
     // Comments wait for the unit lead before anything merges.
     recordNewComments(db, unit, await forge.threads(mr.number));
     if (pendingWake(db, unit)) return null;
+    await noteDecisionLimit(db, unit, forge, mr.number);
     // A ready unit's pull request is out of draft; marking it again converges when an earlier mark was lost.
     if (status.draft) await forge.markReady(mr.number);
     head = status.headSha;
