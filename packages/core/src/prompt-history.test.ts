@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { appendFileSync, cpSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -74,14 +74,14 @@ describe("prompt history", () => {
     ran(old, "worker", { legacy: true });
     judged(old, "changes", { legacy: true });
 
-    setPromptText(db, "project", project, "worker", "notes", "Use tabs.");
+    setPromptText(db, boot, "project", project, "worker", "notes", "Use tabs.");
     const first = work();
     ran(first, "worker");
     judged(first, "changes");
     ran(first, "worker");
     judged(first, "changes");
 
-    setPromptText(db, "project", project, "worker", "notes", "Use spaces.");
+    setPromptText(db, boot, "project", project, "worker", "notes", "Use spaces.");
     ran(first, "worker");
     judged(first, "approve");
 
@@ -116,17 +116,62 @@ describe("prompt history", () => {
   it("lists guidance versions in order from yagura's default, keeping replaced text, including a global edit", () => {
     const unit = work();
     ran(unit, "worker");
-    setPromptText(db, "project", project, "worker", "guidance", "Mine one.");
-    setPromptText(db, "project", project, "worker", "guidance", "Mine two.");
+    setPromptText(db, boot, "project", project, "worker", "guidance", "Mine one.");
+    setPromptText(db, boot, "project", project, "worker", "guidance", "Mine two.");
     const second = work();
     ran(second, "worker");
     judged(second, "changes");
-    setPromptText(db, "project", project, "worker", "guidance", null);
-    setPromptText(db, "global", "", "worker", "guidance", "Everyone's.");
+    setPromptText(db, boot, "project", project, "worker", "guidance", null);
+    setPromptText(db, boot, "global", "", "worker", "guidance", "Everyone's.");
 
     const { guidance } = promptHistory(db, boot, project, "worker");
     expect(guidance.map(numbers)).toEqual([row(defaultGuidance(boot, "worker"), 1), row("Mine one.\n"), row("Mine two.\n", 1, 1, 1), row("Everyone's.\n")]);
     expect(guidance.map((v) => v.current)).toEqual([false, false, false, true]);
+  });
+
+  // yagura upgraded with a changed default for the worker.
+  const upgraded = (): Bootstrap => {
+    const skillsDir = mkdtempSync(join(tmpdir(), "yagura-skills-"));
+    cpSync(BUNDLED_SKILLS_DIR, skillsDir, { recursive: true });
+    appendFileSync(join(skillsDir, "skills", "yagura-worker", "SKILL.md"), "\nA newer rule.\n");
+    return { ...boot, skillsDir };
+  };
+  const listed = (at: Bootstrap) => promptHistory(db, at, project, "worker").guidance.map((v) => [v.text, v.units, v.current]);
+
+  it("lists a default that changed after a run under the old one last, as current", () => {
+    ran(work(), "worker");
+    const next = upgraded();
+    expect(listed(next)).toEqual([
+      [defaultGuidance(boot, "worker"), 1, false],
+      [defaultGuidance(next, "worker"), 0, true],
+    ]);
+  });
+
+  for (const scope of ["project", "global"] as const)
+    it(`does not put a newer default before older versions while a ${scope} override is in force`, () => {
+      ran(work(), "worker");
+      setPromptText(db, boot, scope, scope === "project" ? project : "", "worker", "guidance", "Mine.");
+      const next = upgraded();
+      expect(listed(next)).toEqual([
+        [defaultGuidance(boot, "worker"), 1, false],
+        ["Mine.\n", 0, true],
+      ]);
+
+      setPromptText(db, boot, scope, scope === "project" ? project : "", "worker", "guidance", null);
+      ran(work(), "worker");
+      expect(promptHistory(db, next, project, "worker").guidance.map((v) => v.text)).toEqual([
+        defaultGuidance(boot, "worker"),
+        "Mine.\n",
+        defaultGuidance(next, "worker"),
+      ]);
+    });
+
+  it("keeps the default that an override replaced before any run, first, across an upgrade", () => {
+    setPromptText(db, boot, "project", project, "worker", "guidance", "Mine.");
+    expect(listed(upgraded())).toEqual([
+      [defaultGuidance(boot, "worker"), 0, false],
+      ["Mine.\n", 0, true],
+    ]);
   });
 
   it("gives the planner the units its runs planned, and the unit lead only what was judged after it spoke", () => {
@@ -139,7 +184,7 @@ describe("prompt history", () => {
       timeboxSeconds: 60,
       maxAttempts: 1,
     }).id;
-    setPromptText(db, "project", project, "all", "notes", "Plan small.");
+    setPromptText(db, boot, "project", project, "all", "notes", "Plan small.");
     const planner = ran(planning, "planner");
     const drain = db.prepare("INSERT INTO drains (project_id, planner_attempt_id, started_at) VALUES (?, ?, 'now')").run(project, planner.id);
     const planned = work();

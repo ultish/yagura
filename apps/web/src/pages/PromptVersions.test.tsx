@@ -24,23 +24,29 @@ let host: HTMLDivElement;
 let root: Root;
 let asked: string[] = [];
 
-beforeEach(async () => {
+let served: typeof history;
+
+beforeEach(() => {
+  served = history;
   asked = [];
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
   vi.stubGlobal("fetch", async (path: string) => {
     asked.push(path);
-    return new Response(JSON.stringify(history), { headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify(served), { headers: { "content-type": "application/json" } });
   });
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
-  await act(async () => root.render(createElement(PromptVersions, { projectId: "p", role: "worker" })));
-  await act(async () => void (await new Promise((r) => setTimeout(r, 20))));
 });
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
   vi.unstubAllGlobals();
 });
+
+const show = async () => {
+  await act(async () => root.render(createElement(PromptVersions, { projectId: "p", role: "worker" })));
+  await act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+};
 
 const notes = () => host.querySelector("section[aria-label='Note versions']")!;
 const cells = () => [...notes().querySelectorAll("tbody tr")].map((tr) => [...tr.querySelectorAll("th, td")].map((c) => c.textContent));
@@ -53,7 +59,8 @@ const pick = (label: string, value: string) =>
   });
 
 describe("a role's prompt versions", () => {
-  it("lists them in order with their numbers, runs from before versions as unknown", () => {
+  it("lists them in order with their numbers, runs from before versions as unknown", async () => {
+    await show();
     expect(asked).toEqual(["/api/prompts/history?project=p&role=worker"]);
     expect([...notes().querySelectorAll("thead th")].map((c) => c.textContent)).toEqual([
       "Version",
@@ -71,16 +78,24 @@ describe("a role's prompt versions", () => {
     ]);
   });
 
-  it("diffs the version before the current one against it, then any two picked", () => {
+  it("diffs the version before the current one against it, then any two picked", async () => {
+    await show();
     expect(diff()).toEqual(["+ Run the linter."]);
     pick("Compare from", "n1");
     pick("Compare to", "n2");
     expect(diff()).toEqual(["- Use tabs.", "+ Use spaces."]);
   });
 
-  it("shows the whole text of an earlier version", () => {
+  it("shows the whole text of an earlier version", async () => {
+    await show();
     expect(notes().querySelector("pre")).toBeNull();
     act(() => [...notes().querySelectorAll("tbody button")][0]!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(notes().querySelector("pre")!.textContent).toBe("Use tabs.\n");
+  });
+
+  it("starts from the next version when the current one is the first, after going back to it", async () => {
+    served = { ...history, notes: [version("n1", "Use tabs.\n", [5, 2, 3, 0, 1], true), version("n2", "Use spaces.\n", [6, 1, 1, 0, 0])] };
+    await show();
+    expect(diff()).toEqual(["- Use spaces.", "+ Use tabs."]);
   });
 });

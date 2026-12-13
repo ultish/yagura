@@ -24,24 +24,24 @@ describe("role prompts", () => {
   it("uses the project's guidance over the global one over yagura's default, and resets back", () => {
     expect(effectiveGuidance(db, boot, "planner", project)).toMatchObject({ source: "default", text: defaultGuidance(boot, "planner") });
     expect(defaultGuidance(boot, "planner")).toContain("# yagura project lead");
-    setPromptText(db, "global", "", "planner", "guidance", "Plan big units.");
+    setPromptText(db, boot, "global", "", "planner", "guidance", "Plan big units.");
     expect(effectiveGuidance(db, boot, "planner", project)).toMatchObject({ source: "global", text: "Plan big units.\n" });
-    setPromptText(db, "project", project, "planner", "guidance", "Plan one unit per feature, with its tests.");
+    setPromptText(db, boot, "project", project, "planner", "guidance", "Plan one unit per feature, with its tests.");
     expect(effectiveGuidance(db, boot, "planner", project)).toMatchObject({ source: "project", text: "Plan one unit per feature, with its tests.\n" });
     expect(effectiveGuidance(db, boot, "planner", "other")).toMatchObject({ source: "global" });
-    setPromptText(db, "project", project, "planner", "guidance", null);
-    setPromptText(db, "global", "", "planner", "guidance", "  ");
+    setPromptText(db, boot, "project", project, "planner", "guidance", null);
+    setPromptText(db, boot, "global", "", "planner", "guidance", "  ");
     expect(effectiveGuidance(db, boot, "planner", project).source).toBe("default");
   });
 
   it("refuses guidance for every role at once and project guidance for the watchman", () => {
-    expect(() => setPromptText(db, "project", project, "all", "guidance", "x")).toThrow(/per role/);
-    expect(() => setPromptText(db, "project", project, "watchman", "guidance", "x")).toThrow(/global only/);
+    expect(() => setPromptText(db, boot, "project", project, "all", "guidance", "x")).toThrow(/per role/);
+    expect(() => setPromptText(db, boot, "project", project, "watchman", "guidance", "x")).toThrow(/global only/);
   });
 
   it("gives each role the project's notes for every role, then its own", () => {
-    setPromptText(db, "project", project, "all", "notes", "Never touch vendor/.");
-    setPromptText(db, "project", project, "worker", "notes", "Run the linter before you hand off.");
+    setPromptText(db, boot, "project", project, "all", "notes", "Never touch vendor/.");
+    setPromptText(db, boot, "project", project, "worker", "notes", "Run the linter before you hand off.");
     expect(standingFor(db, project, "worker")).toBe("Never touch vendor/.\n\nRun the linter before you hand off.\n");
     expect(standingFor(db, project, "judge")).toBe("Never touch vendor/.\n");
   });
@@ -71,7 +71,7 @@ describe("role prompts", () => {
     });
     const attempt = createAttempt(db, unit.id, "claude", null);
     expect(promptPlugin(db, boot, project, { attemptId: attempt.id, role: "worker" })).toBe(BUNDLED_SKILLS_DIR);
-    setPromptText(db, "project", project, "worker", "guidance", "# worker for p\n\nWrite the test first.");
+    setPromptText(db, boot, "project", project, "worker", "guidance", "# worker for p\n\nWrite the test first.");
     const dir = promptPlugin(db, boot, project, { attemptId: attempt.id, role: "worker" });
     expect(dir).not.toBe(BUNDLED_SKILLS_DIR);
     const skill = readFileSync(join(dir, "skills", "yagura-worker", "SKILL.md"), "utf8");

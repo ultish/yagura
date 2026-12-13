@@ -158,9 +158,9 @@ describe("runWorkerRound", () => {
   });
 
   it("records the note version each worker's brief carried, keeping it for a resumed session that reads no new brief", async () => {
-    setPromptText(db, "project", project, "worker", "notes", "Use tabs.");
+    setPromptText(db, boot, "project", project, "worker", "notes", "Use tabs.");
     const first = await run("success");
-    setPromptText(db, "project", project, "worker", "notes", "Use spaces.");
+    setPromptText(db, boot, "project", project, "worker", "notes", "Use spaces.");
     const later = await run("success");
     transitionUnit(db, first.unit.id, "building", { round: { kind: "changes", findings: ["app/orders.py:1 wrong"] } });
     await runWorkerRound({ db, boot, adapters: { claude: fake }, cli }, first.unit.id);

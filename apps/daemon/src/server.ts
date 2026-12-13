@@ -1020,7 +1020,7 @@ export function createApp(opts: ServerOptions): Hono {
       return c.json({ error: `role must be one of ${PROMPT_ROLES.join(", ")} or all` }, 400);
     if (b.scope === "project") getProject(db, (b.projectId ?? "") as ProjectId);
     try {
-      setPromptText(db, b.scope, b.scope === "project" ? b.projectId! : "", b.role as PromptRole | "all", b.kind, b.text ?? null);
+      setPromptText(db, boot, b.scope, b.scope === "project" ? b.projectId! : "", b.role as PromptRole | "all", b.kind, b.text ?? null);
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
     }

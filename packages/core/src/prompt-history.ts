@@ -1,6 +1,6 @@
 import type { Bootstrap } from "./config.js";
 import type { ProjectId } from "./domain.js";
-import { defaultGuidance, effectiveGuidance, promptSha, standingFor, type HistoryRole, type PromptKind } from "./prompts.js";
+import { effectiveGuidance, promptSha, standingFor, type HistoryRole, type PromptKind } from "./prompts.js";
 import { getRecord } from "./records.js";
 import type { Db } from "./store.js";
 
@@ -97,11 +97,6 @@ export function promptHistory(db: Db, boot: Bootstrap, projectId: ProjectId, rol
     seen.push(...mine.flatMap((r) => (r[kind] ? [{ sha: r[kind], at: r.startedAt }] : [])));
     const order: (string | null)[] = [...new Set([...seen].sort((a, b) => a.at.localeCompare(b.at)).map((s) => s.sha))];
     const texts = new Map<string, string>([[current.sha, current.text]]);
-    if (kind === "guidance") {
-      const text = defaultGuidance(boot, role);
-      texts.set(promptSha(text), text);
-      if (!order.includes(promptSha(text))) order.unshift(promptSha(text));
-    }
     if (!order.includes(current.sha)) order.push(current.sha);
     if (mine.some((r) => r[kind] === null)) order.unshift(null);
     const stored = db.prepare("SELECT text FROM prompt_versions WHERE sha = ?");

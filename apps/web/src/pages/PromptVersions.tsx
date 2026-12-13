@@ -54,7 +54,7 @@ function Versions({ title, versions }: { title: string; versions: Version[] }) {
     0,
   );
   const [picked, setPicked] = useState<{ from?: string; to?: string; open?: string }>({});
-  const from = known.find((v) => v.sha === picked.from) ?? known[Math.max(current - 1, 0)];
+  const from = known.find((v) => v.sha === picked.from) ?? known[current > 0 ? current - 1 : 1] ?? known[current];
   const to = known.find((v) => v.sha === picked.to) ?? known[current];
   const open = known.find((v) => v.sha === picked.open);
   const select = (label: string, value: Known, key: "from" | "to") => (

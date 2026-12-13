@@ -57,26 +57,30 @@ function keepVersion(db: Db, projectId: string, role: HistoryRole, kind: PromptK
 }
 
 // What each project an edit reaches reads right now, so both the text an edit replaces and the one it saves stay viewable.
-// yagura's own default is not kept here: it needs no saving to be shown.
-function keepEdited(db: Db, scope: PromptScope, scopeId: string, role: PromptRole | "all", kind: PromptKind): void {
+// That includes yagura's default: once an upgrade changes it, nothing else says when the old one was in force.
+function keepEdited(db: Db, boot: Bootstrap, scope: PromptScope, scopeId: string, role: PromptRole | "all", kind: PromptKind): void {
   const projects = scope === "project" ? [scopeId] : (db.prepare("SELECT id FROM projects").all() as { id: string }[]).map((p) => p.id);
   const roles = role === "all" ? HISTORY_ROLES : isHistoryRole(role) ? [role] : [];
   if (scope === "global" && kind === "notes") return;
   for (const project of projects)
-    for (const r of roles) {
-      const text =
-        kind === "notes" ? standingFor(db, project, r) : (getPromptText(db, "project", project, r, kind) ?? getPromptText(db, "global", "", r, kind));
-      if (text !== null) keepVersion(db, project, r, kind, text);
-    }
+    for (const r of roles) keepVersion(db, project, r, kind, kind === "notes" ? standingFor(db, project, r) : effectiveGuidance(db, boot, r, project).text);
 }
 
-export function setPromptText(db: Db, scope: PromptScope, scopeId: string, role: PromptRole | "all", kind: PromptKind, text: string | null): void {
+export function setPromptText(
+  db: Db,
+  boot: Bootstrap,
+  scope: PromptScope,
+  scopeId: string,
+  role: PromptRole | "all",
+  kind: PromptKind,
+  text: string | null,
+): void {
   if (scope === "global" && scopeId !== "") throw new Error("global prompts take no id");
   if (scope === "project" && !scopeId) throw new Error("a project prompt needs the project id");
   if (kind === "guidance" && role === "all") throw new Error("guidance is per role");
   if (role === "watchman" && scope === "project") throw new Error("the watchman serves threads, not projects: its guidance is global only");
   db.transaction(() => {
-    keepEdited(db, scope, scopeId, role, kind);
+    keepEdited(db, boot, scope, scopeId, role, kind);
     if (text === null || !text.trim())
       db.prepare("DELETE FROM prompt_texts WHERE scope = ? AND scope_id = ? AND role = ? AND kind = ?").run(scope, scopeId, role, kind);
     else
@@ -84,7 +88,7 @@ export function setPromptText(db: Db, scope: PromptScope, scopeId: string, role:
         `INSERT INTO prompt_texts (scope, scope_id, role, kind, text, updated_at) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (scope, scope_id, role, kind) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at`,
       ).run(scope, scopeId, role, kind, text.trimEnd() + "\n", now());
-    keepEdited(db, scope, scopeId, role, kind);
+    keepEdited(db, boot, scope, scopeId, role, kind);
   })();
 }
 
@@ -125,7 +129,7 @@ export function importStandingFiles(db: Db, boot: Bootstrap): string[] {
     const path = layout(boot).standingOrders(id as never);
     if (!existsSync(path)) continue;
     const text = readFileSync(path, "utf8");
-    if (text.trim() && !getPromptText(db, "project", id, "all", "notes")) setPromptText(db, "project", id, "all", "notes", text);
+    if (text.trim() && !getPromptText(db, "project", id, "all", "notes")) setPromptText(db, boot, "project", id, "all", "notes", text);
     rmSync(path);
     moved.push(path);
   }
@@ -136,7 +140,7 @@ export function importStandingFiles(db: Db, boot: Bootstrap): string[] {
     const text = readFileSync(path, "utf8").trim();
     if (text) {
       const now_ = getPromptText(db, "global", "", "watchman", "notes");
-      setPromptText(db, "global", "", "watchman", "notes", [now_?.trim(), `From thread ${id}:\n${text}`].filter(Boolean).join("\n\n"));
+      setPromptText(db, boot, "global", "", "watchman", "notes", [now_?.trim(), `From thread ${id}:\n${text}`].filter(Boolean).join("\n\n"));
     }
     rmSync(path);
     moved.push(path);
