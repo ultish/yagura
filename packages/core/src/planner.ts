@@ -1,5 +1,5 @@
 import { readVerifyGuides } from "./verify-guide.js";
-import { promptPlugin, standingFor } from "./prompts.js";
+import { briefStanding, promptPlugin } from "./prompts.js";
 import { getSpec } from "./spec.js";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -123,7 +123,7 @@ export async function runPlanner(ctx: RunContext, projectId: ProjectId): Promise
       status,
       others: otherProjectsUnits(db, projectId),
       playbooks: WORK_PLAYBOOKS,
-      standing: standingFor(db, projectId, "planner"),
+      standing: briefStanding(db, projectId, "planner", attempt.id),
       timeboxMinutes: setting("timebox.work_seconds") / 60,
       spec: getSpec(db, projectId)?.text ?? null,
       scaffoldSkills: resolveSetting(db, "skills.scaffold", { projectId, environmentId: project.environmentId }).value,

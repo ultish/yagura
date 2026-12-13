@@ -14,7 +14,10 @@ import {
   getSpec,
   recordEvent,
   writeSpec,
+  HISTORY_ROLES,
   PROMPT_ROLES,
+  promptHistory,
+  type HistoryRole,
   defaultGuidance,
   effectiveGuidance,
   getPromptText,
@@ -1002,6 +1005,12 @@ export function createApp(opts: ServerOptions): Hono {
     const projectId = c.req.query("project") || null;
     if (projectId) getProject(db, projectId as ProjectId);
     return c.json(promptsView(projectId));
+  });
+  app.get("/api/prompts/history", (c) => {
+    const project = getProject(db, (c.req.query("project") ?? "") as ProjectId);
+    const role = c.req.query("role") ?? "";
+    if (!(HISTORY_ROLES as readonly string[]).includes(role)) return c.json({ error: `role must be one of ${HISTORY_ROLES.join(", ")}` }, 400);
+    return c.json(promptHistory(db, boot, project.id, role as HistoryRole));
   });
   app.put("/api/prompts", async (c) => {
     const b = (await c.req.json().catch(() => ({}))) as { scope?: string; projectId?: string; role?: string; kind?: string; text?: string | null };

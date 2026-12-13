@@ -557,8 +557,13 @@ export function Agent({ attemptId }: { attemptId: number }) {
           {a.branch && <span>{a.branch}</span>}
           {a.skills.length > 0 && <span>skills: {a.skills.join(", ")}</span>}
           {a.guidanceSha && (
-            <span title="The version of this role's guidance this run got; the Prompts page shows the current one">
-              guidance <Link to={`/p/${u.projectId}/prompts?role=${PROMPT_ROLE[u.type] ?? u.type}`}>{a.guidanceSha}</Link>
+            <span title="The version of this role's guidance this run got; the Prompts page shows each version">
+              guidance <Link to={`/p/${u.projectId}/prompts?role=${a.role ?? PROMPT_ROLE[u.type] ?? u.type}`}>{a.guidanceSha}</Link>
+            </span>
+          )}
+          {a.notesSha && (
+            <span title="The version of the project's standing notes this run got; the Prompts page shows each version">
+              notes <Link to={`/p/${u.projectId}/prompts?role=${a.role ?? PROMPT_ROLE[u.type] ?? u.type}`}>{a.notesSha}</Link>
             </span>
           )}
         </div>

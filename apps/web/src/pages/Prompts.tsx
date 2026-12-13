@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, useApi, useQuery, type AttemptDetail } from "../api";
-import { lineDiff } from "../lib/linediff";
 import { Link } from "../ui/Link";
 import { useAction } from "../ui/rows";
+import { Diff, HISTORY_ROLES, PromptVersions } from "./PromptVersions";
 
 type Source = "default" | "global" | "project";
 interface RolePrompt {
@@ -54,28 +54,6 @@ function Chip({ source }: { source: Source }) {
     <span className="mono" style={{ fontSize: 11, padding: "1px 7px", borderRadius: 10, border: `1px solid ${s.color}`, color: s.color, whiteSpace: "nowrap" }}>
       {s.text}
     </span>
-  );
-}
-
-function Diff({ before, after }: { before: string; after: string }) {
-  const lines = lineDiff(before, after);
-  if (lines.every((l) => l.kind === "same"))
-    return (
-      <div className="muted" style={{ fontSize: 13 }}>
-        Same as yagura's default.
-      </div>
-    );
-  return (
-    <div className="mono" style={{ fontSize: 12, lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-      {lines
-        .filter((l) => l.kind !== "same")
-        .map((l, i) => (
-          <div key={i} className={l.kind === "add" ? "s-pine" : "s-bell"} style={{ textDecoration: l.kind === "del" ? "line-through" : undefined }}>
-            {l.kind === "add" ? "+ " : "- "}
-            {l.text}
-          </div>
-        ))}
-    </div>
   );
 }
 
@@ -339,7 +317,7 @@ export function Prompts({ projectId }: { projectId: string | null }) {
               </h2>
             </summary>
             <div style={{ marginTop: 8 }}>
-              <Diff before={r.default} after={draft} />
+              <Diff before={r.default} after={draft} same="Same as yagura's default." />
             </div>
           </details>
           {projectId ? (
@@ -358,6 +336,9 @@ export function Prompts({ projectId }: { projectId: string | null }) {
                 save={(text) => put({ scope: "global", role, kind: "notes", text })}
               />
             )
+          )}
+          {projectId && HISTORY_ROLES.includes(role) && (
+            <PromptVersions key={`v-${role}-${r.sha}-${r.notes}-${view.data.allNotes}`} projectId={projectId} role={role} />
           )}
           <FollowUps key={`f-${role}`} items={r.followUps} />
           {projectId ? (

@@ -11,7 +11,7 @@ import { listEvidenceRuns } from "./evidence.js";
 import { ensureRecorded, sessionReport } from "./finish.js";
 import { forgeFor, getMergeRequest, signed, type PrThread } from "./forge.js";
 import { layout } from "./paths.js";
-import { promptPlugin, standingFor } from "./prompts.js";
+import { briefStanding, promptPlugin } from "./prompts.js";
 import { describeRecords, getRecord } from "./records.js";
 import { recordInstructions } from "./record-usage.js";
 import type { WorkerRound } from "./resume.js";
@@ -163,7 +163,7 @@ export const LEAD_REPORT = recordInstructions(
   ],
 );
 
-function renderLeadBrief(db: Db, unit: Unit, wake: LeadWake, checkout: string | null, notes: string[]): string {
+function renderLeadBrief(db: Db, unit: Unit, wake: LeadWake, checkout: string | null, notes: string[], standing: string): string {
   const project = getProject(db, unit.projectId);
   const attempts = listAttempts(db, unit.id);
   const mr = getMergeRequest(db, unit.id);
@@ -215,7 +215,7 @@ Load the yagura-unit-lead skill first and follow it.
 ${LEAD_REPORT}
 
 ## STANDING ORDERS
-${standingFor(db, project.id, "lead").trim() || "(none)"}
+${standing.trim() || "(none)"}
 `;
 }
 
@@ -231,7 +231,14 @@ export async function runLeadRound(ctx: RunContext, unitId: UnitId, wake: LeadWa
   if (!adapter) throw new Error(`no adapter for harness ${harnessId}`);
   const paths = layout(boot);
   const attempt = createAttempt(db, unit.id, harnessId, setting("role.lead.model"));
-  const brief = renderLeadBrief(db, unit, wake, unit.repoId ? paths.checkout(unit.repoId, project.id, unit.seq) : null, notesForBrief(db, unit.id, attempt.id));
+  const brief = renderLeadBrief(
+    db,
+    unit,
+    wake,
+    unit.repoId ? paths.checkout(unit.repoId, project.id, unit.seq) : null,
+    notesForBrief(db, unit.id, attempt.id),
+    briefStanding(db, project.id, "lead", attempt.id),
+  );
   write(paths.brief(project.id, unit.seq, attempt.n), brief);
   updateAttempt(db, attempt.id, { state: "running", startedAt: now(), branch: unit.branch });
   recordEvent(db, "lead.woken", { projectId: project.id, unitId: unit.id, attemptId: attempt.id }, { trigger: wake.trigger });

@@ -16,7 +16,7 @@ import { classifyFailure, ensureRecorded, sessionReport } from "./finish.js";
 import { forgeFor, getMergeRequest } from "./forge.js";
 import { ensureMirror, git, resolveRef } from "./git.js";
 import { layout } from "./paths.js";
-import { promptPlugin, standingFor } from "./prompts.js";
+import { briefStanding, promptPlugin } from "./prompts.js";
 import { describeRecords, getRecord } from "./records.js";
 import { recordInstructions } from "./record-usage.js";
 import type { WorkerRound } from "./resume.js";
@@ -232,7 +232,7 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
       ),
     ),
     lastRound: lastVerdict?.verdict === "changes" ? lastVerdict.findings : [],
-    standing: standingFor(db, project.id, "judge"),
+    standing: briefStanding(db, project.id, "judge", attempt.id),
   });
   write(paths.brief(project.id, unit.seq, attempt.n), brief);
   updateAttempt(db, attempt.id, { state: "running", startedAt: now(), worktreePath: checkout, branch: unit.branch, baseSha: diffBase, headSha: head });
