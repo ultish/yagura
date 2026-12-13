@@ -1070,7 +1070,7 @@ async function main() {
       if (verb !== "set" && verb !== "reset") fail(USAGE);
       if (!!values.global === !!projectId) fail("say where: --project <id> or --global");
       const text = verb === "reset" ? null : readFileSync(file === "-" || !file ? 0 : file, "utf8");
-      setPromptText(db, values.global ? "global" : "project", projectId ?? "", role as PromptRole | "all", values.notes ? "notes" : "guidance", text);
+      setPromptText(db, boot, values.global ? "global" : "project", projectId ?? "", role as PromptRole | "all", values.notes ? "notes" : "guidance", text);
       console.log(`${role} ${values.notes ? "notes" : "guidance"} ${verb === "reset" ? "reset" : "set"} (${values.global ? "global" : projectId})`);
       return;
     }

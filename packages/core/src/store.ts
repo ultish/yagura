@@ -423,6 +423,7 @@ function toAttempt(r: Record<string, unknown>): Attempt {
     n: r.n as number,
     agentNo: r.agent_no as number,
     guidanceSha: (r.guidance_sha as string | null) ?? null,
+    notesSha: (r.notes_sha as string | null | undefined) ?? null,
     role: (r.role as Role | null) ?? null,
     state: r.state as Attempt["state"],
     harness: r.harness as string,
@@ -499,6 +500,7 @@ export function listAttempts(db: Db, unitId: UnitId): Attempt[] {
 const ATTEMPT_COLUMNS = {
   state: "state",
   pid: "pid",
+  notesSha: "notes_sha",
   worktreePath: "worktree_path",
   branch: "branch",
   baseSha: "base_sha",

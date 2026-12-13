@@ -74,6 +74,20 @@ UPDATE units SET origin_proposal_id = (
   },
   // A developer's hold on one unit: while held_at is set, no agent starts on it. Stored, so it survives a restart.
   { version: 13, sql: "ALTER TABLE units ADD COLUMN held_at TEXT; ALTER TABLE units ADD COLUMN hold_reason TEXT;" },
+  // The note version each run's brief carried, and every guidance and note version a project's roles have had, in the order first seen.
+  {
+    version: 14,
+    sql: `ALTER TABLE attempts ADD COLUMN notes_sha TEXT;
+CREATE TABLE project_prompt_versions (
+  id INTEGER PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects (id),
+  role TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('guidance', 'notes')),
+  sha TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (project_id, role, kind, sha)
+);`,
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1)?.version ?? 1;

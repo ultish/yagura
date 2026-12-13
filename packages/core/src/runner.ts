@@ -1,7 +1,7 @@
 import { isGuideCreate } from "./guide.js";
 import { isUpkeep } from "./upkeep.js";
 import { markNewPages, readVerifyGuides, verifySection } from "./verify-guide.js";
-import { promptPlugin, standingFor } from "./prompts.js";
+import { briefStanding, promptPlugin } from "./prompts.js";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { attemptRecorder, runAgentSession, stopRequested, write, type RunContext } from "./agent.js";
@@ -180,7 +180,7 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
       (unit.scaffold ? " This is a scaffold unit: build the new project's skeleton the way the project skills below say, and nothing more." : "") +
       skillMethod(projectSkills),
     report: WORKER_REPORT,
-    standing: standingFor(db, project.id, "worker"),
+    standing: from ? "" : briefStanding(db, project.id, "worker", attempt.id),
   };
   const briefText = from
     ? renderResumePrompt({
@@ -204,6 +204,7 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
     branch,
     baseSha: start,
     resumesAttemptId: from?.id ?? null,
+    ...(from && { notesSha: from.notesSha }),
   });
 
   const role = "worker";

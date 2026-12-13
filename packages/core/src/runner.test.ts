@@ -17,6 +17,8 @@ import { runWorkerRound, type RunContext } from "./runner.js";
 import { setValue } from "./envvalues.js";
 import { setAnswers } from "./actions.js";
 import { addDeveloperNote } from "./notes.js";
+import { promptHistory } from "./prompt-history.js";
+import { setPromptText } from "./prompts.js";
 import { getRecord } from "./records.js";
 import {
   addEnvironment,
@@ -153,6 +155,22 @@ describe("runWorkerRound", () => {
     expect(brief).toContain("## THE DEVELOPER'S NOTES\n");
     expect(brief).toContain("override the goal, acceptance and context where they conflict");
     expect(brief).toContain(`\n---\n${note}\n---\n`);
+  });
+
+  it("records the note version each worker's brief carried, keeping it for a resumed session that reads no new brief", async () => {
+    setPromptText(db, boot, "project", project, "worker", "notes", "Use tabs.");
+    const first = await run("success");
+    setPromptText(db, boot, "project", project, "worker", "notes", "Use spaces.");
+    const later = await run("success");
+    transitionUnit(db, first.unit.id, "building", { round: { kind: "changes", findings: ["app/orders.py:1 wrong"] } });
+    await runWorkerRound({ db, boot, adapters: { claude: fake }, cli }, first.unit.id);
+    const resumed = listAttempts(db, first.unit.id).at(-1)!;
+
+    expect(resumed.resumesAttemptId).toBe(first.attempt.id);
+    const { notes } = promptHistory(db, boot, project, "worker");
+    const textOf = (sha: string | null) => notes.find((v) => v.sha === sha)!.text;
+    expect([first.attempt, later.attempt, resumed].map((a) => textOf(a.notesSha))).toEqual(["Use tabs.\n", "Use spaces.\n", "Use tabs.\n"]);
+    expect(readFileSync(layout(boot).brief(project, later.unit.seq, 1), "utf8")).toContain("Use spaces.");
   });
 
   it("gives the agent the environment's values with their notes", async () => {

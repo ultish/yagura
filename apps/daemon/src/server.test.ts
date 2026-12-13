@@ -246,6 +246,34 @@ describe("daemon API", () => {
     expect((await put({ scope: "project", projectId: project, role: "watchman", kind: "guidance", text: "x" })).status).toBe(400);
   });
 
+  it("gives a project role's guidance and note versions with how work went under each", async () => {
+    const save = (text: string) =>
+      app.request("/api/prompts", {
+        method: "PUT",
+        headers: { authorization: "Bearer secret", "content-type": "application/json" },
+        body: JSON.stringify({ scope: "project", projectId: project, role: "worker", kind: "notes", text }),
+      });
+    await save("Use tabs.");
+    await save("Use spaces.");
+    const history = (await (await get(`/api/prompts/history?project=${project}&role=worker`)).json()) as {
+      guidance: { sha: string | null; current: boolean }[];
+      notes: { text: string; current: boolean; units: number }[];
+    };
+    expect(history.notes.map((v) => [v.text, v.current, v.units])).toEqual([
+      [null, false, 1],
+      ["", false, 0],
+      ["Use tabs.\n", false, 0],
+      ["Use spaces.\n", true, 0],
+    ]);
+    expect(history.guidance.map((v) => [v.sha === null, v.current])).toEqual([
+      [true, false],
+      [false, true],
+    ]);
+    expect(JSON.stringify(history.notes)).not.toMatch(/cost|token/i);
+    expect((await get(`/api/prompts/history?project=${project}&role=doctor`)).status).toBe(400);
+    expect((await get("/api/prompts/history?project=nope&role=worker")).status).toBe(404);
+  });
+
   it("requires the token when bound beyond localhost, by header or query", async () => {
     expect((await app.request("/api/projects")).status).toBe(401);
     expect((await app.request("/api/projects?token=secret")).status).toBe(200);

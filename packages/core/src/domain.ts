@@ -317,6 +317,7 @@ export interface Attempt {
   // The role yagura started this agent as, stored when it starts: every label reads it rather than guessing from the unit.
   role: Role | null;
   guidanceSha: string | null;
+  notesSha: string | null;
   state: AttemptState;
   harness: string;
   model: string | null;
