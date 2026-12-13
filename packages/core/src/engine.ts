@@ -42,6 +42,7 @@ import { answerIssue, listIssues, pollIssues, watchedRepos } from "./issues.js";
 import { postReport, reportKey, type ReportKind } from "./report.js";
 import { addMessage, listThreads } from "./threads.js";
 import { listTurns, stopTurn } from "./turns.js";
+import { queuedPromptReviews, runningPromptReviews, runPromptReview, stopPromptReview } from "./prompt-review.js";
 import { doctorWakes, runDoctor, runningDoctorRuns, stopDoctorRun } from "./doctor.js";
 import { publishDue, publishTestBuild } from "./publish.js";
 import { scheduleUpkeep } from "./upkeep.js";
@@ -200,9 +201,10 @@ export class Engine {
     );
   }
 
-  // Under the caps across yagura and on the harness; doctor runs count, though they belong to no project.
+  // Under the caps across yagura and on the harness.
   private agentFree(harness: string): boolean {
-    const doctors = runningDoctorRuns(this.db);
+    // Doctor runs and prompt reviews belong to no unit, and count toward both caps.
+    const doctors = runningDoctorRuns(this.db) + runningPromptReviews(this.db);
     if (runningAttempts(this.db) + doctors + this.pendingStarts() >= resolveSetting(this.db, "max_parallel_agents").value) return false;
     return runningAttempts(this.db, { harness }) + doctors < resolveSetting(this.db, "max_parallel_per_harness").value;
   }
@@ -278,6 +280,20 @@ export class Engine {
 
   // A merged unit that asked for a tag gets it from yagura, never from a worker: the tag goes on the commit that merged it and is pushed alone.
   // Tried again at the forge poll rate until the forge has it, since the merge may not have reached the forge's branch yet.
+  private reviews(): void {
+    for (const r of queuedPromptReviews(this.db)) {
+      const key = `review:${r.id}`;
+      if (this.opts.projectId && r.projectId !== this.opts.projectId) continue;
+      if (this.inflight.has(key) || !this.agentFree(resolveSetting(this.db, "role.planner.harness", { projectId: r.projectId }).value)) continue;
+      this.start(
+        key,
+        `prompt review ${r.projectId}`,
+        () => runPromptReview(this.ctx, r.id),
+        () => undefined,
+      );
+    }
+  }
+
   private tags(project: Project): void {
     const poll = resolveSetting(this.db, "forge.poll_seconds").value * 1000;
     for (const u of listUnits(this.db, project.id)) {
@@ -572,7 +588,10 @@ export class Engine {
       this.spawn(project);
       this.publishes(project);
     }
-    if (!hold) this.doctors();
+    if (!hold) {
+      this.doctors();
+      this.reviews();
+    }
     this.baseMoves();
     this.report(this.scope());
   }
@@ -583,6 +602,7 @@ export class Engine {
     if (projects.some((p) => this.activationDue(p)) || this.dueReports(projects).length) return false;
     const held = activeHold(this.db) !== null;
     if (!held && this.environments().some((env) => doctorWakes(this.db, env).length)) return false;
+    if (!held && queuedPromptReviews(this.db).some((r) => projects.some((p) => p.id === r.projectId))) return false;
     return projects.every((p) => {
       if (p.state !== "active") return true;
       if (p.andonReason || held) return true;
@@ -653,6 +673,12 @@ export class Engine {
     return orphans.length;
   }
 
+  // A review left running by a previous process has no one reading its session.
+  recoverOrphanReviews(): void {
+    for (const { id } of this.db.prepare("SELECT id FROM prompt_reviews WHERE state = 'running'").all() as { id: number }[])
+      stopPromptReview(this.db, id, "yagura restarted while the review was running; start it again");
+  }
+
   recoverOrphanTurns(): number {
     const orphans = listTurns(this.db).filter((t) => t.state === "running");
     for (const t of orphans) {
@@ -666,6 +692,7 @@ export class Engine {
     const tickMs = this.opts.tickMs ?? 2000;
     const recovered = this.recoverOrphans();
     if (recovered) this.log(`recovered ${recovered} attempt(s) left running by a previous process`);
+    this.recoverOrphanReviews();
     const aborted = new Promise((r) => signal.addEventListener("abort", r, { once: true }));
     while (!signal.aborted) {
       await this.tick().catch((e: unknown) => this.log(`✗ tick: ${e instanceof Error ? e.message : String(e)}`));
@@ -680,6 +707,8 @@ export class Engine {
     for (const t of listTurns(this.db).filter((x) => x.state === "running")) stopTurn(this.db, t.id, "the yagura daemon shut down; send your message again");
     for (const { id } of this.db.prepare("SELECT id FROM doctor_runs WHERE state = 'running'").all() as { id: number }[])
       stopDoctorRun(this.db, id, "yagura daemon shut down");
+    for (const { id } of this.db.prepare("SELECT id FROM prompt_reviews WHERE state = 'running'").all() as { id: number }[])
+      stopPromptReview(this.db, id, "the yagura daemon shut down; start the review again");
     await Promise.allSettled(this.inflight.values());
   }
 

@@ -23,7 +23,7 @@ function fixture(db: Db, at: Date) {
 
 describe("costSummary", () => {
   it("is zero on an empty home", () => {
-    expect(costSummary(openStore(":memory:"))).toEqual({ total: 0, today: 0, week: 0, agents: 0, watchman: 0, doctor: 0 });
+    expect(costSummary(openStore(":memory:"))).toEqual({ total: 0, today: 0, week: 0, agents: 0, watchman: 0, doctor: 0, reviews: 0 });
   });
 
   it("adds up agents, the watchman and the doctor, by day", () => {

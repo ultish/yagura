@@ -67,7 +67,7 @@ function CostPill() {
       to="/agents"
       className="mono"
       aria-label={`Spent in total ${usd(data.total)}`}
-      title={`Spent in total: ${usd(data.total)}\nAgents ${usd(data.agents)} · watchman ${usd(data.watchman)} · doctor ${usd(data.doctor)}\nToday ${usd(data.today)} · last 7 days ${usd(data.week)}`}
+      title={`Spent in total: ${usd(data.total)}\nAgents ${usd(data.agents)} · watchman ${usd(data.watchman)} · doctor ${usd(data.doctor)} · prompt reviews ${usd(data.reviews)}\nToday ${usd(data.today)} · last 7 days ${usd(data.week)}`}
       style={{
         fontSize: 12,
         border: "1px solid var(--btnline)",

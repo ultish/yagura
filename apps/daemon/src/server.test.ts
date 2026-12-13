@@ -274,6 +274,40 @@ describe("daemon API", () => {
     expect((await get("/api/prompts/history?project=nope&role=worker")).status).toBe(404);
   });
 
+  it("starts a prompt review, and changes a prompt only when its suggestion is accepted, edited or not", async () => {
+    const url = `/api/projects/${project}/prompt-reviews`;
+    const started = await post(url, {});
+    expect(started.status).toBe(202);
+    expect((await post(url, {})).status).toBe(409);
+    const { id } = (await started.json()) as { id: number };
+    db.prepare("UPDATE prompt_reviews SET state = 'done', summary = 'two gaps', units_json = '[1]' WHERE id = ?").run(id);
+    const add = db.prepare(
+      "INSERT INTO prompt_suggestions (review_id, role, kind, cause, text, why, units_json, base_sha) VALUES (?, ?, 'notes', 'judge', ?, 'w', '[1]', 's')",
+    );
+    for (const role of ["worker", "judge", "lead"]) add.run(id, role, `for the ${role}`);
+    type Review = { state: string; summary: string; suggestions: { id: number; state: string; after: string; units: number[] }[] };
+    const read = async () => ((await (await get(url)).json()) as Review[])[0]!;
+    const [first, second, third] = (await read()).suggestions;
+    expect(await read()).toMatchObject({ state: "done", summary: "two gaps" });
+    expect(first).toMatchObject({ units: [1], after: "for the worker\n" });
+    const notes = async () =>
+      Object.fromEntries(
+        ((await (await get(`/api/prompts?project=${project}`)).json()) as { roles: { role: string; notes: string | null }[] }).roles.map((r) => [
+          r.role,
+          r.notes,
+        ]),
+      );
+    expect(await notes()).toMatchObject({ worker: null, judge: null, lead: null });
+
+    expect((await post(`/api/prompt-suggestions/${first!.id}/accept`, {})).status).toBe(200);
+    expect((await post(`/api/prompt-suggestions/${second!.id}/accept`, { text: "my words" })).status).toBe(200);
+    expect((await post(`/api/prompt-suggestions/${third!.id}/reject`, {})).status).toBe(200);
+    expect(await notes()).toMatchObject({ worker: "for the worker\n", judge: "my words\n", lead: null });
+    expect((await read()).suggestions.map((s) => s.state)).toEqual(["accepted", "accepted", "rejected"]);
+    expect((await post(`/api/prompt-suggestions/${third!.id}/accept`, {})).status).toBe(409);
+    expect((await post(`/api/projects/nope/prompt-reviews`, {})).status).toBe(404);
+  });
+
   it("requires the token when bound beyond localhost, by header or query", async () => {
     expect((await app.request("/api/projects")).status).toBe(401);
     expect((await app.request("/api/projects?token=secret")).status).toBe(200);
@@ -429,7 +463,7 @@ describe("daemon API", () => {
   it("reports what yagura has spent, in total and today", async () => {
     db.prepare("UPDATE attempts SET cost_usd = 1.25, started_at = ?").run(new Date().toISOString());
     const cost = (await (await get("/api/cost")).json()) as Record<string, number>;
-    expect(Object.keys(cost).sort()).toEqual(["agents", "doctor", "today", "total", "watchman", "week"]);
+    expect(Object.keys(cost).sort()).toEqual(["agents", "doctor", "reviews", "today", "total", "watchman", "week"]);
     expect(cost.total).toBeGreaterThanOrEqual(1.25);
     expect(cost.today).toBeCloseTo(cost.total);
   });

@@ -86,7 +86,7 @@ describe("store", () => {
     old.exec("ALTER TABLE thread_messages DROP COLUMN withdrawn_at");
     old.exec("DROP TABLE attempt_notes; DROP TABLE developer_notes");
     old.exec(
-      "ALTER TABLE attempts DROP COLUMN notes_sha; DROP TABLE project_prompt_versions; ALTER TABLE units DROP COLUMN origin_proposal_id; ALTER TABLE units DROP COLUMN held_at; ALTER TABLE units DROP COLUMN hold_reason",
+      "ALTER TABLE attempts DROP COLUMN notes_sha; DROP TABLE project_prompt_versions; DROP TABLE prompt_suggestions; DROP TABLE prompt_review_findings; DROP TABLE prompt_reviews; ALTER TABLE units DROP COLUMN origin_proposal_id; ALTER TABLE units DROP COLUMN held_at; ALTER TABLE units DROP COLUMN hold_reason",
     );
     old.prepare("UPDATE schema_version SET version = 7").run();
     old.close();
@@ -212,7 +212,7 @@ describe("store", () => {
     old.exec("ALTER TABLE thread_messages DROP COLUMN withdrawn_at");
     old.exec("DROP TABLE attempt_notes; DROP TABLE developer_notes");
     old.exec(
-      "ALTER TABLE attempts DROP COLUMN notes_sha; DROP TABLE project_prompt_versions; ALTER TABLE units DROP COLUMN origin_proposal_id; ALTER TABLE units DROP COLUMN held_at; ALTER TABLE units DROP COLUMN hold_reason",
+      "ALTER TABLE attempts DROP COLUMN notes_sha; DROP TABLE project_prompt_versions; DROP TABLE prompt_suggestions; DROP TABLE prompt_review_findings; DROP TABLE prompt_reviews; ALTER TABLE units DROP COLUMN origin_proposal_id; ALTER TABLE units DROP COLUMN held_at; ALTER TABLE units DROP COLUMN hold_reason",
     );
     old.prepare("UPDATE schema_version SET version = 5").run();
     old.close();

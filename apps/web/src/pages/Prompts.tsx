@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, useApi, useQuery, type AttemptDetail } from "../api";
 import { Link } from "../ui/Link";
 import { useAction } from "../ui/rows";
+import { PromptReviews } from "./PromptReview";
 import { Diff, HISTORY_ROLES, PromptVersions } from "./PromptVersions";
 
 type Source = "default" | "global" | "project";
@@ -220,6 +221,7 @@ export function Prompts({ projectId }: { projectId: string | null }) {
             : "The guidance every project uses unless it sets its own. Notes are set per project, except the watchman's."}
         </span>
       </div>
+      {projectId && <PromptReviews projectId={projectId} onChange={view.reload} />}
       {projectId && (
         <div className="panel" style={{ padding: "12px 16px", border: "1px solid var(--line)", borderRadius: 6 }}>
           <NotesBox
