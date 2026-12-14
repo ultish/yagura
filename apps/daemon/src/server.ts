@@ -179,6 +179,8 @@ import {
   suggestRepoId,
   unitStory,
   recordDisagreement,
+  disagreementChoices,
+  DISAGREEMENT_ACTIONS,
   repoTree,
   repoFile,
   repoHistory,
@@ -376,11 +378,20 @@ export function createApp(opts: ServerOptions): Hono {
   app.get("/api/projects/:id/units/:seq/code", async (c) =>
     c.json({ code: await unitCode(db, boot, getUnitBySeq(db, c.req.param("id") as ProjectId, Number(c.req.param("seq")))) }),
   );
+  app.get("/api/projects/:id/units/:seq/disagreements", (c) =>
+    c.json(disagreementChoices(getUnitBySeq(db, c.req.param("id") as ProjectId, Number(c.req.param("seq"))))),
+  );
   app.post("/api/projects/:id/units/:seq/disagreements", async (c) => {
     const unit = getUnitBySeq(db, c.req.param("id") as ProjectId, Number(c.req.param("seq")));
     const b = (await c.req.json()) as { ref?: string; about?: string; reason?: string; action?: string };
-    if (b.action !== "follow-up" && b.action !== "note") return c.json({ error: "action must be follow-up or note" }, 400);
-    return c.json(recordDisagreement(db, { unitId: unit.id, ref: b.ref ?? "", about: b.about ?? "", reason: b.reason ?? "", action: b.action }), 201);
+    const action = DISAGREEMENT_ACTIONS.find((a) => a === b.action);
+    if (!action) return c.json({ error: `action must be one of ${DISAGREEMENT_ACTIONS.join(", ")}` }, 400);
+    const adapters = opts.adapters ?? { claude: claudeAdapter };
+    const d = { unitId: unit.id, ref: b.ref ?? "", about: b.about ?? "", reason: b.reason ?? "", action };
+    return c.json(
+      recordDisagreement(db, d, (harness) => !!adapters[harness]?.message),
+      201,
+    );
   });
 
   app.get("/api/projects/:id/events", (c) => c.json(eventsSince(db, Number(c.req.query("since") ?? 0), c.req.param("id"))));

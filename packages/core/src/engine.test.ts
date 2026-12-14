@@ -9,6 +9,7 @@ import { closeProject, type RunContext } from "./agent.js";
 import { setSetting, type Bootstrap } from "./config.js";
 import type { EnvironmentId, ProjectId, RepoId } from "./domain.js";
 import { writeSpec } from "./spec.js";
+import { recordDisagreement } from "./disagreements.js";
 import { Engine } from "./engine.js";
 import { commitAll, git } from "./git.js";
 import type { HarnessAdapter } from "./harness/adapter.js";
@@ -18,6 +19,8 @@ import {
   addEnvironment,
   addProject,
   addRepo,
+  addUnit,
+  transitionUnit,
   getProject,
   getRepo,
   getUnit,
@@ -84,6 +87,7 @@ afterEach(() => {
     "FAKE_DOCTOR",
     "FAKE_JUDGE_LEAVES",
     "FAKE_PIDS",
+    "FAKE_LEAD",
   ])
     delete process.env[k];
   execFileSync("chmod", ["-R", "u+w", root]);
@@ -116,6 +120,26 @@ describe("Engine", () => {
     expect(workUnits().length).toBeGreaterThan(0);
     expect(workUnits().every((u) => u.state === "merged")).toBe(true);
     expect(getProject(db, project).state).toBe("active");
+  }, 60_000);
+
+  it("wakes the lead of a stuck unit in a finished project when the developer disagrees with it", async () => {
+    await new Engine(ctx, { projectId: project, tickMs: 50 }).runUntilIdle();
+    expect(getProject(db, project).state).toBe("closed");
+    const id = addUnit(db, {
+      projectId: project,
+      type: "work",
+      repoId: "testbed" as RepoId,
+      goal: "g",
+      acceptance: ["a"],
+      timeboxSeconds: 60,
+      maxAttempts: 2,
+    }).id;
+    transitionUnit(db, id, "building");
+    transitionUnit(db, id, "stuck", { reason: "yagura failed", trigger: "engine" });
+    process.env.FAKE_LEAD = "reply";
+    recordDisagreement(db, { unitId: id, ref: "general", about: "x", reason: "y", action: "fix" }, () => true);
+    await new Engine(ctx, { projectId: project, tickMs: 50 }).runUntilIdle();
+    expect(listAttempts(db, id).map((a) => [a.role, a.state])).toEqual([["lead", "handed_off"]]);
   }, 60_000);
 
   it("does not plan a standing project that has nothing to plan yet", async () => {

@@ -103,7 +103,7 @@ export type HandoffStatus = (typeof HANDOFF_STATUSES)[number];
 export const JUDGE_VERDICTS = ["approve", "changes", "ask"] as const;
 export type JudgeVerdict = (typeof JUDGE_VERDICTS)[number];
 
-export const DISAGREEMENT_ACTIONS = ["follow-up", "note"] as const;
+export const DISAGREEMENT_ACTIONS = ["follow-up", "fix", "note"] as const;
 export type DisagreementAction = (typeof DISAGREEMENT_ACTIONS)[number];
 export const DISAGREEMENT_STATES = ["open", "planned", "noted"] as const;
 export type DisagreementState = (typeof DISAGREEMENT_STATES)[number];

@@ -1,5 +1,6 @@
+import type { DisagreementAction, DisagreementChoices } from "@yagura/core";
 import { useState } from "react";
-import { api } from "../api";
+import { api, useApi } from "../api";
 import { Inline } from "../lib/markdown";
 import { Link } from "./Link";
 import { useAction } from "./rows";
@@ -43,16 +44,23 @@ export function DisagreeForm({
   const choices = [...options, GENERAL];
   const [ref, setRef] = useState(initial ?? options[0]!.ref);
   const [reason, setReason] = useState("");
-  const [action, setAction] = useState<"follow-up" | "note">("follow-up");
-  const [recorded, setRecorded] = useState(false);
+  const path = `/api/projects/${unit.projectId}/units/${unit.seq}/disagreements`;
+  const offered = useApi<DisagreementChoices>(path);
+  const [picked, setPicked] = useState<DisagreementAction | null>(null);
+  const choice = offered.data && (picked && offered.data.choices.includes(picked) ? picked : offered.data.choices[0]!);
+  // What became of it, once recorded here.
+  const [recorded, setRecorded] = useState<string | null>(null);
   const save = useAction();
   const id = `disagree-${options[0]!.ref}`;
-  if (recorded)
+  const label: Record<DisagreementAction, string> = {
+    fix: `Fix it in this unit. ${offered.data?.fix ?? ""}`,
+    "follow-up": "Plan a follow-up unit that fixes it forward (trunk is never rewritten)",
+    note: "Only record it: later verifiers of this repo read it as context",
+  };
+  if (recorded !== null)
     return (
       <div className="story-form">
-        Recorded on U{unit.seq}.{" "}
-        {action === "follow-up" ? "The project lead will plan a follow-up unit for it." : "Later verifiers of this repo will read it as context."}{" "}
-        <Link to={`/p/${unit.projectId}/u/${unit.seq}`}>See it in U{unit.seq}'s story →</Link>{" "}
+        Recorded on U{unit.seq}. {recorded} <Link to={`/p/${unit.projectId}/u/${unit.seq}`}>See it in U{unit.seq}'s story →</Link>{" "}
         <button type="button" className="diff-open" onClick={onDone}>
           Close
         </button>
@@ -63,11 +71,15 @@ export function DisagreeForm({
       className="story-form"
       onSubmit={(e) => {
         e.preventDefault();
+        if (!choice) return;
         const about = ref === GENERAL.ref ? "the unit as a whole" : options.find((o) => o.ref === ref)!.text;
         void save.run(async () => {
-          await api(`/api/projects/${unit.projectId}/units/${unit.seq}/disagreements`, { body: { ref, about, reason, action } });
-          if (where) setRecorded(true);
-          else onDone();
+          const made = await api<{ delivery: string | null }>(path, { body: { ref, about, reason, action: choice } });
+          if (!where) return onDone();
+          setRecorded(
+            made.delivery ??
+              (choice === "follow-up" ? "The project lead will plan a follow-up unit for it." : "Later verifiers of this repo will read it as context."),
+          );
         });
       }}
     >
@@ -95,17 +107,16 @@ export function DisagreeForm({
       </label>
       <fieldset>
         <legend>What should happen</legend>
-        <label className="story-choice">
-          <input type="radio" name={`${id}-then`} checked={action === "follow-up"} onChange={() => setAction("follow-up")} />
-          <span>Plan a follow-up unit that fixes it forward (trunk is never rewritten)</span>
-        </label>
-        <label className="story-choice">
-          <input type="radio" name={`${id}-then`} checked={action === "note"} onChange={() => setAction("note")} />
-          <span>Only record it: later verifiers of this repo read it as context</span>
-        </label>
+        {offered.data?.choices.map((c) => (
+          <label key={c} className="story-choice">
+            <input type="radio" name={`${id}-then`} checked={choice === c} onChange={() => setPicked(c)} />
+            <span>{label[c]}</span>
+          </label>
+        ))}
+        {offered.error && <div className="s-bell">{offered.error}</div>}
       </fieldset>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <button className="btn sm lamp" type="submit" disabled={save.busy || !reason.trim()}>
+        <button className="btn sm lamp" type="submit" disabled={save.busy || !choice || !reason.trim()}>
           Record disagreement
         </button>
         <button className="btn sm" type="button" onClick={onDone}>

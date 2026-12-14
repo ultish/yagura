@@ -131,7 +131,7 @@ export function auditSection(db: Db, unit: Unit): string[] {
   const disagreements = listDisagreements(db, { unitId: unit.id });
   if (disagreements.length) {
     out.push("", "### Disagreements the developer raised", "");
-    for (const d of disagreements) out.push(`- ${oneLine(d.about, 80)}: ${oneLine(d.reason)} (${d.state})`);
+    for (const d of disagreements) out.push(`- ${oneLine(d.about, 80)}: ${oneLine(d.reason)} (${d.action === "fix" ? "sent to the unit" : d.state})`);
   }
   return out;
 }

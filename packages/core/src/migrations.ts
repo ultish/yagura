@@ -132,10 +132,30 @@ CREATE TABLE prompt_suggestions (
   decided_at TEXT
 );`,
   },
+  // A disagreement can be fixed inside its own unit. SQLite cannot widen a CHECK, so the table is remade.
+  {
+    version: 16,
+    sql: `CREATE TABLE disagreements_next (
+  id INTEGER PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects (id),
+  unit_id INTEGER NOT NULL REFERENCES units (id),
+  ref TEXT NOT NULL,
+  about TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  action TEXT NOT NULL CHECK (action IN ('follow-up', 'fix', 'note')),
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'planned', 'noted')),
+  follow_up_unit_id INTEGER REFERENCES units (id),
+  created_at TEXT NOT NULL
+);
+INSERT INTO disagreements_next SELECT * FROM disagreements;
+DROP TABLE disagreements;
+ALTER TABLE disagreements_next RENAME TO disagreements;
+CREATE INDEX disagreements_unit ON disagreements (unit_id);`,
+  },
   // The branch a project's work in a repo starts from and lands on; null means the repo's default branch. A unit that had already started
   // keeps the branch it began from, so it is written onto it, as every later start does. Reverts on those branches are scanned from their own cursor.
   {
-    version: 16,
+    version: 17,
     sql: `ALTER TABLE project_repos ADD COLUMN target TEXT;
 UPDATE units SET base = (SELECT default_branch FROM repos WHERE repos.id = units.repo_id) WHERE base IS NULL AND branch IS NOT NULL;
 CREATE TABLE branch_revert_scans (
