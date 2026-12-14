@@ -51,7 +51,8 @@ function Line({ l }: { l: StoryLine }) {
         <div key={d.id} className="story-disagreed">
           You disagreed: {d.reason}
           {d.state === "open" && " · the project lead will plan a follow-up"}
-          {d.state === "noted" && " · later judges on this repo will see it"}
+          {d.action === "fix" && " · sent to this unit to fix"}
+          {d.action === "note" && " · later judges on this repo will see it"}
         </div>
       ))}
     </li>

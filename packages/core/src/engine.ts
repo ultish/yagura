@@ -419,7 +419,9 @@ export class Engine {
     if (project.standing) return false;
     const delta = latestDelta(this.db, project.id);
     const units = listUnits(this.db, project.id).filter(isBuild);
-    if (!delta?.done || this.planNeeded(project) || units.some((u) => !TERMINAL_STATES.has(u.state) && u.state !== "stuck")) return false;
+    // A stuck unit does not keep a project open, except while its lead is due or deciding.
+    const settled = (u: Unit) => TERMINAL_STATES.has(u.state) || (u.state === "stuck" && !this.inflight.has(`unit:${u.id}`) && !pendingWake(this.db, u));
+    if (!delta?.done || this.planNeeded(project) || !units.every(settled)) return false;
     if ([...this.inflight.keys()].some((k) => k === `plan:${project.id}`)) return false;
     setProjectState(this.db, project.id, "closed");
     this.log(`✔ project ${project.id} closed: ${delta.summary}`);

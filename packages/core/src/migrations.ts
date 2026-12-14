@@ -132,6 +132,26 @@ CREATE TABLE prompt_suggestions (
   decided_at TEXT
 );`,
   },
+  // A disagreement can be fixed inside its own unit. SQLite cannot widen a CHECK, so the table is remade.
+  {
+    version: 16,
+    sql: `CREATE TABLE disagreements_next (
+  id INTEGER PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects (id),
+  unit_id INTEGER NOT NULL REFERENCES units (id),
+  ref TEXT NOT NULL,
+  about TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  action TEXT NOT NULL CHECK (action IN ('follow-up', 'fix', 'note')),
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'planned', 'noted')),
+  follow_up_unit_id INTEGER REFERENCES units (id),
+  created_at TEXT NOT NULL
+);
+INSERT INTO disagreements_next SELECT * FROM disagreements;
+DROP TABLE disagreements;
+ALTER TABLE disagreements_next RENAME TO disagreements;
+CREATE INDEX disagreements_unit ON disagreements (unit_id);`,
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1)?.version ?? 1;

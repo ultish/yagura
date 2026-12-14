@@ -340,6 +340,22 @@ describe("daemon API", () => {
     expect(after.entries.at(-1)).toMatchObject({ who: "You disagreed", body: "About skipping tests: always add one" });
   });
 
+  it("offers to fix a disagreement in an unmerged unit, hands it to the running agent, and refuses the choice its state does not offer", async () => {
+    const url = "/api/projects/orders/units/1/disagreements";
+    const d = { ref: "general", about: "the unit as a whole", reason: "use the store" };
+    expect(await (await get(url)).json()).toMatchObject({ choices: ["fix", "note"] });
+    const refused = await post(url, { ...d, action: "follow-up" });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({ error: "U1 is building; you can fix or note, not follow-up" });
+    const made = await post(url, { ...d, action: "fix" });
+    expect(made.status).toBe(201);
+    expect(await made.json()).toMatchObject({ action: "fix", state: "noted", delivery: expect.stringContaining("Sent to the running worker") });
+    expect(db.prepare("SELECT body FROM steers").all()).toEqual([{ body: expect.stringContaining("use the store") }]);
+    db.prepare("UPDATE units SET state = 'merged' WHERE seq = 1").run();
+    expect(await (await get(url)).json()).toEqual({ choices: ["follow-up", "note"], fix: null });
+    expect((await post(url, { ...d, action: "fix" })).status).toBe(400);
+  });
+
   it("lists running agents against the cap", async () => {
     expect(await (await get("/api/agents")).json()).toMatchObject({
       attempts: [{ state: "running", unit: { seq: 1, goal: "Implement create" } }],
