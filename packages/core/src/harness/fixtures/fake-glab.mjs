@@ -146,8 +146,15 @@ function api() {
       const d = m.discussions.find((x) => x.id === tail[1]);
       if (!d) fail(`404 discussion ${tail[1]}`);
       if (process.env.FAKE_GLAB_REPLY_FAIL === "before") fail("glab: 502 Bad Gateway");
-      const note = { id: Date.now(), body: body.body, system: false, author: { username: "yagura-bot" }, resolvable: true, resolved: false };
+      // FAKE_GLAB_USER: who is replying, for a test that replies as someone other than yagura.
+      const author = { username: process.env.FAKE_GLAB_USER ?? "yagura-bot" };
+      const note = { id: (state.lastNote = (state.lastNote ?? 1000) + 1), body: body.body, system: false, author, resolvable: true, resolved: false };
       d.notes.push(note);
+      // The first reply turns a single note into a thread: same discussion id, and every note in it can be resolved.
+      if (d.individual_note) {
+        d.individual_note = false;
+        for (const n of d.notes) Object.assign(n, { resolvable: true, resolved: n.resolved ?? false });
+      }
       if (process.env.FAKE_GLAB_REPLY_FAIL === "after") fail("glab: 502 Bad Gateway");
       return out(note);
     }
