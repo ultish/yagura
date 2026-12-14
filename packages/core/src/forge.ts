@@ -67,6 +67,10 @@ export interface PrThread {
   path: string | null;
   line: number | null;
   comments: string[];
+  // GitLab only: each comment's note id, whether the thread is resolved, and whether yagura has posted in it.
+  noteIds?: string[];
+  resolved?: boolean;
+  posted?: boolean;
 }
 
 // Everything yagura posts carries this marker, so its own replies never read as new review activity.
@@ -411,7 +415,7 @@ export function readGitlabIssue(issue: GlIssue, notes: GlNote[]): ForgeIssue {
 }
 
 // GitLab: a merge request's discussions are its threads. A discussion of one note is a plain comment; the rest
-// (diff notes and started threads) are review threads, skipped once resolved. System notes are GitLab's own log.
+// (diff notes and started threads) are review threads. System notes are GitLab's own log.
 type GlNote = {
   id: number;
   body: string;
@@ -426,7 +430,7 @@ export function readGitlabThreads(discussions: { id: string; individual_note: bo
   const out: PrThread[] = [];
   for (const d of discussions) {
     const notes = d.notes.filter((n) => !n.system && !isYagura(n.body) && n.body.trim());
-    if (!notes.length || d.notes.some((n) => n.resolvable && n.resolved)) continue;
+    if (!notes.length) continue;
     const first = d.notes[0]!;
     out.push({
       id: d.id,
@@ -435,6 +439,9 @@ export function readGitlabThreads(discussions: { id: string; individual_note: bo
       path: first.position?.new_path ?? first.position?.old_path ?? null,
       line: first.position?.new_line ?? first.position?.old_line ?? null,
       comments: notes.map((n) => n.body),
+      noteIds: notes.map((n) => String(n.id)),
+      resolved: d.notes.some((n) => n.resolvable && n.resolved),
+      posted: d.notes.some((n) => isYagura(n.body)),
     });
   }
   return out;

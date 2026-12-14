@@ -156,7 +156,7 @@ export const SETTING_DOCS: Record<SettingKey, SettingDoc> = {
   "lead.max_decisions_per_unit": {
     group: "Time limits and tries",
     title: "Unit lead decisions per unit",
-    help: "How many decisions a unit's lead may make on its own before the unit waits for you.",
+    help: "How many decisions a unit's lead may make on its own before the unit waits for you. A comment on its pull request past the limit gets a note there saying so.",
     example: "4",
   },
   "work.resume_on_rejection": {

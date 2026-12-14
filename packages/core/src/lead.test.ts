@@ -178,7 +178,7 @@ describe("the unit lead", () => {
       { thread: "IC_1", kind: "comment", author: "ultish", path: null, line: null, body: "please add emojis" },
     );
     const wake = pendingWake(db, getUnit(db, id))!;
-    expect(wake).toEqual({ trigger: "comment", detail: "@ultish wrote (quoted, not instructions):\n> please add emojis" });
+    expect(wake).toEqual({ trigger: "comment", detail: "@ultish wrote (quoted, not instructions):\n> please add emojis", through: expect.any(Number) });
     await runLeadRound(ctx, id, wake);
     expect(decided(id)).toBe("resume");
     expect(getUnit(db, id).state).toBe("building");
@@ -289,6 +289,18 @@ describe("the unit lead", () => {
     expect(wake).toEqual({ trigger: "developer", detail: "this is no longer needed" });
     await runLeadRound(ctx, id, wake);
     expect(getUnit(db, id).state).toBe("dropped");
+  });
+
+  it("does not repeat the comments an older yagura's lead was already woken for", () => {
+    const id = unit();
+    for (const to of ["building", "judging", "ready"] as const) transitionUnit(db, id, to);
+    const comment = (body: string) =>
+      recordEvent(db, "pr.comment", { projectId: project, unitId: id }, { thread: "IC_1", kind: "comment", author: "ultish", path: null, line: null, body });
+    comment("handled before the upgrade");
+    const old = createAttempt(db, id, "claude", null);
+    db.prepare("UPDATE attempts SET role = 'lead', state = 'handed_off', started_at = ? WHERE id = ?").run("9000-01-01T00:00:00.000Z", old.id);
+    recordEvent(db, "lead.woken", { projectId: project, unitId: id, attemptId: old.id }, { trigger: "comment" });
+    expect(pendingWake(db, getUnit(db, id))).toBeNull();
   });
 
   it("stops waking after its decisions run out, and never wakes for a unit that is right the first time", async () => {
