@@ -235,6 +235,18 @@ describe("a target branch rewritten on the remote", () => {
     expect(await seen(unit, "release")).toBe(forced);
   }, 60_000);
 
+  it("is seen at its new tip in a mirror that had already diverged from the remote before it was targeted", async () => {
+    await newBranch("release", "release-only.txt");
+    await runWorkerRound(ctx, newUnit().id);
+    const forced = await rewrite("release", "forced.txt");
+    // What an earlier yagura left behind: origin/release is current, the mirror's own release is still the old one.
+    await git(["fetch", "--quiet", "origin"], { gitDir: layout(boot).mirror(repo) });
+    await changeTargets(db, project, { testbed: "release" });
+    const unit = newUnit();
+    await runWorkerRound(ctx, unit.id);
+    expect(await seen(unit, "release")).toBe(forced);
+  }, 60_000);
+
   it("is seen at its new tip after it was deleted and later made again", async () => {
     await newBranch("release", "release-only.txt");
     await changeTargets(db, project, { testbed: "release" });
