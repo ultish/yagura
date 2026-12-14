@@ -265,7 +265,7 @@ Reply to the developer in plain prose. Then end your final message with exactly 
     ],
     "projects": [{
       "id": "kafka-diff", "goal": "…", "predicate": "checkable done condition, or omit it for a project that stays open", "repos": ["kafka-diff"],
-      "environment": null, "merge": "auto", "land": "pr", "target": { "billing": "release" }, "after": [], "phaseGate": false,
+      "environment": null, "merge": "auto", "land": "pr", "target": {}, "after": [], "phaseGate": false,
       "spec": "# kafka-diff\\n\\n## Scope\\n…", "units": [],
       "skills": { "scaffold": ["setup-gradle"], "work": [] }, "references": ["billing"]
     }],

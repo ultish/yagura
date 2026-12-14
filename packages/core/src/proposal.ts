@@ -169,6 +169,8 @@ export async function checkProposalTargets(db: Db, p: ProposalBody): Promise<voi
     for (const [id, branch] of Object.entries(project.target)) {
       if (!project.repos.includes(id)) throw new ProposalInvalid(`${project.id}: target names ${id}, which is not one of the project's repos`);
       const proposed = p.repos.find((r) => r.id === id);
+      if (!proposed && !db.prepare("SELECT 1 FROM repos WHERE id = ?").get(id))
+        throw new ProposalInvalid(`${project.id}: repo ${id} is neither registered nor created by this proposal`);
       try {
         if (proposed && !isExisting(proposed)) {
           if (branch !== "main") throw new NoSuchBranch(id, branch);

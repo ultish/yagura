@@ -16,8 +16,8 @@ import { parseClaudeLine } from "./harness/claude.js";
 import { runJudgeRound } from "./judge.js";
 import { checkReady } from "./merge.js";
 import { layout } from "./paths.js";
-import { applyProposal, checkProposalTargets, ProposalBody } from "./proposal.js";
-import { changeTarget } from "./repos.js";
+import { applyProposal, checkProposalTargets, ProposalBody, ProposalInvalid } from "./proposal.js";
+import { changeTargets } from "./repos.js";
 import { scanReverts } from "./retro.js";
 import { runWorkerRound } from "./runner.js";
 import {
@@ -146,7 +146,7 @@ describe.each([["pushing"], ["pull requests"]])("a project with a target branch,
   it("starts, judges and lands every unit on the target branch and leaves master alone", async () => {
     await newBranch("release", "release-only.txt");
     if (route === "pull requests") onFakeGithub();
-    await changeTarget(db, project, repo, "release");
+    await changeTargets(db, project, { testbed: "release" });
     process.env.FAKE_WORKER_STUCK = "U2";
     const master = await tip("master");
 
@@ -183,7 +183,7 @@ describe("a worker's checkout", () => {
     const unit0 = newUnit();
     await runWorkerRound(ctx, unit0.id);
     await newBranch("release", "release-only.txt");
-    await changeTarget(db, project, repo, "release");
+    await changeTargets(db, project, { testbed: "release" });
     const moved = await commitOn("release", "more.txt");
 
     const unit = newUnit();
@@ -198,15 +198,75 @@ describe("a worker's checkout", () => {
   }, 60_000);
 });
 
+async function rewrite(branch: string, file: string): Promise<string> {
+  await git(["fetch", "--quiet", "origin"], { cwd: seed });
+  await git(["checkout", "--quiet", "-B", branch, "origin/master"], { cwd: seed });
+  writeFileSync(join(seed, file), `${file}\n`);
+  await commitAll(seed, `rewrite ${branch}`, who);
+  await git(["push", "--quiet", "--force", "origin", branch], { cwd: seed });
+  return git(["rev-parse", "HEAD"], { cwd: seed });
+}
+
+describe("a target branch rewritten on the remote", () => {
+  it("is seen at its new tip by a checkout that already exists and by a new one, after a force-push", async () => {
+    await newBranch("release", "release-only.txt");
+    await changeTargets(db, project, { testbed: "release" });
+    const first = newUnit();
+    await runWorkerRound(ctx, first.id);
+
+    const forced = await rewrite("release", "forced.txt");
+    transitionUnit(db, first.id, "building", { round: { kind: "changes", findings: ["more"] } });
+    await runWorkerRound(ctx, first.id);
+    expect(await seen(first, "release")).toBe(forced);
+
+    const second = newUnit();
+    await runWorkerRound(ctx, second.id);
+    expect(await seen(second, "release")).toBe(forced);
+  }, 60_000);
+
+  it("is seen at its new tip when it was rewritten before the project made it a target", async () => {
+    await newBranch("release", "release-only.txt");
+    await runWorkerRound(ctx, newUnit().id);
+    const forced = await rewrite("release", "forced.txt");
+    await runWorkerRound(ctx, newUnit().id);
+    await changeTargets(db, project, { testbed: "release" });
+    const unit = newUnit();
+    await runWorkerRound(ctx, unit.id);
+    expect(await seen(unit, "release")).toBe(forced);
+  }, 60_000);
+
+  it("is seen at its new tip after it was deleted and later made again", async () => {
+    await newBranch("release", "release-only.txt");
+    await changeTargets(db, project, { testbed: "release" });
+    await runWorkerRound(ctx, newUnit().id);
+    await git(["push", "--quiet", "origin", "--delete", "release"], { cwd: seed });
+    await runWorkerRound(ctx, newUnit("master").id);
+    const again = await rewrite("release", "again.txt");
+    const unit = newUnit();
+    await runWorkerRound(ctx, unit.id);
+    expect(await seen(unit, "release")).toBe(again);
+  }, 60_000);
+});
+
+describe("changing several targets at once", () => {
+  it("saves none of them when one is refused", async () => {
+    await newBranch("release", "release-only.txt");
+    addRepo(db, { id: "other", url: origin + "/", defaultBranch: "master" });
+    addProject(db, { id: "two" as ProjectId, name: "T", goal: "g", predicate: "x", repos: [repo, "other" as RepoId] });
+    await expect(changeTargets(db, "two" as ProjectId, { testbed: "release", other: "gone" })).rejects.toThrow(/repo other has no branch gone/);
+    expect(projectRepos(db, "two" as ProjectId).map((r) => r.target)).toEqual([null, null]);
+  });
+});
+
 describe("changing a project's target branch", () => {
   it("keeps a started unit on the branch it began from and gives the next unit the new one, or master once cleared", async () => {
     await newBranch("release", "release-only.txt");
     await newBranch("next", "next-only.txt");
-    await changeTarget(db, project, repo, "release");
+    await changeTargets(db, project, { testbed: "release" });
     const started = newUnit();
     await runWorkerRound(ctx, started.id);
 
-    await changeTarget(db, project, repo, "next");
+    await changeTargets(db, project, { testbed: "next" });
     const next = await tip("next");
     await runJudgeRound(ctx, started.id);
     await checkReady(ctx, started.id);
@@ -219,7 +279,7 @@ describe("changing a project's target branch", () => {
     expect(getUnit(db, second.id).base).toBe("next");
     expect(await filesOn(`yagura/p/u${second.seq}`)).toContain("next-only.txt");
 
-    await changeTarget(db, project, repo, null);
+    await changeTargets(db, project, { testbed: null });
     expect(target()).toBeNull();
     const third = newUnit();
     await runWorkerRound(ctx, third.id);
@@ -232,7 +292,7 @@ describe("changing a project's target branch", () => {
   it("leaves a unit that names its own base on that base", async () => {
     await newBranch("release", "release-only.txt");
     await newBranch("next", "next-only.txt");
-    await changeTarget(db, project, repo, "release");
+    await changeTargets(db, project, { testbed: "release" });
     const unit = newUnit("next");
     await runWorkerRound(ctx, unit.id);
     const files = await filesOn(`yagura/p/u${unit.seq}`);
@@ -241,7 +301,7 @@ describe("changing a project's target branch", () => {
   }, 60_000);
 
   it("refuses a branch the remote does not have, naming the repo and the branch, and creates nothing", async () => {
-    await expect(changeTarget(db, project, repo, "gone")).rejects.toThrow(/repo testbed has no branch gone/);
+    await expect(changeTargets(db, project, { testbed: "gone" })).rejects.toThrow(/repo testbed has no branch gone/);
     expect(target()).toBeNull();
     await expect(tip("gone")).rejects.toThrow();
 
@@ -253,14 +313,14 @@ describe("changing a project's target branch", () => {
 
   it("refuses a target for a repo the project does not use", async () => {
     addRepo(db, { id: "other", url: join(root, "other.git"), defaultBranch: "master" });
-    await expect(changeTarget(db, project, "other" as RepoId, "master")).rejects.toThrow(/p does not use other/);
+    await expect(changeTargets(db, project, { other: "master" })).rejects.toThrow(/p does not use other/);
   });
 });
 
 describe("a unit landed on a target branch", () => {
   it("is noticed as reverted when the revert lands on that branch", async () => {
     await newBranch("release", "release-only.txt");
-    await changeTarget(db, project, repo, "release");
+    await changeTargets(db, project, { testbed: "release" });
     const unit = newUnit();
     await runWorkerRound(ctx, unit.id);
     await runJudgeRound(ctx, unit.id);
@@ -287,7 +347,7 @@ describe("an existing home", () => {
 
     db = openStore(layout(boot).db);
     expect(target()).toBeNull();
-    await changeTarget(db, project, repo, "release");
+    await changeTargets(db, project, { testbed: "release" });
     expect([unitBase(db, getUnit(db, started.id)), unitBase(db, getUnit(db, waiting.id))]).toEqual(["master", "release"]);
   });
 });
@@ -295,7 +355,7 @@ describe("an existing home", () => {
 describe("export and import", () => {
   it("keeps the target branches, and refuses a file naming a branch the remote lacks before changing anything", async () => {
     await newBranch("release", "release-only.txt");
-    await changeTarget(db, project, repo, "release");
+    await changeTargets(db, project, { testbed: "release" });
     const file = exportDefinitions(db);
 
     const freshBoot = { ...boot, home: join(root, "fresh") };
@@ -328,5 +388,10 @@ describe("a project proposal", () => {
   it("is refused when it names a branch the remote lacks or a repo the project does not use", async () => {
     await expect(checkProposalTargets(db, proposal({ testbed: "gone" }))).rejects.toThrow(/repo testbed has no branch gone/);
     await expect(checkProposalTargets(db, proposal({ other: "master" }))).rejects.toThrow(/queue: target names other/);
+  });
+
+  it("is refused as an invalid proposal when the target's repo is neither registered nor proposed", async () => {
+    const body = ProposalBody.parse({ summary: "s", projects: [{ id: "queue", goal: "g", predicate: "x", repos: ["nope"], target: { nope: "release" } }] });
+    await expect(checkProposalTargets(db, body)).rejects.toThrow(ProposalInvalid);
   });
 });

@@ -73,12 +73,18 @@ export async function requireBranch(repoId: string, url: string, branch: string)
   if (!out.split("\n").some((line) => line.split("\t")[1] === `refs/heads/${branch}`)) throw new NoSuchBranch(repoId, branch);
 }
 
-export async function changeTarget(db: Db, projectId: ProjectId, repoId: RepoId, branch: string | null): Promise<void> {
-  const repo = projectRepos(db, projectId).find((r) => r.id === repoId);
-  if (!repo) throw new RepoUnusable(`${projectId} does not use ${repoId}`);
-  const to = branch?.trim() || null;
-  if (to) await requireBranch(repo.id, repo.url, to);
-  setProjectTarget(db, projectId, repo.id, to);
+// Every branch is asked for before anything is saved, so one refused leaves all of them as they were.
+export async function changeTargets(db: Db, projectId: ProjectId, targets: Record<string, string | null>): Promise<void> {
+  const repos = projectRepos(db, projectId);
+  const changes: [RepoId, string | null][] = [];
+  for (const [id, branch] of Object.entries(targets)) {
+    const repo = repos.find((r) => r.id === id);
+    if (!repo) throw new RepoUnusable(`${projectId} does not use ${id}`);
+    const to = branch?.trim() || null;
+    if (to) await requireBranch(repo.id, repo.url, to);
+    changes.push([repo.id, to]);
+  }
+  for (const [repoId, to] of changes) setProjectTarget(db, projectId, repoId, to);
 }
 
 export async function inspectRepo(source: string, mirror?: string): Promise<RepoInspection> {

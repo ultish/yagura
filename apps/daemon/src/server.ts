@@ -3,6 +3,7 @@ import { extname, join, normalize } from "node:path";
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import {
+  changeTargets,
   NoteRefused,
   addDeveloperNote,
   askLead,
@@ -91,8 +92,6 @@ import {
   listProjects,
   listUnits,
   projectRepos,
-  requireBranch,
-  setProjectTarget,
   readArtifact,
   readiness,
   resolveSetting,
@@ -799,15 +798,8 @@ export function createApp(opts: ServerOptions): Hono {
     };
     getProject(db, id);
     if (b.merge !== undefined && b.merge !== "auto" && b.merge !== "human") return c.json({ error: "merge must be auto or human" }, 400);
-    const targets = Object.entries(b.targets ?? {}).map(([repo, branch]) => [repo as RepoId, branch?.trim() || null] as const);
     try {
-      // Every branch is asked for before anything is saved, so a refused one leaves the whole form unsaved.
-      for (const [repoId, branch] of targets) {
-        const repo = projectRepos(db, id).find((r) => r.id === repoId);
-        if (!repo) throw new Error(`${id} does not use ${repoId}`);
-        if (branch) await requireBranch(repo.id, repo.url, branch);
-      }
-      for (const [repoId, branch] of targets) setProjectTarget(db, id, repoId, branch);
+      await changeTargets(db, id, b.targets ?? {});
       if (b.merge !== undefined) setMergePolicy(db, id, b.merge);
       if (b.environmentId !== undefined) setProjectEnvironment(db, id, (b.environmentId || null) as EnvironmentId | null);
       if (b.standing !== undefined) setProjectStanding(db, id, b.standing);

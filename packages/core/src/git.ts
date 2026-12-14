@@ -70,13 +70,58 @@ async function updateMirror(url: string, gitDir: string, follow?: string): Promi
     appendFileSync(exclude, `${current && !current.endsWith("\n") ? "\n" : ""}${missing.join("\n")}\n`);
   }
   if ((await git(["remote", "get-url", "origin"], { gitDir })) !== url) await git(["remote", "set-url", "origin", url], { gitDir });
+  const before = await remoteTips(gitDir);
   const fetch = () => git(["fetch", "--quiet", "--prune", "origin"], { gitDir });
   await fetch().catch(async (e: unknown) => {
     if (!/cannot lock ref|Unable to create .*\.lock/.test(String((e as { stderr?: string }).stderr ?? e))) throw e;
     await new Promise((r) => setTimeout(r, 500));
     await fetch();
   });
+  await followRewrites(gitDir, before);
   await advanceBranches(gitDir, follow);
+}
+
+const REMOTE = "refs/remotes/origin/";
+// Where a branch deleted on the remote last was, so that one made again with other history still counts as rewritten.
+const GONE = "refs/yagura/gone/";
+// A unit's branch is written by its worker through the mirror, never taken back from the remote.
+const UNIT_BRANCH = /\/[^/]+\/u\d+$/;
+
+async function refsUnder(gitDir: string, prefix: string): Promise<Map<string, Sha>> {
+  const out = await git(["for-each-ref", "--format=%(objectname) %(refname)", prefix], { gitDir });
+  return new Map(
+    out
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => [line.slice(line.indexOf(" ") + 1 + prefix.length), line.slice(0, line.indexOf(" ")) as Sha]),
+  );
+}
+
+async function remoteTips(gitDir: string): Promise<Map<string, Sha>> {
+  return new Map([...(await refsUnder(gitDir, GONE)), ...(await refsUnder(gitDir, REMOTE))]);
+}
+
+const isAncestor = (gitDir: string, ancestor: Sha, of: Sha) =>
+  git(["merge-base", "--is-ancestor", ancestor, of], { gitDir }).then(
+    () => true,
+    () => false,
+  );
+
+// A force-push leaves the mirror's own branch beside the remote's new history, where moving forward never reaches it. It follows
+// when it holds nothing the remote did not have before. Every branch is looked at, followed or not: one may be targeted later.
+async function followRewrites(gitDir: string, before: Map<string, Sha>): Promise<void> {
+  const after = await refsUnder(gitDir, REMOTE);
+  const heads = await refsUnder(gitDir, "refs/heads/");
+  for (const [branch, was] of before) {
+    const now = after.get(branch);
+    if (!now) {
+      await git(["update-ref", `${GONE}${branch}`, was], { gitDir }).catch(() => undefined);
+      continue;
+    }
+    const local = heads.get(branch);
+    if (!local || local === now || UNIT_BRANCH.test(`/${branch}`) || (await isAncestor(gitDir, was, now))) continue;
+    if (await isAncestor(gitDir, local, was)) await git(["update-ref", `refs/heads/${branch}`, now, local], { gitDir }).catch(() => undefined);
+  }
 }
 
 const FOLLOW = "yagura.follow";
@@ -94,20 +139,13 @@ async function advanceBranches(gitDir: string, follow?: string): Promise<void> {
   for (const branch of new Set(followed)) await advanceBranch(gitDir, branch);
 }
 
-// Forward only: a commit yagura put on the mirror's branch and the remote does not have yet must not be wound back.
+// Forward only here: a commit yagura put on the mirror's branch and the remote does not have yet must not be wound back.
 async function advanceBranch(gitDir: string, branch: string): Promise<void> {
   const remote = await resolveRef(gitDir, `refs/remotes/origin/${branch}`).catch(() => null);
   if (!remote) return;
   const local = await resolveRef(gitDir, `refs/heads/${branch}`).catch(() => null);
   if (local === remote) return;
-  if (
-    local &&
-    !(await git(["merge-base", "--is-ancestor", local, remote], { gitDir }).then(
-      () => true,
-      () => false,
-    ))
-  )
-    return;
+  if (local && !(await isAncestor(gitDir, local, remote))) return;
   await git(["update-ref", `refs/heads/${branch}`, remote, local ?? ""], { gitDir }).catch(() => undefined);
 }
 
