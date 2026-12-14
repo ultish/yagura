@@ -1,4 +1,4 @@
-import { developerNotesSection, targetNote } from "./brief.js";
+import { developerNotesSection, targetNotes } from "./brief.js";
 import { notesForBrief } from "./notes.js";
 import { readVerifyGuides, verifySection } from "./verify-guide.js";
 import { environmentSection } from "./actions.js";
@@ -36,6 +36,7 @@ import {
   transitionUnit,
   updateAttempt,
   type Db,
+  projectRepos,
   unitBase,
 } from "./store.js";
 
@@ -218,7 +219,7 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
     unit: `${project.id}/U${unit.seq}`,
     goal: unit.goal,
     acceptance: unit.acceptance,
-    context: [...targetNote(repo, base), ...unit.context],
+    context: [...targetNotes({ repo, branch: base }, projectRepos(db, project.id)), ...unit.context],
     notes: notesForBrief(db, unit.id, attempt.id),
     decisions,
     checkout,

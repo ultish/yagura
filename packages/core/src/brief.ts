@@ -23,6 +23,22 @@ export function targetNote(repo: { id: string; defaultBranch: string }, branch: 
   ];
 }
 
+export function targetNotes(
+  own: { repo: { id: string; defaultBranch: string }; branch: string } | null,
+  repos: { id: string; defaultBranch: string; target: string | null }[],
+): string[] {
+  return [
+    ...(own ? targetNote(own.repo, own.branch) : []),
+    ...repos.flatMap((r) =>
+      r.id === own?.repo.id || !r.target || r.target === r.defaultBranch
+        ? []
+        : [
+            `In ${r.id} the target branch is \`${r.target}\`, not \`${r.defaultBranch}\`: this project's work there lands on it. Read ${r.id} on \`origin/${r.target}\` (\`yagura git ${r.id} show origin/${r.target}:<path>\`); where trunk or \`origin/<default branch>\` is said, for ${r.id} it means \`origin/${r.target}\`.`,
+          ],
+    ),
+  ];
+}
+
 export const NOTE_OVERRIDE = "The developer wrote these to correct what they told yagura. They override the goal, acceptance and context where they conflict.";
 
 // Every agent that works on a unit reads what the developer told it, verbatim, and is told it wins over the unit's own text.

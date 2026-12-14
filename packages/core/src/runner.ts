@@ -6,7 +6,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { attemptRecorder, runAgentSession, stopRequested, write, type RunContext } from "./agent.js";
 import { closesIssues, commitSubject, pullRequestBody } from "./audit.js";
-import { WORKER_REPORT, renderBrief, targetNote } from "./brief.js";
+import { WORKER_REPORT, renderBrief, targetNotes } from "./brief.js";
 import { notesForBrief } from "./notes.js";
 import { checkoutUnit, commitBaseMerge, createUnitBranch, mergeWithBase, publishBranch, pushCheckout, syncCheckout, unitBranch } from "./branch.js";
 import { resolveSetting } from "./config.js";
@@ -40,6 +40,7 @@ import {
   setUnitBranch,
   setUnitProof,
   targetBranch,
+  projectRepos,
   unitBase,
   transitionUnit,
   updateAttempt,
@@ -144,7 +145,7 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
     goal: unit.goal,
     repo: { id: repo.id, worktree: checkout, branch, baseSha: start },
     context: [
-      ...targetNote(repo, base),
+      ...targetNotes({ repo, branch: base }, projectRepos(db, project.id)),
       ...unit.context,
       ...unit.notes.map((n) => `Note: ${n}`),
       ...builds.map(

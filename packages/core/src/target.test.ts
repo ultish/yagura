@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RunContext } from "./agent.js";
+import { gitRead } from "./agentcli.js";
 import { setSetting, type Bootstrap } from "./config.js";
 import { exportDefinitions, importDefinitions } from "./definitions.js";
 import type { EnvironmentId, ProjectId, RepoId, Unit } from "./domain.js";
@@ -14,6 +15,7 @@ import { commitAll, git } from "./git.js";
 import type { HarnessAdapter } from "./harness/adapter.js";
 import { parseClaudeLine } from "./harness/claude.js";
 import { runJudgeRound } from "./judge.js";
+import { runLeadRound } from "./lead.js";
 import { checkReady } from "./merge.js";
 import { layout } from "./paths.js";
 import { applyProposal, checkProposalTargets, ProposalBody, ProposalInvalid } from "./proposal.js";
@@ -119,10 +121,10 @@ function onFakeGithub() {
   process.env.FAKE_GH_STATE = join(root, "gh.json");
 }
 
-const briefs = () =>
-  readdirSync(join(boot.home, "projects", project), { recursive: true, encoding: "utf8" })
+const briefs = (id: string = project) =>
+  readdirSync(join(boot.home, "projects", id), { recursive: true, encoding: "utf8" })
     .filter((f) => /brief/.test(f) && f.endsWith(".md"))
-    .map((f) => readFileSync(join(boot.home, "projects", project, f), "utf8"));
+    .map((f) => readFileSync(join(boot.home, "projects", id, f), "utf8"));
 
 function newUnit(base?: string): Unit {
   const unit = addUnit(db, {
@@ -176,6 +178,57 @@ describe.each([["pushing"], ["pull requests"]])("a project with a target branch,
       for (const b of of) expect(b).toContain("the target branch is `release`");
     }
   }, 90_000);
+});
+
+describe("a project with two repos", () => {
+  const two = "two" as ProjectId;
+  const lib = "lib" as RepoId;
+
+  async function addLib() {
+    const url = join(root, "lib.git");
+    await git(["clone", "--quiet", "--bare", origin, url]);
+    await git(["push", "--quiet", url, `${await commitOn("master", "old.txt")}:refs/heads/release`], { cwd: seed });
+    writeFileSync(join(seed, "new.txt"), "new\n");
+    await commitAll(seed, "add new.txt", who);
+    await git(["push", "--quiet", url, "HEAD:refs/heads/release"], { cwd: seed });
+    addRepo(db, { id: lib, url, defaultBranch: "master" });
+    addProject(db, { id: two, name: "T", goal: "g", predicate: "x", repos: [repo, lib] });
+    setProjectEnvironment(db, two, "local" as EnvironmentId);
+  }
+
+  async function briefsOfAUnitInTestbed(): Promise<string[]> {
+    const unit = addUnit(db, {
+      projectId: two,
+      type: "work",
+      repoId: repo,
+      goal: "write a",
+      acceptance: ["a exists"],
+      timeboxSeconds: 60,
+      maxAttempts: 2,
+    });
+    transitionUnit(db, unit.id, "building", { round: { kind: "first" } });
+    await runWorkerRound(ctx, unit.id);
+    await runJudgeRound(ctx, unit.id);
+    await runLeadRound(ctx, unit.id, { trigger: "stuck", detail: "look" });
+    const all = briefs(two);
+    return ["# yagura brief\n", "# yagura brief: judge", "# yagura brief: unit lead"].map((header) => all.find((b) => b.startsWith(header))!);
+  }
+
+  it("tells the worker, judge and unit lead where to read another repo's target branch", async () => {
+    await addLib();
+    await changeTargets(db, two, { lib: "release" });
+    for (const brief of await briefsOfAUnitInTestbed()) {
+      expect(brief).toContain("In lib the target branch is `release`, not `master`");
+      expect(brief).toContain("yagura git lib show origin/release:<path>");
+      expect(brief).not.toContain("In testbed the target branch");
+    }
+    expect(await gitRead(db, boot, ["lib", "show", "origin/release:new.txt"])).toEqual({ code: 0, output: "new\n" });
+  }, 60_000);
+
+  it("says nothing about target branches when the project sets none", async () => {
+    await addLib();
+    for (const brief of await briefsOfAUnitInTestbed()) expect(brief).not.toContain("target branch is");
+  }, 60_000);
 });
 
 describe("a worker's checkout", () => {

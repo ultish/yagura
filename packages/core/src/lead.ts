@@ -1,4 +1,4 @@
-import { REPO_ACCESS, developerNotesSection, targetNote } from "./brief.js";
+import { REPO_ACCESS, developerNotesSection, targetNotes } from "./brief.js";
 import { notesForBrief, unreadNotes } from "./notes.js";
 import { environmentSection } from "./actions.js";
 import { mkdirSync } from "node:fs";
@@ -33,6 +33,7 @@ import {
   transitionUnit,
   updateAttempt,
   type Db,
+  projectRepos,
   unitBase,
 } from "./store.js";
 
@@ -239,13 +240,9 @@ ${wake.detail}
 ${unit.acceptance.map((a) => `  - ${a}`).join("\n")}
 - state: ${unit.state}
 - repo: ${unit.repoId ?? "(none)"}${checkout ? `, the unit's checkout is ${checkout} (read it; you are started in the project folder, which holds bookkeeping and no code)` : ""}
-- ${REPO_ACCESS}${
-    unit.repoId
-      ? targetNote(getRepo(db, unit.repoId), unitBase(db, unit))
-          .map((n) => `\n- ${n}`)
-          .join("")
-      : ""
-  }
+- ${REPO_ACCESS}${targetNotes(unit.repoId ? { repo: getRepo(db, unit.repoId), branch: unitBase(db, unit) } : null, projectRepos(db, project.id))
+    .map((n) => `\n- ${n}`)
+    .join("")}
 - branch: ${unit.branch ?? "(none yet)"}
 - pull request: ${mr ? mr.url : "(none)"}
 ${unit.context.length ? `- context:\n${unit.context.map((c) => `  - ${c}`).join("\n")}` : ""}
