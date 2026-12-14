@@ -132,13 +132,14 @@ describe("the merge commit", () => {
 
 describe("the pull request description", () => {
   it("says how it was made, with the runs, the judgment calls, and the disagreements", () => {
-    recordDisagreement(db, { unitId: unit.id, ref: "x", about: "Reused describe_group", reason: "that is O(groups) per load", action: "follow-up" });
+    recordDisagreement(db, { unitId: unit.id, ref: "x", about: "Reused describe_group", reason: "that is O(groups) per load", action: "fix" }, () => true);
     const body = pullRequestBody(db, { id: project } as never, unit, "http://yagura:7300");
     expect(body).toContain("## How it was made");
     expect(body).toContain("- Built by: A1 (claude-sonnet-5-5)");
     expect(body).toContain("- Judge: A2 (claude-sonnet-5-5) approved 701128a7fc");
     expect(body).toContain("`cargo test --workspace`: exit 0");
     expect(body).toContain("choice: Reused describe_group per group");
+    expect(body).toContain("- Reused describe_group: that is O(groups) per load (sent to the unit)");
     expect(body).toContain("note: No live broker test");
     expect(body).toContain("that is O(groups) per load");
     expect(body).toContain("Built by yagura: demo/U1, http://yagura:7300/p/demo/u/1");

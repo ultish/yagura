@@ -49,7 +49,8 @@ function judged(unit: UnitId, verdict: "approve" | "changes", opts: { legacy?: b
 const landed = (unit: UnitId, state: "passed" | "reverted" | "failed") =>
   db.prepare("INSERT INTO retro_watches (unit_id, sha, until, state, created_at) VALUES (?, 's', 'u', ?, 'c')").run(unit, state);
 
-const disagree = (unit: UnitId, on: Attempt) => recordDisagreement(db, { unitId: unit, ref: `a${on.id}:chose:0`, about: "x", reason: "y", action: "note" });
+const disagree = (unit: UnitId, on: Attempt) =>
+  recordDisagreement(db, { unitId: unit, ref: `a${on.id}:chose:0`, about: "x", reason: "y", action: "note" }, () => true);
 
 const numbers = (v: PromptVersion) => ({
   text: v.text,

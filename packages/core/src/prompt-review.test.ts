@@ -81,7 +81,7 @@ function history() {
   judged(clean.id, "approve");
   const disagreed = work("bow");
   const worker = ran(disagreed.id, "worker", "brief");
-  recordDisagreement(db, { unitId: disagreed.id, ref: `a${worker.id}:chose:0`, about: "the bow", reason: "too deep", action: "note" });
+  recordDisagreement(db, { unitId: disagreed.id, ref: `a${worker.id}:chose:0`, about: "the bow", reason: "too deep", action: "note" }, () => true);
   return { sent, clean, disagreed };
 }
 

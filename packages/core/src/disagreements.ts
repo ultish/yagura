@@ -1,8 +1,9 @@
-import type { DisagreementAction, DisagreementState, IsoTime, ProjectId, RepoId, UnitId } from "./domain.js";
+import type { DisagreementAction, DisagreementState, IsoTime, ProjectId, RepoId, Unit, UnitId } from "./domain.js";
+import { addDeveloperNote } from "./notes.js";
 import { getProject, getUnit, now, recordEvent, setProjectState, type Db } from "./store.js";
 
-// The developer can disagree with any recorded decision after the fact. A follow-up asks the planner for a unit that
-// fixes it forward (trunk is never rewritten); a note is kept and shown to later verifiers of the same repo.
+// The developer can disagree with any recorded decision. A work unit that has not merged fixes it itself; a finished one
+// gets a follow-up unit from the planner (trunk is never rewritten); a note is only shown to later verifiers of the repo.
 export interface Disagreement {
   id: number;
   projectId: ProjectId;
@@ -31,19 +32,49 @@ const toDisagreement = (r: Record<string, unknown>): Disagreement => ({
 
 export class DisagreementInvalid extends Error {}
 
-export function recordDisagreement(db: Db, d: { unitId: UnitId; ref: string; about: string; reason: string; action: DisagreementAction }): Disagreement {
+const HELD = "The unit is held: nothing acts on it until you release it.";
+
+function fixOutcome(unit: Unit): string {
+  if (unit.heldAt) return HELD;
+  if (unit.state === "ready" || unit.state === "stuck") return "The unit lead is woken to act on it.";
+  if (unit.state === "building" || unit.state === "judging")
+    return "The running worker or judge gets it as a message. If it cannot, the next agent's brief carries it.";
+  return "The next agent's brief carries it.";
+}
+
+export interface DisagreementChoices {
+  // The first is the one a form selects.
+  choices: DisagreementAction[];
+  fix: string | null;
+}
+
+export function disagreementChoices(unit: Unit): DisagreementChoices {
+  if (unit.type === "work" && unit.state !== "merged" && unit.state !== "dropped") return { choices: ["fix", "note"], fix: fixOutcome(unit) };
+  return { choices: ["follow-up", "note"], fix: null };
+}
+
+// `canMessage` is for a fix, which reaches the unit as a developer's note does; `delivery` says what became of it.
+export function recordDisagreement(
+  db: Db,
+  d: { unitId: UnitId; ref: string; about: string; reason: string; action: DisagreementAction },
+  canMessage: (harness: string) => boolean,
+): Disagreement & { delivery: string | null } {
   const unit = getUnit(db, d.unitId);
+  if (!disagreementChoices(unit).choices.includes(d.action))
+    throw new DisagreementInvalid(`U${unit.seq} is ${unit.state}; you can ${disagreementChoices(unit).choices.join(" or ")}, not ${d.action}`);
   if (!d.reason.trim()) throw new DisagreementInvalid("say why you disagree");
   if (!d.about.trim() || !d.ref.trim()) throw new DisagreementInvalid("say what you disagree with");
   const id = Number(
     db
       .prepare("INSERT INTO disagreements (project_id, unit_id, ref, about, reason, action, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(unit.projectId, unit.id, d.ref, d.about.trim(), d.reason.trim(), d.action, d.action === "note" ? "noted" : "open", now()).lastInsertRowid,
+      .run(unit.projectId, unit.id, d.ref, d.about.trim(), d.reason.trim(), d.action, d.action === "follow-up" ? "open" : "noted", now()).lastInsertRowid,
   );
   recordEvent(db, "disagreement.recorded", { projectId: unit.projectId, unitId: unit.id }, { disagreement: id, action: d.action, about: d.about });
-  // A follow-up needs a planner, and a closed project has none running.
-  if (d.action === "follow-up" && getProject(db, unit.projectId).state === "closed") setProjectState(db, unit.projectId, "active");
-  return getDisagreement(db, id);
+  // A closed project has no planner or unit lead running to act on it.
+  if (d.action !== "note" && getProject(db, unit.projectId).state === "closed") setProjectState(db, unit.projectId, "active");
+  if (d.action !== "fix") return { ...getDisagreement(db, id), delivery: null };
+  const note = addDeveloperNote(db, unit, `I disagree with this, and want it fixed in this unit:\n${d.about.trim()}\n\nWhy: ${d.reason.trim()}`, canMessage);
+  return { ...getDisagreement(db, id), delivery: unit.heldAt ? HELD : note.delivery.text };
 }
 
 export function getDisagreement(db: Db, id: number): Disagreement {

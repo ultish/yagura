@@ -311,7 +311,7 @@ CREATE TABLE disagreements (
   ref TEXT NOT NULL,
   about TEXT NOT NULL,
   reason TEXT NOT NULL,
-  action TEXT NOT NULL CHECK (action IN ('follow-up', 'note')),
+  action TEXT NOT NULL CHECK (action IN ('follow-up', 'fix', 'note')),
   state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'planned', 'noted')),
   follow_up_unit_id INTEGER REFERENCES units (id),
   created_at TEXT NOT NULL

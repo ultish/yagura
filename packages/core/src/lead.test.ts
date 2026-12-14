@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RunContext } from "./agent.js";
 import { setSetting, type Bootstrap } from "./config.js";
+import { recordDisagreement } from "./disagreements.js";
 import type { ProjectId, RepoId, UnitId } from "./domain.js";
 import { saveMergeRequest } from "./forge.js";
 import { commitAll, git } from "./git.js";
@@ -211,6 +212,23 @@ describe("the unit lead", () => {
     expect(decided(id)).toBe("reply");
     expect(unreadNotes(db, getUnit(db, id))).toEqual([]);
     expect(pendingWake(db, getUnit(db, id))).toBeNull();
+  });
+
+  it("reads in its brief what the developer disagreed with in this unit, and why", async () => {
+    process.env.FAKE_LEAD = "reply";
+    const ready = unit();
+    for (const to of ["building", "judging", "ready"] as const) transitionUnit(db, ready, to);
+    for (const id of [ready, stuck(["building"], { reason: "stuck", trigger: "worker-stuck" })]) {
+      recordDisagreement(db, { unitId: id, ref: "general", about: "truncating with `floor`", reason: "it must round half up", action: "fix" }, () => true);
+      const wake = pendingWake(db, getUnit(db, id))!;
+      expect(wake.trigger).toBe("developer");
+      await runLeadRound(ctx, id, wake);
+      const lead = listAttempts(db, id).at(-1)!;
+      const brief = readFileSync(layout(ctx.boot).brief(project, getUnit(db, id).seq, lead.n), "utf8");
+      const notes = brief.split("## THE DEVELOPER'S NOTES")[1]!.split("## THE RECORD")[0]!;
+      expect(notes).toContain("truncating with `floor`");
+      expect(notes).toContain("it must round half up");
+    }
   });
 
   it("asks the developer, waits for the answer, and is woken again with it", async () => {
