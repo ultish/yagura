@@ -2471,6 +2471,10 @@ svg a:hover {
   color: var(--muted);
   white-space: nowrap;
 }
+.tbl-dim.tbl-model {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .tbl-status.tone-bell {
   color: var(--bell-text);
 }
