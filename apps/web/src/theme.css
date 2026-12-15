@@ -101,6 +101,7 @@
 
 :root {
   --page-max: 1320px;
+  --page-max-wide: 1680px;
   --page-pad: 36px;
   /* The pinned stack: the nav, a detail page's head, the unit's tabs. Each publishes its measured height here (ui/PageHead.tsx). */
   --nav-h: 61px;
@@ -141,9 +142,12 @@ main {
 }
 main.home,
 main.talk,
-main.story,
 main.repo:not(.embedded) {
   max-width: none;
+}
+main.story {
+  max-width: var(--page-max-wide);
+  margin-inline: auto;
 }
 html,
 body {
@@ -2546,14 +2550,6 @@ td.tbl-num {
   overflow-wrap: anywhere;
   text-overflow: clip;
   white-space: normal;
-}
-
-/* The story's sticky facts panel scrolls inside the page and keeps the page's scrollbar as the only visible one. */
-.unit-facts {
-  scrollbar-width: none;
-}
-.unit-facts::-webkit-scrollbar {
-  display: none;
 }
 
 /* The talk page fills the viewport below the nav and never scrolls itself: the conversation pane and each side panel scroll on their own. The text keeps a comfortable line length, centred between two side panels of the same width. */
