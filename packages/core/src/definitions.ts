@@ -2,10 +2,10 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { z } from "zod";
 import { exportSettings, importSettings, setSetting, type Bootstrap } from "./config.js";
 import { LAND_ROUTES, type ProjectId, type RepoId } from "./domain.js";
-import { registerRepo, resolveSource } from "./repos.js";
+import { registerRepo, requireBranch, resolveSource } from "./repos.js";
 import { chooseRoute } from "./route.js";
 import { getSpec, writeSpec } from "./spec.js";
-import { addProject, listProjects, listRepos, projectRepos, type Db } from "./store.js";
+import { addProject, listProjects, listRepos, projectRepos, setProjectTarget, type Db } from "./store.js";
 
 export class DefinitionsInvalid extends Error {}
 
@@ -22,6 +22,7 @@ const ProjectEntry = z
     predicate: z.string().min(1),
     standing: z.boolean().default(false),
     repos: z.array(z.string().min(1)).min(1),
+    targets: z.record(z.string().min(1)).optional(),
     merge: z.enum(["auto", "human"]).default("human"),
     land: z.enum(LAND_ROUTES).optional(),
     spec: z.string().optional(),
@@ -47,13 +48,16 @@ export function exportDefinitions(db: Db): string {
     const skills: Record<string, unknown> = {};
     for (const row of skillRows) if (row.scope_id === p.id) skills[row.key.slice("skills.".length)] = JSON.parse(row.value_json);
     const spec = getSpec(db, p.id);
+    const repos = projectRepos(db, p.id);
+    const targets = Object.fromEntries(repos.flatMap((r) => (r.target ? [[r.id, r.target]] : [])));
     return {
       id: p.id,
       ...(p.name !== p.id ? { name: p.name } : {}),
       goal: p.goal,
       predicate: p.predicate,
       standing: p.standing,
-      repos: projectRepos(db, p.id).map((r) => r.id),
+      repos: repos.map((r) => r.id),
+      ...(Object.keys(targets).length ? { targets } : {}),
       merge: p.mergePolicy,
       ...(p.land ? { land: p.land } : {}),
       ...(spec ? { spec: spec.text } : {}),
@@ -93,6 +97,14 @@ export async function importDefinitions(ctx: { db: Db; boot: Bootstrap }, text: 
   for (const p of file.projects)
     for (const r of p.repos) if (!willHave.has(r)) throw new DefinitionsInvalid(`project ${p.id}: repo ${r} is neither in the file nor registered`);
   for (const r of toAdd) chooseRoute(db, resolveSource(r.url), r);
+  for (const p of file.projects) {
+    if (db.prepare("SELECT 1 FROM projects WHERE id = ?").get(p.id)) continue;
+    for (const [repo, branch] of Object.entries(p.targets ?? {})) {
+      if (!p.repos.includes(repo)) throw new DefinitionsInvalid(`project ${p.id}: targets names ${repo}, which is not one of its repos`);
+      const url = have.find((h) => h.id === repo)?.url ?? resolveSource(toAdd.find((r) => r.id === repo)!.url);
+      await requireBranch(repo, url, branch);
+    }
+  }
 
   if (file.settings !== undefined) report.settingsSet = importSettings(db, stringifyYaml(file.settings ?? {}));
   for (const r of toAdd) {
@@ -114,6 +126,7 @@ export async function importDefinitions(ctx: { db: Db; boot: Bootstrap }, text: 
       mergePolicy: p.merge,
       land: p.land,
     });
+    for (const [repo, branch] of Object.entries(p.targets ?? {})) setProjectTarget(db, p.id as ProjectId, repo as RepoId, branch);
     if (p.spec !== undefined) writeSpec(db, p.id, p.spec, "import");
     for (const k of SKILL_KEYS) if (p.skills?.[k]) setSetting(db, "project", p.id as ProjectId, `skills.${k}`, p.skills[k]);
     report.projectsAdded.push(p.id);

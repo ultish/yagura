@@ -1,4 +1,4 @@
-import { developerNotesSection } from "./brief.js";
+import { developerNotesSection, targetNotes } from "./brief.js";
 import { notesForBrief } from "./notes.js";
 import { readVerifyGuides, verifySection } from "./verify-guide.js";
 import { environmentSection } from "./actions.js";
@@ -14,14 +14,15 @@ import type { Attempt, Sha, Unit, UnitId } from "./domain.js";
 import { baseWorktree, listEvidenceRuns } from "./evidence.js";
 import { classifyFailure, ensureRecorded, sessionReport } from "./finish.js";
 import { forgeFor, getMergeRequest } from "./forge.js";
-import { ensureMirror, git, resolveRef } from "./git.js";
+import { ensureMirror, git, resolveRef, remoteBranch } from "./git.js";
 import { layout } from "./paths.js";
 import { briefStanding, promptPlugin } from "./prompts.js";
 import { describeRecords, getRecord } from "./records.js";
 import { recordInstructions } from "./record-usage.js";
 import type { WorkerRound } from "./resume.js";
 import { pullRequestBody } from "./audit.js";
-import { listDecisions, threadsForProject } from "./threads.js";
+import { getSpec } from "./spec.js";
+import { getProposal, listDecisions } from "./threads.js";
 import {
   createAttempt,
   getAttempt,
@@ -36,6 +37,8 @@ import {
   transitionUnit,
   updateAttempt,
   type Db,
+  projectRepos,
+  unitBase,
 } from "./store.js";
 
 const DIFF_LIMIT = 200_000;
@@ -56,6 +59,7 @@ export interface JudgeBrief {
   acceptance: string[];
   context: string[];
   notes: string[];
+  spec: string | null;
   decisions: string[];
   checkout: string;
   head: Sha;
@@ -87,8 +91,11 @@ ${list(b.acceptance)}
 ## CONTEXT
 ${list(b.context)}
 
-${developerNotesSection(b.notes)}## DECISIONS ALREADY MADE
+${developerNotesSection(b.notes)}${b.spec?.trim() ? `## SPEC\nThe developer's living spec for this project.\n\n${b.spec.trim()}\n\n` : ""}## DECISIONS ALREADY MADE
+Active decisions of the thread whose proposal created this unit; a unit with no such thread has none.
 ${list(b.decisions)}
+
+A decision and the spec may disagree. Neither is newer by default, so do not assume the newer intent: report the conflict (as a finding, or as a question when only a person can settle it) rather than silently choosing one.
 
 ## THE CHANGE
 Your checkout ${b.checkout} is at the head ${b.head}. The change is everything since ${b.diffBase}, where the branch left its base.
@@ -170,6 +177,15 @@ async function clearedCheckout(db: Db, refs: Parameters<typeof recordEvent>[2], 
   throw new Error(`could not clear a judge checkout at ${stem}, nor at 19 names after it`);
 }
 
+// The project's spec, and the active decisions of the thread whose proposal created the unit and no other thread's.
+export function judgeContext(db: Db, unit: Unit): { spec: string | null; decisions: string[] } {
+  const threadId = unit.originProposalId === null ? null : getProposal(db, unit.originProposalId).threadId;
+  return {
+    spec: getSpec(db, unit.projectId)?.text ?? null,
+    decisions: threadId === null ? [] : listDecisions(db, threadId, { activeOnly: true }).map((d) => `D${d.id}: ${d.text}`),
+  };
+}
+
 // One judge round of a judging unit: a fresh session on a fresh checkout of the head, then yagura acts on its verdict.
 export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<void> {
   const { db, boot } = ctx;
@@ -187,9 +203,10 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
   if (!adapter) throw new Error(`no adapter for harness ${harnessId}`);
   const paths = layout(boot);
   const mirror = paths.mirror(repo.id);
-  await ensureMirror(repo.url, mirror);
+  const base = unitBase(db, unit);
+  await ensureMirror(repo.url, mirror, base);
   const head = await resolveRef(mirror, `refs/heads/${unit.branch!}`);
-  const baseSha = await resolveRef(mirror, `refs/remotes/origin/${unit.base ?? repo.defaultBranch}`);
+  const baseSha = await remoteBranch(mirror, repo.id, base);
   const diffBase = (await git(["merge-base", head, baseSha], { gitDir: mirror })) as Sha;
 
   const refs = { projectId: project.id, unitId: unit.id };
@@ -205,7 +222,7 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
   const lastJudge = attempts.filter((a) => a.role === "judge").at(-1);
   const lastVerdict = lastJudge ? getRecord(db, lastJudge.id, "judge") : null;
   const diff = await git(["diff", "--stat", "--patch", "--no-color", diffBase, head], { gitDir: mirror });
-  const decisions = threadsForProject(db, project.id).flatMap((t) => listDecisions(db, t, { activeOnly: true }).map((d) => `D${d.id}: ${d.text}`));
+  const { spec, decisions } = judgeContext(db, unit);
 
   if (isDropped(db, unit.id) || isHeld(db, unit.id)) {
     await removeCheckouts(db, refs, checkout);
@@ -216,8 +233,9 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
     unit: `${project.id}/U${unit.seq}`,
     goal: unit.goal,
     acceptance: unit.acceptance,
-    context: unit.context,
+    context: [...targetNotes({ repo, branch: base }, projectRepos(db, project.id)), ...unit.context],
     notes: notesForBrief(db, unit.id, attempt.id),
+    spec,
     decisions,
     checkout,
     head,

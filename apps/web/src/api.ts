@@ -6,6 +6,7 @@ import type {
   Gate,
   Project,
   Proposal,
+  ProjectRepo,
   Repo,
   SettingInfo,
   Thread,
@@ -157,7 +158,7 @@ export interface UnitView extends Unit {
 }
 
 export interface ProjectDetail extends ProjectSummary {
-  repos: Repo[];
+  repos: ProjectRepo[];
   units: UnitView[];
   deps: { unitId: number; dependsOn: number; kind: string }[];
   elsewhere?: { unitId: number; name: string; state: string }[];

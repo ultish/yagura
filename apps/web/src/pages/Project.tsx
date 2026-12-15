@@ -265,7 +265,7 @@ export function Project({ id }: { id: string }) {
             const landed = units.filter((u) => u.state === "merged").length;
             return (
               <Link key={r.id} className="repo-chip" to={`/r/${r.id}`} title={`${r.id}: open the repo browser`}>
-                {r.id}@{r.defaultBranch}
+                {r.id}@{r.target ?? r.defaultBranch}
                 <span className="muted">{units.length ? `${landed}/${units.length} landed` : "no units"}</span>
               </Link>
             );
@@ -415,7 +415,14 @@ export function Project({ id }: { id: string }) {
               {open.options ? "hide" : "show"}
             </button>
           </div>
-          {open.options && <ProjectOptions key={`${p.mergePolicy}${p.environmentId}${p.standing}${p.refs.join()}`} p={p} onSaved={reload} />}
+          {open.options && (
+            <ProjectOptions
+              key={`${p.mergePolicy}${p.environmentId}${p.standing}${p.refs.join()}${d.repos.map((r) => r.target).join()}`}
+              p={p}
+              repos={d.repos}
+              onSaved={reload}
+            />
+          )}
         </div>
         <div>
           <div className="gh">

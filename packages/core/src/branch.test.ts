@@ -47,15 +47,15 @@ describe("unit branches", () => {
   it("names the branch after the project and unit, makes it from the base once, and keeps it after", async () => {
     expect(branch).toBe("yagura/demo/u1");
     const main = await resolveRef(mirror, "refs/remotes/origin/main");
-    expect(await createUnitBranch(mirror, branch, "main")).toBe(main);
+    expect(await createUnitBranch(mirror, "r", branch, "main")).toBe(main);
     await onUnit("greet.py", "def greet():\n    return 'hello'\n");
     const head = await resolveRef(mirror, `refs/heads/${branch}`);
     expect(head).not.toBe(main);
-    expect(await createUnitBranch(mirror, branch, "main")).toBe(head);
+    expect(await createUnitBranch(mirror, "r", branch, "main")).toBe(head);
   });
 
   it("checks the branch out as a clone whose origin is the mirror", async () => {
-    await createUnitBranch(mirror, branch, "main");
+    await createUnitBranch(mirror, "r", branch, "main");
     const checkout = join(root, "u1");
     await checkoutUnit(mirror, checkout, branch);
     expect(await git(["rev-parse", "--abbrev-ref", "HEAD"], { cwd: checkout })).toBe(branch);
@@ -65,7 +65,7 @@ describe("unit branches", () => {
 
 describe("mergeWithBase", () => {
   beforeEach(async () => {
-    await createUnitBranch(mirror, branch, "main");
+    await createUnitBranch(mirror, "r", branch, "main");
     await onUnit("greet.py", "def greet():\n    return 'hello'\n");
   });
 
@@ -104,7 +104,7 @@ describe("moving a unit's branch", () => {
   const dev = { name: "yagura", email: "yagura@localhost" };
 
   it("merges a moved base into the branch as a two-parent commit, publishes it, and brings a checkout up to it", async () => {
-    await createUnitBranch(mirror, branch, "main");
+    await createUnitBranch(mirror, "r", branch, "main");
     installRelay(mirror);
     const checkout = join(root, "u1");
     await checkoutUnit(mirror, checkout, branch);
@@ -123,7 +123,7 @@ describe("moving a unit's branch", () => {
   });
 
   it("refuses yagura's own push of a rewritten checkout, with the relay's reason", async () => {
-    await createUnitBranch(mirror, branch, "main");
+    await createUnitBranch(mirror, "r", branch, "main");
     installRelay(mirror);
     const checkout = join(root, "u1");
     await checkoutUnit(mirror, checkout, branch);
@@ -135,7 +135,7 @@ describe("moving a unit's branch", () => {
   });
 
   it("merges an approved head onto the base itself when the repo has no forge", async () => {
-    await createUnitBranch(mirror, branch, "main");
+    await createUnitBranch(mirror, "r", branch, "main");
     await onUnit("greet.py", "def greet():\n    return 'hello'\n");
     await onMain("notes.md", "notes, edited on main\n");
     const head = await resolveRef(mirror, `refs/heads/${branch}`);
