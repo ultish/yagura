@@ -21,6 +21,7 @@ import { forgeFor, getMergeRequest, saveMergeRequest } from "./forge.js";
 import { addDetachedWorktree, discardLeftovers, ensureMirror, git, headSha, remoteBranch, resolveRef } from "./git.js";
 import { layout } from "./paths.js";
 import { describeRecords } from "./records.js";
+import { escalatedAt, judgeRejections, workerModel } from "./escalation.js";
 import { installRelay, PUSH_BRANCH_VAR } from "./relay.js";
 import { chooseResume, renderResumePrompt, roundText, type WorkerRound } from "./resume.js";
 import { failurePolicy } from "./schedule.js";
@@ -119,6 +120,13 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
   }
 
   const round = currentRound(db, unitId);
+  const models = { model: setting("role.worker.model"), expert: setting("role.worker.expert_model"), after: setting("worker.expert_after_rejections") };
+  const rejections = judgeRejections(db, unit.id);
+  const workerModelNow = workerModel(rejections, models);
+  const lastWorker = listAttempts(db, unit.id)
+    .filter((a) => a.role === "worker")
+    .at(-1);
+  const escalating = escalatedAt(rejections, models) && !!lastWorker && !escalatedAt(judgeRejections(db, unit.id, lastWorker.n), models);
   const choice =
     round.kind === "changes" || round.kind === "conflict" || round.kind === "lead"
       ? chooseResume(listAttempts(db, unit.id), {
@@ -126,10 +134,11 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
           canResume: adapter.canResume,
           maxContext: setting("work.resume_max_context"),
           windows: setting("model.context_windows"),
+          escalating,
         })
       : { resume: null, fresh: null };
   const from = choice.resume;
-  const attempt = createAttempt(db, unit.id, harnessId, setting("role.worker.model"));
+  const attempt = createAttempt(db, unit.id, harnessId, workerModelNow);
   const refs = { projectId: project.id, unitId: unit.id, attemptId: attempt.id };
   if (choice.fresh) recordEvent(db, "attempt.fresh", refs, { reason: choice.fresh });
 
@@ -225,7 +234,7 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
       run: {
         prompt,
         bin: harnessId === "claude" ? setting("harness.claude.bin") : null,
-        model: setting("role.worker.model"),
+        model: workerModelNow,
         permissionMode: setting("harness.claude.permission_mode"),
         pluginDirs: [promptPlugin(db, boot, project.id, { attemptId: attempt.id, role })],
         addDirs: references.map((r) => r.path),

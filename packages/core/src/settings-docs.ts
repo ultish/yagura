@@ -51,6 +51,13 @@ export const SETTING_DOCS: Record<SettingKey, SettingDoc> = {
     help: "The model that writes the code for each unit. Empty uses claude's own default. A cheaper model costs less per unit but gets more things wrong.",
     example: "claude-sonnet-5-5",
   },
+  "role.worker.expert_model": {
+    group: "Agents and models",
+    emptyMeans: "no escalation: every round uses the worker model",
+    title: "Worker expert model",
+    help: "The model a unit's worker rounds switch to once the judge has rejected the unit enough times (see the setting for how many). The switch starts a fresh session with the judge's findings in its brief. Only judge rejections count, not crashes, timeouts or your notes.",
+    example: "claude-opus-5-5",
+  },
   "role.judge.model": {
     group: "Agents and models",
     emptyMeans: "claude's own default model",
@@ -145,6 +152,12 @@ export const SETTING_DOCS: Record<SettingKey, SettingDoc> = {
     group: "Time limits and tries",
     title: "Tries per unit",
     help: "How many times a unit is built before it is marked stuck and waits for you.",
+    example: "2",
+  },
+  "worker.expert_after_rejections": {
+    group: "Time limits and tries",
+    title: "Judge rejections before the expert model",
+    help: "How many times the judge must have sent a unit back before every later worker round runs on the worker expert model. 2 means rounds 1 and 2 use the worker model and round 3 on uses the expert. Has no effect while the expert model is empty.",
     example: "2",
   },
   "judge.max_rounds": {

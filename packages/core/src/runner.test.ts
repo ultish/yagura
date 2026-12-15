@@ -19,7 +19,7 @@ import { setAnswers } from "./actions.js";
 import { addDeveloperNote } from "./notes.js";
 import { promptHistory } from "./prompt-history.js";
 import { setPromptText } from "./prompts.js";
-import { getRecord } from "./records.js";
+import { getRecord, putRecord } from "./records.js";
 import {
   addEnvironment,
   addProject,
@@ -30,6 +30,8 @@ import {
   listUnits,
   listAttempts,
   openStore,
+  createAttempt,
+  updateAttempt,
   setProjectEnvironment,
   transitionUnit,
   type Db,
@@ -171,6 +173,71 @@ describe("runWorkerRound", () => {
     const textOf = (sha: string | null) => notes.find((v) => v.sha === sha)!.text;
     expect([first.attempt, later.attempt, resumed].map((a) => textOf(a.notesSha))).toEqual(["Use tabs.\n", "Use spaces.\n", "Use tabs.\n"]);
     expect(readFileSync(layout(boot).brief(project, later.unit.seq, 1), "utf8")).toContain("Use spaces.");
+  });
+
+  describe("expert model escalation", () => {
+    const rejectAndRebuild = async (unitId: UnitId, seen: { model: string | null; resume?: string }[]) => {
+      const judge = createAttempt(db, unitId, "claude", null);
+      updateAttempt(db, judge.id, { role: "judge", state: "handed_off" });
+      putRecord(db, judge.id, "judge", "", { verdict: "changes", runs: [], findings: ["app/orders.py:1 wrong"], stalePages: [], question: null });
+      transitionUnit(db, unitId, "building", { round: { kind: "changes", findings: ["app/orders.py:1 wrong"] } });
+      const spy: HarnessAdapter = { ...fake, command: (r) => (seen.push({ model: r.model, resume: r.resume }), fake.command(r)) };
+      await runWorkerRound({ db, boot, adapters: { claude: spy }, cli }, unitId);
+      return listAttempts(db, unitId).at(-1)!;
+    };
+    const firstRound = async (seen: { model: string | null; resume?: string }[]) => {
+      process.env.FAKE_MODE = "success";
+      const unit = addUnit(db, {
+        projectId: project,
+        type: "work",
+        repoId: "testbed" as RepoId,
+        goal: "g",
+        acceptance: ["a"],
+        timeboxSeconds: 60,
+        maxAttempts: 2,
+      });
+      const spy: HarnessAdapter = { ...fake, command: (r) => (seen.push({ model: r.model, resume: r.resume }), fake.command(r)) };
+      await startRound(unit.id, { db, boot, adapters: { claude: spy }, cli });
+      return unit.id;
+    };
+
+    it("uses the default model every round when no expert model is set", async () => {
+      setSetting(db, "global", "", "role.worker.model", "cheap");
+      const seen: { model: string | null; resume?: string }[] = [];
+      const id = await firstRound(seen);
+      for (let i = 0; i < 3; i++) await rejectAndRebuild(id, seen);
+      expect(seen.map((s) => s.model)).toEqual(["cheap", "cheap", "cheap", "cheap"]);
+      expect(seen.slice(1).every((s) => s.resume)).toBe(true);
+    });
+
+    it("runs rounds 1 and 2 on the default model and round 3 on the expert, in a fresh session with the findings", async () => {
+      setSetting(db, "global", "", "role.worker.model", "cheap");
+      setSetting(db, "global", "", "role.worker.expert_model", "smart");
+      const seen: { model: string | null; resume?: string }[] = [];
+      const id = await firstRound(seen);
+      const second = await rejectAndRebuild(id, seen);
+      const third = await rejectAndRebuild(id, seen);
+      const fourth = await rejectAndRebuild(id, seen);
+      expect(seen.map((s) => s.model)).toEqual(["cheap", "cheap", "smart", "smart"]);
+      expect(seen[1]!.resume).toBeTruthy();
+      expect(seen[2]!.resume).toBeUndefined();
+      expect(third.resumesAttemptId).toBeNull();
+      expect(readFileSync(layout(boot).brief(project, 1, third.n), "utf8")).toContain("app/orders.py:1 wrong");
+      expect(seen[3]!.resume).toBeTruthy();
+      expect(fourth.resumesAttemptId).toBe(third.id);
+      expect(second.resumesAttemptId).not.toBeNull();
+    });
+
+    it("does not count a crashed worker attempt toward the threshold", async () => {
+      setSetting(db, "global", "", "role.worker.model", "cheap");
+      setSetting(db, "global", "", "role.worker.expert_model", "smart");
+      const seen: { model: string | null; resume?: string }[] = [];
+      const id = await firstRound(seen);
+      const crashed = createAttempt(db, id, "claude", null);
+      updateAttempt(db, crashed.id, { role: "worker", state: "failed" });
+      await rejectAndRebuild(id, seen);
+      expect(seen.map((s) => s.model)).toEqual(["cheap", "cheap"]);
+    });
   });
 
   it("gives the agent the environment's values with their notes", async () => {

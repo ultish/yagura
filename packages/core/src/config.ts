@@ -80,6 +80,12 @@ export const SETTINGS = {
   "harness.claude.extra_args": z.array(z.string()).default([]).describe("Extra arguments added to every claude run"),
   "role.worker.harness": z.string().default("claude").describe("Harness that runs workers"),
   "role.worker.model": z.string().nullable().default(null).describe("Model for workers (empty: the harness default)"),
+  "role.worker.expert_model": z
+    .string()
+    .nullable()
+    .default(null)
+    .describe("Model for a unit's worker rounds once the judge has rejected it enough times (empty: no escalation)"),
+  "worker.expert_after_rejections": z.number().int().min(1).default(2).describe("Judge rejections after which a unit's worker rounds run on the expert model"),
   "role.lead.harness": z.string().default("claude").describe("Harness that runs unit leads"),
   "role.doctor.harness": z.string().default("claude").describe("Harness that runs the doctor"),
   "role.doctor.model": z.string().nullable().default(null).describe("Model for the doctor (empty: the harness default)"),
@@ -225,6 +231,8 @@ export const SETTING_LAYERS: Record<SettingKey, readonly OverrideScope[]> = {
   "harness.claude.extra_args": P,
   "role.worker.harness": PR,
   "role.worker.model": PR,
+  "role.worker.expert_model": PR,
+  "worker.expert_after_rejections": PR,
   "role.lead.harness": PR,
   "role.doctor.harness": PE,
   "role.doctor.model": PE,
