@@ -21,7 +21,8 @@ import { describeRecords, getRecord } from "./records.js";
 import { recordInstructions } from "./record-usage.js";
 import type { WorkerRound } from "./resume.js";
 import { pullRequestBody } from "./audit.js";
-import { listDecisions, threadsForProject } from "./threads.js";
+import { getSpec } from "./spec.js";
+import { getProposal, listDecisions } from "./threads.js";
 import {
   createAttempt,
   getAttempt,
@@ -58,6 +59,7 @@ export interface JudgeBrief {
   acceptance: string[];
   context: string[];
   notes: string[];
+  spec: string | null;
   decisions: string[];
   checkout: string;
   head: Sha;
@@ -89,8 +91,11 @@ ${list(b.acceptance)}
 ## CONTEXT
 ${list(b.context)}
 
-${developerNotesSection(b.notes)}## DECISIONS ALREADY MADE
+${developerNotesSection(b.notes)}${b.spec?.trim() ? `## SPEC\nThe developer's living spec for this project.\n\n${b.spec.trim()}\n\n` : ""}## DECISIONS ALREADY MADE
+Active decisions of the thread whose proposal created this unit; a unit with no such thread has none.
 ${list(b.decisions)}
+
+A decision and the spec may disagree. Neither is newer by default, so do not assume the newer intent: report the conflict (as a finding, or as a question when only a person can settle it) rather than silently choosing one.
 
 ## THE CHANGE
 Your checkout ${b.checkout} is at the head ${b.head}. The change is everything since ${b.diffBase}, where the branch left its base.
@@ -172,6 +177,15 @@ async function clearedCheckout(db: Db, refs: Parameters<typeof recordEvent>[2], 
   throw new Error(`could not clear a judge checkout at ${stem}, nor at 19 names after it`);
 }
 
+// The project's spec, and the active decisions of the thread whose proposal created the unit and no other thread's.
+export function judgeContext(db: Db, unit: Unit): { spec: string | null; decisions: string[] } {
+  const threadId = unit.originProposalId === null ? null : getProposal(db, unit.originProposalId).threadId;
+  return {
+    spec: getSpec(db, unit.projectId)?.text ?? null,
+    decisions: threadId === null ? [] : listDecisions(db, threadId, { activeOnly: true }).map((d) => `D${d.id}: ${d.text}`),
+  };
+}
+
 // One judge round of a judging unit: a fresh session on a fresh checkout of the head, then yagura acts on its verdict.
 export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<void> {
   const { db, boot } = ctx;
@@ -208,7 +222,7 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
   const lastJudge = attempts.filter((a) => a.role === "judge").at(-1);
   const lastVerdict = lastJudge ? getRecord(db, lastJudge.id, "judge") : null;
   const diff = await git(["diff", "--stat", "--patch", "--no-color", diffBase, head], { gitDir: mirror });
-  const decisions = threadsForProject(db, project.id).flatMap((t) => listDecisions(db, t, { activeOnly: true }).map((d) => `D${d.id}: ${d.text}`));
+  const { spec, decisions } = judgeContext(db, unit);
 
   if (isDropped(db, unit.id) || isHeld(db, unit.id)) {
     await removeCheckouts(db, refs, checkout);
@@ -221,6 +235,7 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
     acceptance: unit.acceptance,
     context: [...targetNotes({ repo, branch: base }, projectRepos(db, project.id)), ...unit.context],
     notes: notesForBrief(db, unit.id, attempt.id),
+    spec,
     decisions,
     checkout,
     head,
