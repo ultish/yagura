@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Sha } from "./domain.js";
-import { githubForge, gitlabForge, type ForgeAdapter } from "./forge.js";
+import { githubForge, gitlabForge, readGitlabStatus, type ForgeAdapter } from "./forge.js";
 import { commitAll, git } from "./git.js";
 
 const fixtures = (name: string) => fileURLToPath(new URL(`./harness/fixtures/${name}`, import.meta.url));
@@ -92,5 +92,37 @@ describe.each(forges)("a unit's pull request on $name", ({ make }) => {
     await forge.close(pr.number, "dropped by the developer");
     expect(await forge.status(pr.number)).toMatchObject({ state: "closed" });
     expect(await forge.find(branch)).toBeNull();
+  });
+});
+
+describe("a GitLab merge request's state and why it cannot merge", () => {
+  const mr = (over: Record<string, unknown>) => readGitlabStatus({ state: "opened", sha: "a".repeat(40), detailed_merge_status: "mergeable", ...over });
+
+  it("counts GitLab's transient locked state, a merge in progress, as open", () => {
+    expect(mr({ state: "locked" })).toMatchObject({ state: "open", mergedSha: null });
+  });
+
+  it("still maps merged and closed", () => {
+    expect(mr({ state: "merged", merge_commit_sha: "b".repeat(40) })).toMatchObject({ state: "merged", mergedSha: "b".repeat(40) });
+    expect(mr({ state: "closed" })).toMatchObject({ state: "closed" });
+  });
+
+  it.each([
+    ["discussions_not_resolved", "open discussion threads"],
+    ["ci_still_running", "pipeline is still running"],
+    ["not_approved", "approvals"],
+    ["ci_must_pass", "pipeline must pass"],
+    ["requested_changes", "requested changes"],
+  ])("says in plain words why %s blocks a merge", (detailed, words) => {
+    const status = mr({ detailed_merge_status: detailed });
+    expect(status.merge).toBe("blocked");
+    expect(status.blocker).toContain(words);
+  });
+
+  it("names a blocker GitLab adds later by its own status, and none for a merge that can go ahead", () => {
+    expect(mr({ detailed_merge_status: "some_new_rule" }).blocker).toContain("some_new_rule");
+    expect(mr({}).blocker).toBeNull();
+    expect(mr({ detailed_merge_status: "checking" }).blocker).toBeNull();
+    expect(mr({ detailed_merge_status: "need_rebase" }).blocker).toBeNull();
   });
 });
