@@ -155,7 +155,7 @@ describe("a bell row's buttons", () => {
     const b = "Send it back to the worker with the reviewer's three comments and ask for a second attempt";
     const r = row([a, b]);
     expect(r.classList.contains("stacked")).toBe(true);
-    expect([...r.querySelectorAll(".actions .btn")].map((e) => e.textContent)).toEqual([a, b]);
+    expect([...r.querySelectorAll(".actions .btn")].map((e) => e.textContent)).toEqual([a, b, "Dismiss"]);
   });
 
   it("stay beside the description when the options are short", () => {

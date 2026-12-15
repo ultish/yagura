@@ -89,6 +89,7 @@ import {
   unitName,
   listEvidenceRuns,
   listGates,
+  dismissGate,
   listProjects,
   listUnits,
   projectRepos,
@@ -563,6 +564,8 @@ export function createApp(opts: ServerOptions): Hono {
     const { answer } = (await c.req.json()) as { answer: string };
     return c.json(answerGate(db, Number(c.req.param("id")), answer));
   });
+
+  app.post("/api/gates/:id/dismiss", (c) => c.json(dismissGate(db, Number(c.req.param("id")))));
 
   app.post("/api/projects/:id/andon", async (c) => {
     const { reason } = (await c.req.json()) as { reason: string | null };

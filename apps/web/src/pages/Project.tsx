@@ -10,7 +10,7 @@ import { DropButton } from "../ui/DropButton";
 import { Link } from "../ui/Link";
 import { ReadRequest } from "../ui/ReadRequest";
 import { PageHead } from "../ui/PageHead";
-import { NoteForm, Row, useAction } from "../ui/rows";
+import { DismissGate, NoteForm, Row, useAction } from "../ui/rows";
 import { CloseProject } from "../ui/CloseProject";
 import { ProjectOptions } from "../ui/ProjectOptions";
 import { ScopedSettings } from "../ui/settings";
@@ -122,6 +122,7 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
                 </button>
               ))}
             {gate && <ReadRequest request={u.request} />}
+            {gate && <DismissGate id={gate.id} />}
             {can.includes("retry") && (
               <button className="btn" type="button" onClick={() => setRetrying(true)}>
                 Retry with a note
@@ -173,17 +174,22 @@ function ProjectGates({ d }: { d: ProjectDetail }) {
           goal={<Inline text={g.question} />}
           status={g.defaultOption ? `Default if nobody answers: ${g.defaultOption}.` : undefined}
           tone={g.kind === "report" ? "pine" : "bell"}
-          actions={g.options.map((o, i) => (
-            <button
-              key={o}
-              className={`btn${i === 0 && g.kind !== "report" ? " bell" : ""}`}
-              type="button"
-              disabled={action.busy}
-              onClick={() => action.run(() => api(`/api/gates/${g.id}/answer`, { body: { answer: o } }))}
-            >
-              {o}
-            </button>
-          ))}
+          actions={
+            <>
+              {g.options.map((o, i) => (
+                <button
+                  key={o}
+                  className={`btn${i === 0 && g.kind !== "report" ? " bell" : ""}`}
+                  type="button"
+                  disabled={action.busy}
+                  onClick={() => action.run(() => api(`/api/gates/${g.id}/answer`, { body: { answer: o } }))}
+                >
+                  {o}
+                </button>
+              ))}
+              <DismissGate id={g.id} />
+            </>
+          }
         />
       ))}
     </>
