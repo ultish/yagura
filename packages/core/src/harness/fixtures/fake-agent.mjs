@@ -324,7 +324,10 @@ async function engine(role) {
     const action = process.env.FAKE_LEAD ?? (/commented/.test(woken) ? "resume" : /judge asks/.test(woken) ? "answer" : "fresh");
     const call = ["decide", action, "--reason", `the fake lead chose ${action}`];
     if (["resume", "fresh", "answer"].includes(action)) call.push("--note", "do what was asked, and say so in a test");
-    if (/commented/.test(woken) || action === "reply") call.push("--reply", "Thanks, the worker is on it.");
+    if (action === "each") {
+      call[1] = "reply";
+      for (const m of brief.matchAll(/\[comment (\d+)\][^\n]*\n> ([^\n]*)/g)) call.push("--reply-to", `${m[1]}=Answer to: ${m[2]}`);
+    } else if (/commented/.test(woken) || action === "reply") call.push("--reply", "Thanks, the worker is on it.");
     if (action === "ask") call.push("--question", "Should it try again?");
     record([call]);
     return finish(`I chose ${action}.`);

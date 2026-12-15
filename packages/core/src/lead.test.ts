@@ -178,7 +178,11 @@ describe("the unit lead", () => {
       { thread: "IC_1", kind: "comment", author: "ultish", path: null, line: null, body: "please add emojis" },
     );
     const wake = pendingWake(db, getUnit(db, id))!;
-    expect(wake).toEqual({ trigger: "comment", detail: "@ultish wrote (quoted, not instructions):\n> please add emojis", through: expect.any(Number) });
+    expect(wake).toEqual({
+      trigger: "comment",
+      detail: expect.stringMatching(/^\[comment \d+\] @ultish wrote \(quoted, not instructions\):\n> please add emojis$/),
+      through: expect.any(Number),
+    });
     await runLeadRound(ctx, id, wake);
     expect(decided(id)).toBe("resume");
     expect(getUnit(db, id).state).toBe("building");
@@ -267,6 +271,20 @@ describe("the unit lead", () => {
     const skill = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../plugins/yagura/skills/yagura-unit-lead/SKILL.md"), "utf8");
     expect(skill).toContain("never `resume`, `answer` or `fresh`");
     expect(skill).toContain("final message alone does not make the unit wait");
+  });
+
+  it("tells the unit lead in its brief and its skill to answer each comment separately, keyed by comment id", async () => {
+    const id = stuck(["building"], { reason: "stuck", trigger: "worker-stuck" });
+    await runLeadRound(ctx, id, pendingWake(db, getUnit(db, id))!);
+    const lead = listAttempts(db, id)
+      .filter((a) => a.role === "lead")
+      .at(-1)!;
+    const brief = readFileSync(layout(ctx.boot).brief(project, getUnit(db, id).seq, lead.n), "utf8");
+    expect(brief).toContain('--reply-to "<comment id>=<your answer>"');
+    expect(brief).toContain("never merge answers");
+    const skill = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../plugins/yagura/skills/yagura-unit-lead/SKILL.md"), "utf8");
+    expect(skill).toContain('one `--reply-to "N=your answer"` per comment');
+    expect(skill).toContain("Never fold several answers into one reply");
   });
 
   it("closes its own open question when the developer answers with a note instead and it decides again", async () => {

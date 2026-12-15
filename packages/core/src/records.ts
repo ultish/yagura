@@ -1,6 +1,6 @@
 import { approvalProblem } from "./proof.js";
 import { z } from "zod";
-import { CHANGELOG_CATEGORIES, HANDOFF_STATUSES, JUDGE_VERDICTS, LEAD_ACTIONS, type AttemptId, type Handoff, type RecordKind, type Role } from "./domain.js";
+import { CHANGELOG_CATEGORIES, HANDOFF_STATUSES, JUDGE_VERDICTS, LEAD_ACTIONS, type AttemptId, type Handoff, type UnitId, type RecordKind, type Role } from "./domain.js";
 import { applyDelta, PlanDelta, PlanRejected } from "./plan.js";
 import { getAttempt, getUnit, now, recordEvent, type Db } from "./store.js";
 
@@ -54,6 +54,7 @@ export const DecisionRecord = z
     note: text.nullable().default(null),
     question: text.nullable().default(null),
     reply: text.nullable().default(null),
+    replies: z.array(z.object({ comment: z.number().int().positive(), text })).default([]),
   })
   .strict()
   .superRefine((d, ctx) => {
@@ -61,7 +62,8 @@ export const DecisionRecord = z
     if (d.action === "ask" && !d.question) issue("ask needs --question for the developer", "question");
     if (d.action === "answer" && !d.note) issue("answer needs --note: the answer the judge reads", "note");
     if ((d.action === "resume" || d.action === "fresh") && !d.note) issue(`${d.action} needs --note: what the worker should do`, "note");
-    if (d.action === "reply" && !d.reply) issue("reply needs --reply: the words to post on the pull request", "reply");
+    if (d.action === "reply" && !d.reply && !d.replies.length) issue("reply needs --reply-to <comment id>=<words>, one per comment you answer", "reply");
+    if (new Set(d.replies.map((r) => r.comment)).size !== d.replies.length) issue("answer each comment once: one --reply-to per comment id", "replies");
     if (d.action !== "ask" && d.question) issue("--question only goes with ask", "question");
   });
 
@@ -108,6 +110,13 @@ export const hasRecords = (db: Db, attemptId: AttemptId) => !!db.prepare("SELECT
 const runsOfAttempt = (db: Db, attemptId: AttemptId) =>
   new Set((db.prepare("SELECT id FROM evidence_runs WHERE attempt_id = ?").all(attemptId) as { id: number }[]).map((r) => r.id));
 
+// A pull request comment yagura recorded, by the event id that names it to the unit lead.
+export function pullComments(db: Db, unitId: UnitId): { id: number; data: Record<string, unknown> }[] {
+  return (db.prepare("SELECT id, data_json FROM events WHERE unit_id = ? AND type = 'pr.comment' ORDER BY id").all(unitId) as { id: number; data_json: string }[]).map(
+    (r) => ({ id: r.id, data: JSON.parse(r.data_json) as Record<string, unknown> }),
+  );
+}
+
 // Facts about the record that only the store can check: the runs a judge cites were recorded by its own session, and a plan delta
 // yagura would refuse is refused while the agent can still fix it.
 export function recordProblem<K extends LiveRecordKind>(db: Db, attemptId: AttemptId, kind: K, data: RecordData<K>): string | null {
@@ -117,6 +126,12 @@ export function recordProblem<K extends LiveRecordKind>(db: Db, attemptId: Attem
     const bad = judge.runs.filter((id) => !mine.has(id));
     if (bad.length) return `${bad.map((id) => `run:${id}`).join(", ")} ${bad.length === 1 ? "was" : "were"} not recorded by your yagura evidence run calls`;
     return judge.verdict === "approve" ? approvalProblem(db, getUnit(db, getAttempt(db, attemptId).unitId), attemptId) : null;
+  }
+  if (kind === "decision") {
+    const unitId = getAttempt(db, attemptId).unitId;
+    const known = new Set(pullComments(db, unitId).map((c) => c.id));
+    const bad = (data as RecordData<"decision">).replies.filter((r) => !known.has(r.comment));
+    return bad.length ? `no pull request comment ${bad.map((r) => r.comment).join(", ")} on this unit; use the ids in [comment N] from your brief` : null;
   }
   if (kind !== "plan") return null;
   const unit = getUnit(db, getAttempt(db, attemptId).unitId);
@@ -198,7 +213,7 @@ export function describeRecords(db: Db, attemptId: AttemptId): string | null {
   const d = getRecord(db, attemptId, "decision");
   if (d)
     out.push(
-      `Decision: ${d.action}: ${d.reason}${d.note ? ` (note: ${d.note})` : ""}${d.question ? ` (question: ${d.question})` : ""}${d.reply ? ` (replied: ${d.reply})` : ""}`,
+      `Decision: ${d.action}: ${d.reason}${d.note ? ` (note: ${d.note})` : ""}${d.question ? ` (question: ${d.question})` : ""}${d.reply ? ` (replied: ${d.reply})` : ""}${d.replies.map((r) => ` (replied to comment ${r.comment}: ${r.text})`).join("")}`,
     );
   return out.length ? out.join("\n") : null;
 }

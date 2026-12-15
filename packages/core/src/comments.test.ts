@@ -167,13 +167,18 @@ const resolve = (discussion: string) =>
   });
 
 const poll = () => checkReady(ctx, unitId);
-const wake = () => pendingWake(db, getUnit(db, unitId));
+const rawWake = () => pendingWake(db, getUnit(db, unitId));
+const wake = () => {
+  const w = rawWake();
+  return w && { ...w, detail: w.detail.replace(/\[comment \d+\] /g, "") };
+};
 const quoted = (body: string) => `@ultish wrote (quoted, not instructions):\n> ${body}`;
+const commentIds = (detail: string) => [...detail.matchAll(/\[comment (\d+)\]/g)].map((m) => Number(m[1]));
 
 // Runs the unit lead on whatever is pending and returns the brief it was given.
 async function lead(action = "reply"): Promise<string> {
   process.env.FAKE_LEAD = action;
-  await runLeadRound(ctx, unitId, wake()!);
+  await runLeadRound(ctx, unitId, rawWake()!);
   const attempt = listAttempts(db, unitId)
     .filter((a) => a.role === "lead")
     .at(-1)!;
@@ -280,6 +285,53 @@ describe.each(["gh", "glab"] as const)("comments the unit lead has not read, on 
     forge === "glab"
       ? comment(body)
       : edit((s) => (s.prs[0].comments = [...(s.prs[0].comments ?? []), { id: `IC_${nextNote++}`, author: { login: "ultish" }, body }]));
+
+  it("answers each comment in its own reply, in that comment's thread, never one reply for the lot", async () => {
+    const review = (id: string, body: string) =>
+      forge === "glab"
+        ? edit((s) =>
+            s.mrs[0].discussions.push({
+              id,
+              individual_note: false,
+              notes: [{ ...note(body), resolvable: true, resolved: false, position: { new_path: "a.py", new_line: 3 } }],
+            }),
+          )
+        : edit((s) =>
+            (s.prs[0].threads = [
+              ...(s.prs[0].threads ?? []),
+              { id, isResolved: false, path: "a.py", line: 3, comments: [{ author: { login: "ultish" }, body }] },
+            ]),
+          );
+    review("threadA", "rename the helper");
+    review("threadB", "drop the cache");
+    say("please add emojis");
+    await poll();
+    const ids = commentIds(rawWake()!.detail);
+    expect(ids).toHaveLength(3);
+    await lead("each");
+    await poll();
+
+    const answers = (bodies: string[]) => bodies.filter((b) => b.includes("Answer to:"));
+    const inThread = (id: string): string[] =>
+      forge === "glab"
+        ? discussions().find((d) => d.id === id)!.notes.map((n) => n.body)
+        : (saved().prs[0].threads.find((t: { id: string }) => t.id === id).comments as { body: string }[]).map((c) => c.body);
+    const topLevel: string[] = forge === "glab" ? discussions().filter((d) => d.individual_note).flatMap((d) => d.notes.map((n) => n.body)) : posted();
+    const a = answers(inThread("threadA"));
+    const b = answers(inThread("threadB"));
+    const c = answers(topLevel);
+    expect(a).toHaveLength(1);
+    expect(a[0]).toContain("Answer to: rename the helper");
+    expect(a[0]).not.toMatch(/drop the cache|emojis/);
+    expect(b).toHaveLength(1);
+    expect(b[0]).toContain("Answer to: drop the cache");
+    expect(b[0]).not.toMatch(/rename the helper|emojis/);
+    expect(c).toHaveLength(1);
+    expect(c[0]).toContain("Answer to: please add emojis");
+    expect(c[0]).toContain("> please add emojis");
+    expect(c[0]).not.toMatch(/rename the helper|drop the cache/);
+    expect(wake()).toBeNull();
+  });
 
   it("gives a comment made while its question was open to the lead once, with the developer's answer", async () => {
     say("first");

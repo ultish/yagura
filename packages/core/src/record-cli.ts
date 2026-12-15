@@ -31,6 +31,7 @@ const OPTIONS = {
   reason: { type: "string" },
   question: { type: "string" },
   reply: { type: "string" },
+  "reply-to": { type: "string", multiple: true },
   file: { type: "string" },
   json: { type: "string" },
   hook: { type: "boolean" },
@@ -66,8 +67,15 @@ function build(db: Db, attemptId: AttemptId, command: Exclude<RecordCommand, "ch
       if (typeof runs === "string") return { problem: runs };
       return { key: "", data: { verdict: pos[0], runs, findings: v.finding ?? [], stalePages: v["stale-page"] ?? [], question: v.question ?? null } };
     }
-    case "decide":
-      return { key: "", data: { action: pos[0], reason: v.reason, note: one(v.note), question: v.question ?? null, reply: v.reply ?? null } };
+    case "decide": {
+      const replies: { comment: number; text: string }[] = [];
+      for (const r of v["reply-to"] ?? []) {
+        const m = /^\s*(?:comment\s*)?(\d+)\s*=([\s\S]*)$/.exec(r);
+        if (!m) return { problem: `--reply-to takes <comment id>=<your reply>, like 12="Fixed in the next round", not "${r}"` };
+        replies.push({ comment: Number(m[1]), text: m[2]! });
+      }
+      return { key: "", data: { action: pos[0], reason: v.reason, note: one(v.note), question: v.question ?? null, reply: v.reply ?? null, replies } };
+    }
     case "plan": {
       if (!v.file && !v.json) return { problem: "give the plan delta as a JSON file (--file <path>, or --file - for stdin) or inline (--json '<delta>')" };
       const raw = v.json ?? (v.file === "-" ? stdin() : existsSync(v.file!) ? readFileSync(v.file!, "utf8") : null);
