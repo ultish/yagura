@@ -63,6 +63,7 @@ const summary = (id: string): ProjectSummary =>
     openGates: 0,
     blocked: 0,
     lastLanded: null,
+    lastActivityAt: "2026-09-27T00:00:00Z",
     summary: null,
     costUsd: 0,
     budgetUsd: null,
