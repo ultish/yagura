@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import {
+  contextWindow,
   listValues,
   PRESETS,
   isBuild,
@@ -184,6 +185,7 @@ export function attemptDetail(db: Db, paths: { brief: string; handoff: string; l
     unit: unitView(db, unit),
     project: { id: project.id, state: project.state },
     timeboxSeconds: unit.timeboxSeconds,
+    contextWindow: contextWindow(attempt.model, resolveSetting(db, "model.context_windows", { projectId: project.id, repoId: unit.repoId ?? undefined }).value),
     brief: read(paths.brief),
     handoff: read(paths.handoff),
     leftovers: read(paths.leftovers),
