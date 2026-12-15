@@ -4,7 +4,7 @@ import { SETTING_DOCS, SETTING_GROUPS } from "./settings-docs.js";
 import { openStore, addRepo } from "./store.js";
 import { setSetting } from "./config.js";
 import type { RepoId } from "./domain.js";
-import { parseContextWindow, contextWindow } from "./resume.js";
+import { parseContextWindow, contextWindow } from "./context-window.js";
 
 const keys = Object.keys(SETTINGS) as SettingKey[];
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Attempt, AttemptId } from "./domain.js";
-import { chooseResume, contextWindow } from "./resume.js";
+import { chooseResume } from "./resume.js";
+import { contextWindow } from "./context-window.js";
 
 const attempt = (n: number, over: Partial<Attempt> = {}): Attempt =>
   ({
