@@ -213,7 +213,7 @@ const ACTIONS: Record<(typeof LEAD_ACTIONS)[number], string> = {
 export const LEAD_REPORT = recordInstructions(
   ["decide"],
   [
-    "- One decision per wake. Add --reply-to \"<comment id>=<your answer>\" to any action to answer a pull request comment; it is signed as the unit lead and posted in that comment's thread.",
+    '- One decision per wake. Add --reply-to "<comment id>=<your answer>" to any action to answer a pull request comment; it is signed as the unit lead and posted in that comment\'s thread.',
     "- Each comment in your brief starts with [comment N]. Answer every comment you answer with its own --reply-to, keyed by that N, and put only that comment's answer in it; never merge answers. --reply is only for a post that answers no particular comment.",
     "- A change to what the unit must do (its acceptance) needs the developer: use ask.",
     "- When the unit cannot continue until something only the developer can do by hand (deploy schemas, run a migration, change infrastructure, flip a setting) is done, use ask with that step as the --question, never resume, answer or fresh: they start a worker. Telling the developer in your final message does not make the unit wait.",

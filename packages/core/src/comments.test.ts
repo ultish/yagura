@@ -296,11 +296,12 @@ describe.each(["gh", "glab"] as const)("comments the unit lead has not read, on 
               notes: [{ ...note(body), resolvable: true, resolved: false, position: { new_path: "a.py", new_line: 3 } }],
             }),
           )
-        : edit((s) =>
-            (s.prs[0].threads = [
-              ...(s.prs[0].threads ?? []),
-              { id, isResolved: false, path: "a.py", line: 3, comments: [{ author: { login: "ultish" }, body }] },
-            ]),
+        : edit(
+            (s) =>
+              (s.prs[0].threads = [
+                ...(s.prs[0].threads ?? []),
+                { id, isResolved: false, path: "a.py", line: 3, comments: [{ author: { login: "ultish" }, body }] },
+              ]),
           );
     review("threadA", "rename the helper");
     review("threadB", "drop the cache");
@@ -314,9 +315,16 @@ describe.each(["gh", "glab"] as const)("comments the unit lead has not read, on 
     const answers = (bodies: string[]) => bodies.filter((b) => b.includes("Answer to:"));
     const inThread = (id: string): string[] =>
       forge === "glab"
-        ? discussions().find((d) => d.id === id)!.notes.map((n) => n.body)
+        ? discussions()
+            .find((d) => d.id === id)!
+            .notes.map((n) => n.body)
         : (saved().prs[0].threads.find((t: { id: string }) => t.id === id).comments as { body: string }[]).map((c) => c.body);
-    const topLevel: string[] = forge === "glab" ? discussions().filter((d) => d.individual_note).flatMap((d) => d.notes.map((n) => n.body)) : posted();
+    const topLevel: string[] =
+      forge === "glab"
+        ? discussions()
+            .filter((d) => d.individual_note)
+            .flatMap((d) => d.notes.map((n) => n.body))
+        : posted();
     const a = answers(inThread("threadA"));
     const b = answers(inThread("threadB"));
     const c = answers(topLevel);

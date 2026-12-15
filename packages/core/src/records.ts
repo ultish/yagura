@@ -1,6 +1,16 @@
 import { approvalProblem } from "./proof.js";
 import { z } from "zod";
-import { CHANGELOG_CATEGORIES, HANDOFF_STATUSES, JUDGE_VERDICTS, LEAD_ACTIONS, type AttemptId, type Handoff, type UnitId, type RecordKind, type Role } from "./domain.js";
+import {
+  CHANGELOG_CATEGORIES,
+  HANDOFF_STATUSES,
+  JUDGE_VERDICTS,
+  LEAD_ACTIONS,
+  type AttemptId,
+  type Handoff,
+  type UnitId,
+  type RecordKind,
+  type Role,
+} from "./domain.js";
 import { applyDelta, PlanDelta, PlanRejected } from "./plan.js";
 import { getAttempt, getUnit, now, recordEvent, type Db } from "./store.js";
 
@@ -112,9 +122,9 @@ const runsOfAttempt = (db: Db, attemptId: AttemptId) =>
 
 // A pull request comment yagura recorded, by the event id that names it to the unit lead.
 export function pullComments(db: Db, unitId: UnitId): { id: number; data: Record<string, unknown> }[] {
-  return (db.prepare("SELECT id, data_json FROM events WHERE unit_id = ? AND type = 'pr.comment' ORDER BY id").all(unitId) as { id: number; data_json: string }[]).map(
-    (r) => ({ id: r.id, data: JSON.parse(r.data_json) as Record<string, unknown> }),
-  );
+  return (
+    db.prepare("SELECT id, data_json FROM events WHERE unit_id = ? AND type = 'pr.comment' ORDER BY id").all(unitId) as { id: number; data_json: string }[]
+  ).map((r) => ({ id: r.id, data: JSON.parse(r.data_json) as Record<string, unknown> }));
 }
 
 // Facts about the record that only the store can check: the runs a judge cites were recorded by its own session, and a plan delta
