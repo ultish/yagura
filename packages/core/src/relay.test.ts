@@ -31,7 +31,7 @@ beforeEach(async () => {
   mirror = join(root, "mirror.git");
   await ensureMirror(forge, mirror);
   installRelay(mirror);
-  await createUnitBranch(mirror, branch, "main");
+  await createUnitBranch(mirror, "r", branch, "main");
   checkout = join(root, "u1");
   await checkoutUnit(mirror, checkout, branch);
   writeFileSync(join(checkout, "greet.py"), "def greet(): return 'hello'\n");

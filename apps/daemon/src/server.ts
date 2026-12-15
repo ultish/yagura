@@ -3,6 +3,7 @@ import { extname, join, normalize } from "node:path";
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import {
+  changeTargets,
   NoteRefused,
   addDeveloperNote,
   askLead,
@@ -799,10 +800,17 @@ export function createApp(opts: ServerOptions): Hono {
   // The project's own choices that are not tunable settings: how it merges, where it runs, whether it ever closes, and the issues it answers.
   app.post("/api/projects/:id/options", async (c) => {
     const id = c.req.param("id") as ProjectId;
-    const b = (await c.req.json()) as { merge?: string; environmentId?: string | null; standing?: boolean; refs?: string[] };
+    const b = (await c.req.json()) as {
+      merge?: string;
+      environmentId?: string | null;
+      standing?: boolean;
+      refs?: string[];
+      targets?: Record<string, string | null>;
+    };
     getProject(db, id);
     if (b.merge !== undefined && b.merge !== "auto" && b.merge !== "human") return c.json({ error: "merge must be auto or human" }, 400);
     try {
+      await changeTargets(db, id, b.targets ?? {});
       if (b.merge !== undefined) setMergePolicy(db, id, b.merge);
       if (b.environmentId !== undefined) setProjectEnvironment(db, id, (b.environmentId || null) as EnvironmentId | null);
       if (b.standing !== undefined) setProjectStanding(db, id, b.standing);

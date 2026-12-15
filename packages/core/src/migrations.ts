@@ -152,6 +152,19 @@ DROP TABLE disagreements;
 ALTER TABLE disagreements_next RENAME TO disagreements;
 CREATE INDEX disagreements_unit ON disagreements (unit_id);`,
   },
+  // The branch a project's work in a repo starts from and lands on; null means the repo's default branch. A unit that had already started
+  // keeps the branch it began from, so it is written onto it, as every later start does. Reverts on those branches are scanned from their own cursor.
+  {
+    version: 17,
+    sql: `ALTER TABLE project_repos ADD COLUMN target TEXT;
+UPDATE units SET base = (SELECT default_branch FROM repos WHERE repos.id = units.repo_id) WHERE base IS NULL AND branch IS NOT NULL;
+CREATE TABLE branch_revert_scans (
+  repo_id TEXT NOT NULL REFERENCES repos (id),
+  branch TEXT NOT NULL,
+  sha TEXT NOT NULL,
+  PRIMARY KEY (repo_id, branch)
+);`,
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1)?.version ?? 1;

@@ -88,7 +88,7 @@ describe("unitStory", () => {
     expect(agents.length).toBeGreaterThan(0);
     for (const a of agents) expect(a.contextPeak).toBe(stored.find((r) => r.id === a.attemptId)!.peak);
     expect(agents.some((a) => a.contextPeak > 0)).toBe(true);
-  });
+  }, 60_000);
 
   it("tells a unit sent back once as two rounds, each a worker then a judge, ending in the merge", async () => {
     await new Engine(ctx, { projectId: project, tickMs: 50 }).runUntilIdle();

@@ -2,11 +2,11 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import type { Bootstrap } from "./config.js";
-import type { Forge, Repo, RepoId, Sha } from "./domain.js";
-import { ensureMirror, git } from "./git.js";
+import type { Forge, Repo, RepoId, Sha, ProjectId } from "./domain.js";
+import { ensureMirror, git, NoSuchBranch } from "./git.js";
 import { layout } from "./paths.js";
 import { chooseRoute } from "./route.js";
-import { addRepo, type Db } from "./store.js";
+import { addRepo, type Db, projectRepos, setProjectTarget } from "./store.js";
 
 export const REPO_ID = /^[a-z][a-z0-9-]{1,39}$/;
 
@@ -63,6 +63,28 @@ async function refuseWorkingCopy(url: string): Promise<void> {
   if ((await git(["rev-parse", "--is-bare-repository"], { cwd: url }).catch(() => "true")) === "true") return;
   const origin = await git(["remote", "get-url", "origin"], { cwd: url }).catch(() => "");
   throw new RepoUnusable(`${url} is a working copy; give the repo's git URL instead${origin ? ` (its origin is ${origin})` : ""}`);
+}
+
+export async function requireBranch(repoId: string, url: string, branch: string): Promise<void> {
+  const out = await git(["ls-remote", url, `refs/heads/${branch}`]).catch((e: unknown) => {
+    const detail = (e as { stderr?: string }).stderr?.trim().split("\n").pop() ?? (e instanceof Error ? e.message : String(e));
+    throw new RepoUnusable(`cannot read ${url} as a git repo: ${detail}`);
+  });
+  if (!out.split("\n").some((line) => line.split("\t")[1] === `refs/heads/${branch}`)) throw new NoSuchBranch(repoId, branch);
+}
+
+// Every branch is asked for before anything is saved, so one refused leaves all of them as they were.
+export async function changeTargets(db: Db, projectId: ProjectId, targets: Record<string, string | null>): Promise<void> {
+  const repos = projectRepos(db, projectId);
+  const changes: [RepoId, string | null][] = [];
+  for (const [id, branch] of Object.entries(targets)) {
+    const repo = repos.find((r) => r.id === id);
+    if (!repo) throw new RepoUnusable(`${projectId} does not use ${id}`);
+    const to = branch?.trim() || null;
+    if (to) await requireBranch(repo.id, repo.url, to);
+    changes.push([repo.id, to]);
+  }
+  for (const [repoId, to] of changes) setProjectTarget(db, projectId, repoId, to);
 }
 
 export async function inspectRepo(source: string, mirror?: string): Promise<RepoInspection> {

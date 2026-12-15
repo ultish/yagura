@@ -6,7 +6,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { attemptRecorder, runAgentSession, stopRequested, write, type RunContext } from "./agent.js";
 import { closesIssues, commitSubject, pullRequestBody } from "./audit.js";
-import { WORKER_REPORT, renderBrief } from "./brief.js";
+import { WORKER_REPORT, renderBrief, targetNotes } from "./brief.js";
 import { notesForBrief } from "./notes.js";
 import { checkoutUnit, commitBaseMerge, createUnitBranch, mergeWithBase, publishBranch, pushCheckout, syncCheckout, unitBranch } from "./branch.js";
 import { resolveSetting } from "./config.js";
@@ -18,7 +18,7 @@ import { environmentSection } from "./actions.js";
 import { builtBefore, unitEnv } from "./publish.js";
 import { classifyFailure, ensureRecorded, savedHandoff, sessionReport, syntheticFailureHandoff } from "./finish.js";
 import { forgeFor, getMergeRequest, saveMergeRequest } from "./forge.js";
-import { addDetachedWorktree, discardLeftovers, ensureMirror, git, headSha, resolveRef } from "./git.js";
+import { addDetachedWorktree, discardLeftovers, ensureMirror, git, headSha, remoteBranch, resolveRef } from "./git.js";
 import { layout } from "./paths.js";
 import { describeRecords } from "./records.js";
 import { installRelay, PUSH_BRANCH_VAR } from "./relay.js";
@@ -39,6 +39,9 @@ import {
   setApprovedSha,
   setUnitBranch,
   setUnitProof,
+  targetBranch,
+  projectRepos,
+  unitBase,
   transitionUnit,
   updateAttempt,
   type Db,
@@ -54,8 +57,9 @@ async function referenceCheckouts(ctx: RunContext, projectId: ProjectId, seq: nu
   for (const id of repoIds) {
     const ref = getRepo(ctx.db, id as RepoId);
     const mirror = layout(ctx.boot).mirror(ref.id);
-    await ensureMirror(ref.url, mirror);
-    const sha = await resolveRef(mirror, `origin/${ref.defaultBranch}`);
+    const branch = targetBranch(ctx.db, projectId, ref.id);
+    await ensureMirror(ref.url, mirror, branch);
+    const sha = await remoteBranch(mirror, ref.id, branch);
     const path = `${layout(ctx.boot).worktree(ref.id, projectId, seq, n)}.reference`;
     if (!existsSync(path)) {
       mkdirSync(dirname(path), { recursive: true });
@@ -82,8 +86,6 @@ function handedOffThisRound(db: Db, unitId: UnitId): Attempt | null {
   return last && last.state === "handed_off" && (last.startedAt ?? "") >= since ? last : null;
 }
 
-const baseOf = (db: Db, unit: Unit) => unit.base ?? getRepo(db, unit.repoId!).defaultBranch;
-
 // One worker round of a building unit, then what yagura does with its hand-off. Run again after a crash, it picks up where it stopped.
 export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<void> {
   const { db, boot } = ctx;
@@ -103,12 +105,12 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
   const paths = layout(boot);
 
   const mirror = paths.mirror(repo.id);
-  await ensureMirror(repo.url, mirror);
+  const base = unitBase(db, unit);
+  await ensureMirror(repo.url, mirror, base);
   installRelay(mirror);
-  const base = baseOf(db, unit);
   const branch = unitBranch(setting("git.branch_prefix"), project.id, unit.seq);
-  const start = await createUnitBranch(mirror, branch, base);
-  setUnitBranch(db, unit.id, branch);
+  const start = await createUnitBranch(mirror, repo.id, branch, base);
+  setUnitBranch(db, unit.id, branch, base);
   const checkout = paths.checkout(repo.id, project.id, unit.seq);
   if (existsSync(checkout)) await syncCheckout(checkout, branch);
   else {
@@ -143,6 +145,7 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
     goal: unit.goal,
     repo: { id: repo.id, worktree: checkout, branch, baseSha: start },
     context: [
+      ...targetNotes({ repo, branch: base }, projectRepos(db, project.id)),
       ...unit.context,
       ...unit.notes.map((n) => `Note: ${n}`),
       ...builds.map(
@@ -333,15 +336,15 @@ async function afterHandoff(ctx: RunContext, unit: Unit, attempt: Attempt): Prom
   const repo = getRepo(db, unit.repoId!);
   const mirror = layout(boot).mirror(repo.id);
   const branch = unit.branch!;
-  const base = baseOf(db, unit);
+  const base = unitBase(db, unit);
   const setting = <K extends Parameters<typeof resolveSetting>[1]>(k: K) => resolveSetting(db, k, { projectId: project.id, repoId: repo.id }).value;
   const refused = await pushCheckout(attempt.worktreePath!, branch);
   if (refused) return transitionUnit(db, unit.id, "stuck", { attempt: attempt.n, reason: `yagura could not push the branch: ${refused}` });
   await publishBranch(mirror, branch);
 
-  await ensureMirror(repo.url, mirror);
+  await ensureMirror(repo.url, mirror, base);
   let head = await resolveRef(mirror, `refs/heads/${branch}`);
-  const baseSha = await resolveRef(mirror, `refs/remotes/origin/${base}`);
+  const baseSha = await remoteBranch(mirror, repo.id, base);
   const own = await git(["merge-base", "--is-ancestor", head, baseSha], { gitDir: mirror }).then(
     () => false,
     () => true,
@@ -377,7 +380,7 @@ export async function openOrUpdateDraft(ctx: RunContext, unit: Unit, head: Sha, 
   if (isDropped(db, unit.id)) return;
   const body = pullRequestBody(db, project, unit, resolveSetting(db, "yagura.url").value);
   const existing = getMergeRequest(db, unit.id);
-  const pr = existing ?? (await forge.openDraft({ branch: unit.branch!, base: baseOf(db, unit), title: commitSubject(unit.title), body }));
+  const pr = existing ?? (await forge.openDraft({ branch: unit.branch!, base: unitBase(db, unit), title: commitSubject(unit.title), body }));
   if (existing) await forge.updateBody(existing.number, body);
   else recordEvent(db, "pr.opened", { projectId: project.id, unitId: unit.id }, { number: pr.number, url: pr.url, closes: closesIssues(unit) });
   saveMergeRequest(db, {
