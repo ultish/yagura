@@ -45,6 +45,12 @@ import {
   setProjectStanding,
   traceUnit,
   listGates,
+  listProjects,
+  listRepos,
+  projectRepos,
+  submitUnits,
+  SubmitInvalid,
+  PlanRejected,
   setAndon,
   setMergePolicy,
   renameUnit,
@@ -158,6 +164,8 @@ const USAGE = `yagura — agent orchestration
                   [--after <project>...] [--phase-gate] [--merge auto|human] [--env <id>]
   yagura unit add <project> --repo <id> [--title <text>] --goal <text> --accept <text>...
                   [--context <text>...] [--base <branch>] [--after <unit#|project/U3>...] [--playbook <name>] [--timebox <seconds>] [--issue <ref>...] [--tag <tag>]
+  yagura submit <file.json | ->           add units to existing projects from JSON: [{"project": "<id>", "units": [{"key", "repo", "title", "goal", "acceptance": [...], "after": [...]}]}]; nothing is added if any unit is refused
+  yagura show                              with no project: every project (state, repos, goal) and every registered repo
   yagura repo set <id> [--url <url>] [--forge gh|glab | --land push]   a new url gets the repo's history copied to it first, and is refused while units build or when it has history of its own; gh and glab merge through pull/merge requests (forge.repo names the repo on the forge)
   yagura env add <id> --provider local-process|kube-namespace [--capacity 1] [--name <text>]
                [--context <kube context>] [--pool <ns,ns>] [--base-url http://{namespace}.apps]
@@ -729,6 +737,20 @@ async function main() {
       console.log(values.clear ? `andon cleared on ${projectId}` : `andon raised on ${projectId}: ${values.reason}`);
       return;
     }
+    case "submit": {
+      const [source] = rest;
+      if (!source) fail(USAGE);
+      let added;
+      try {
+        added = submitUnits(db, JSON.parse(readFileSync(source === "-" ? 0 : source!.replace(/^~(?=\/|$)/, homedir()), "utf8")));
+      } catch (e) {
+        if (e instanceof SyntaxError) fail(`${source} is not JSON: ${e.message}`);
+        if (e instanceof SubmitInvalid || e instanceof PlanRejected) fail(e.message);
+        throw e;
+      }
+      for (const [project, units] of Object.entries(added)) console.log(`${project}: added ${units.join(", ")}`);
+      return;
+    }
     case "import": {
       const [source] = rest;
       if (!source) fail(USAGE);
@@ -978,7 +1000,22 @@ async function main() {
     }
     case "show": {
       const [projectId, seq] = rest;
-      if (!projectId) fail(USAGE);
+      if (!projectId) {
+        for (const p of listProjects(db))
+          console.log(
+            `${p.id} [${p.state}] repos: ${projectRepos(db, p.id)
+              .map((r) => r.id)
+              .join(", ")}\n  ${p.goal}`,
+          );
+        console.log(
+          `repos: ${
+            listRepos(db)
+              .map((r) => `${r.id} (${r.url})`)
+              .join(", ") || "none"
+          }`,
+        );
+        return;
+      }
       const project = getProject(db, projectId as ProjectId);
       if (!seq) {
         const costs = new Map(
