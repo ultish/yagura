@@ -54,11 +54,33 @@ describe("the talk page scrolls inside its panes, each with a visible scrollbar"
     expect(hiding.map((r) => r.selectorText)).toEqual([]);
   });
 
-  it.each(FACTS)("%s keeps its scrollbar hidden inside the page", (cls) => {
+  it.each(FACTS)("%s scrolls on its own with a visible scrollbar", (cls) => {
     const css = getComputedStyle(mount(cls));
     expect(css.overflowX).toBe("hidden");
     expect(css.overflowY).toBe("auto");
-    expect(css.getPropertyValue("scrollbar-width")).toBe("none");
+    expect(css.getPropertyValue("scrollbar-width")).not.toBe("none");
+  });
+
+  it("no rule hides the scrollbar of the unit facts panel", () => {
+    const hiding = rules().filter(
+      (r) =>
+        r.selectorText.includes("unit-facts") &&
+        (r.style.getPropertyValue("scrollbar-width") === "none" || (r.selectorText.includes("::-webkit-scrollbar") && r.style.display === "none")),
+    );
+    expect(hiding.map((r) => r.selectorText)).toEqual([]);
+  });
+
+  it("the unit page is capped by --page-max-wide in px, centred, and wider than --page-max", () => {
+    const main = document.createElement("main");
+    main.className = "story";
+    document.body.append(main);
+    const css = getComputedStyle(main);
+    expect(css.maxWidth).toBe("var(--page-max-wide)");
+    expect(`${css.marginLeft} ${css.marginRight} ${css.marginInline}`).toMatch(/auto/);
+    const root = rules().find((r) => r.selectorText === ":root" && r.style.getPropertyValue("--page-max-wide"));
+    const wide = root!.style.getPropertyValue("--page-max-wide").trim();
+    expect(wide).toMatch(/^\d+px$/);
+    expect(parseInt(wide)).toBeGreaterThan(1320);
   });
 
   it("the narrow toolbar is a plain flex child of main.talk, not sticky with an offset", () => {

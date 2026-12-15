@@ -36,6 +36,7 @@ export * from "./images.js";
 export * from "./threads.js";
 export * from "./spec.js";
 export * from "./proposal.js";
+export * from "./submit.js";
 export * from "./watchman.js";
 export * from "./report.js";
 export * from "./mentions.js";

@@ -83,6 +83,21 @@ const post = (path: string, body: unknown) =>
   app.request(path, { method: "POST", headers: { authorization: "Bearer secret", "content-type": "application/json" }, body: JSON.stringify(body) });
 
 describe("daemon API", () => {
+  it("reports each project's last activity as the newest event, unit change, or its creation", async () => {
+    addProject(db, { id: "quiet" as ProjectId, name: "Quiet", goal: "g", predicate: "done", repos: ["testbed" as RepoId] });
+    db.prepare("DELETE FROM events WHERE project_id = 'quiet'").run();
+    const read = async (id: string) =>
+      ((await (await get("/api/projects")).json()) as { project: { id: string; createdAt: string }; lastActivityAt: string }[]).find(
+        (p) => p.project.id === id,
+      )!;
+    const quiet = await read("quiet");
+    expect(quiet.lastActivityAt).toBe(quiet.project.createdAt);
+    db.prepare("INSERT INTO events (ts, type, project_id, data_json) VALUES ('2099-01-02T03:04:05.000Z', 'unit.state', 'quiet', '{}')").run();
+    expect((await read("quiet")).lastActivityAt).toBe("2099-01-02T03:04:05.000Z");
+    db.prepare("UPDATE units SET updated_at = '2099-06-01T00:00:00.000Z' WHERE project_id = ?").run(project);
+    expect((await read(project)).lastActivityAt).toBe("2099-06-01T00:00:00.000Z");
+  });
+
   it("lists each unit waiting on an unmerged unit of another project, until it merges", async () => {
     addProject(db, { id: "billing" as ProjectId, name: "Billing", goal: "bill", predicate: "done", repos: ["testbed" as RepoId] });
     const on = addUnit(db, { projectId: project, type: "work", repoId: "testbed" as RepoId, goal: "x", acceptance: ["a"], timeboxSeconds: 60, maxAttempts: 2 });

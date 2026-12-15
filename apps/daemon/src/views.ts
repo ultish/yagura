@@ -55,6 +55,18 @@ const runningAttempts = (db: Db, projectId: ProjectId, type?: string) =>
       .get(...(type ? [projectId, type] : [projectId])) as { n: number }
   ).n;
 
+function lastActivityAt(db: Db, projectId: ProjectId, createdAt: string): string {
+  const row = db
+    .prepare(
+      `SELECT MAX(t) AS t FROM (
+         SELECT MAX(ts) AS t FROM events WHERE project_id = ?
+         UNION ALL SELECT MAX(updated_at) FROM units WHERE project_id = ?
+       )`,
+    )
+    .get(projectId, projectId) as { t: string | null };
+  return row.t && row.t > createdAt ? row.t : createdAt;
+}
+
 export function projectSummary(db: Db, projectId: ProjectId) {
   const project = getProject(db, projectId);
   const units = listUnits(db, projectId);
@@ -71,6 +83,7 @@ export function projectSummary(db: Db, projectId: ProjectId) {
     blocked: counts.stuck ?? 0,
     lastLanded: lastLanded ? { seq: lastLanded.seq, sha: lastLanded.mergedSha, at: lastLanded.updatedAt } : null,
     summary: latestDelta(db, projectId)?.summary ?? null,
+    lastActivityAt: lastActivityAt(db, projectId, project.createdAt),
     costUsd: projectCost(db, projectId),
     budgetUsd: resolveSetting(db, "project.budget_usd", { projectId }).value,
     unitWaits: units.flatMap((u) =>

@@ -92,6 +92,7 @@ describe("the beacon diagram", () => {
     waiting: [],
     elsewhere: [],
     lastLanded: null,
+    lastActivityAt: "2026-09-27T00:00:00Z",
   } as unknown as ProjectDetail;
 
   it("links each unit label, each stage that goes somewhere, and each dependency line", () => {
@@ -118,6 +119,7 @@ describe("the beacon diagram's pulse", () => {
       waiting: [],
       elsewhere: [],
       lastLanded: null,
+      lastActivityAt: "2026-09-27T00:00:00Z",
     }) as unknown as ProjectDetail;
   const unit = (id: number, state: string, attempts: object[] = []) => ({ id, seq: id, type: "work", state, repoId: "r", title: `Unit ${id}`, attempts });
 
@@ -152,6 +154,7 @@ describe("the project page", () => {
       threads: [],
       skills: [],
       lastLanded: null,
+      lastActivityAt: "2026-09-27T00:00:00Z",
       maxInFlight: 1,
       costUsd: 0,
       budgetUsd: null,

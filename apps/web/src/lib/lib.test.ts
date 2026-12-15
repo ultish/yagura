@@ -259,7 +259,10 @@ describe("the unit page's status card and state graphic", () => {
   });
 });
 
-const summary = (id: string, over: Partial<ProjectSummary> & { state?: string; after?: string[]; closedAt?: string | null } = {}): ProjectSummary =>
+const summary = (
+  id: string,
+  over: Partial<ProjectSummary> & { state?: string; after?: string[]; closedAt?: string | null; created?: string } = {},
+): ProjectSummary =>
   ({
     project: {
       id,
@@ -267,7 +270,7 @@ const summary = (id: string, over: Partial<ProjectSummary> & { state?: string; a
       after: over.after ?? [],
       closedAt: over.closedAt ?? null,
       andonReason: null,
-      createdAt: `2026-09-2${id.length}`,
+      createdAt: over.created ?? `2026-09-2${id.length}`,
     },
     workCounts: {},
     running: 0,
@@ -278,6 +281,7 @@ const summary = (id: string, over: Partial<ProjectSummary> & { state?: string; a
     lastLanded: null,
     summary: null,
     unitWaits: [],
+    lastActivityAt: over.lastActivityAt ?? `2026-09-2${id.length}`,
     ...over,
   }) as ProjectSummary;
 
@@ -298,6 +302,26 @@ describe("layoutScene", () => {
       ["fresh", "closed", false, true],
     ]);
     expect(quiet).toBe(0);
+  });
+
+  it("orders towers within an urgency group by newest activity, falling back to createdAt on a tie", () => {
+    const at = (lastActivityAt: string) => ({ lastActivityAt });
+    const all = [
+      summary("old", at("2026-09-01T00:00:00Z")),
+      summary("new", at("2026-09-25T00:00:00Z")),
+      summary("mid", at("2026-09-10T00:00:00Z")),
+      summary("busyOld", { running: 1, ...at("2026-08-01T00:00:00Z") }),
+      summary("tieB", { ...at("2026-09-05T00:00:00Z"), created: "2026-01-02" }),
+      summary("tieA", { ...at("2026-09-05T00:00:00Z"), created: "2026-01-01" }),
+    ];
+    expect(layoutScene(all, NOW).towers.map((t) => t.s.project.id)).toEqual(["busyOld", "new", "mid", "tieA", "tieB", "old"]);
+  });
+
+  it("keeps the most recently active projects when cutting to six towers", () => {
+    const all = Array.from({ length: 8 }, (_, i) => summary(`p${i}`, { lastActivityAt: `2026-09-0${i + 1}T00:00:00Z` }));
+    const { towers, quiet } = layoutScene(all, NOW);
+    expect(towers.map((t) => t.s.project.id)).toEqual(["p7", "p6", "p5", "p4", "p3", "p2"]);
+    expect(quiet).toBe(2);
   });
 
   it("keeps six towers and counts the rest as quiet, never hiding urgent ones", () => {
