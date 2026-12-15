@@ -386,6 +386,14 @@ describe("daemon API", () => {
     expect(await (await get("/api/settings?project=orders")).json()).toMatchObject({ "project.max_in_flight": { value: 1, source: "project" } });
   });
 
+  it("dismisses a gate, which leaves the bell, and refuses to dismiss it twice", async () => {
+    const id = addGate(db, { projectId: "orders" as never, kind: "planner", question: "Postgres or SQLite?", options: [] });
+    expect(await (await post(`/api/gates/${id}/dismiss`, {})).json()).toMatchObject({ id, state: "cancelled" });
+    const inbox = (await (await get("/api/inbox")).json()) as { waiting: { gate?: { id: number } }[] };
+    expect(inbox.waiting.some((w) => w.gate?.id === id)).toBe(false);
+    expect((await post(`/api/gates/${id}/dismiss`, {})).status).toBe(400);
+  });
+
   it("sets, changes and clears a project's target branch per repo, refusing a branch the remote lacks", async () => {
     const work = mkdtempSync(join(tmpdir(), "yagura-target-api-"));
     await git(["init", "--quiet", "-b", "master"], { cwd: work });
