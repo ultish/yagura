@@ -50,10 +50,11 @@ export function generateStatus(db: Db, boot: Bootstrap, projectId: ProjectId, si
     (g) => `- gate ${g.id} (${g.kind}${g.unitId ? `, U${bySeq.get(g.unitId)}` : ""}): ${g.question} [${g.options.join(" | ")}]`,
   );
 
+  const gateQuestions = new Map(listGates(db, projectId).map((g) => [g.id, g.question]));
   const events = db
     .prepare(
       `SELECT id, type, unit_id, data_json FROM events WHERE project_id = ? AND id > ?
-       AND type IN ('unit.state', 'attempt.method_miss', 'plan.rejected', 'gate.answered', 'unit.note', 'lead.replan')
+       AND type IN ('unit.state', 'attempt.method_miss', 'plan.rejected', 'gate.answered', 'gate.cancelled', 'unit.note', 'lead.replan')
        ORDER BY id`,
     )
     .all(projectId, sinceEventId) as { id: number; type: string; unit_id: number | null; data_json: string }[];
@@ -69,6 +70,8 @@ export function generateStatus(db: Db, boot: Bootstrap, projectId: ProjectId, si
       if (e.type === "attempt.method_miss") return `- ${u} ${d.role} skipped required skills: ${(d.missing as string[]).join(", ")}`;
       if (e.type === "plan.rejected") return `- your previous plan delta was rejected: ${d.reason}`;
       if (e.type === "gate.answered") return `- gate ${d.gate} answered: ${d.answer}`;
+      if (e.type === "gate.cancelled")
+        return d.by === "developer" ? `- gate ${d.gate} dismissed by the developer without an answer: ${gateQuestions.get(Number(d.gate)) ?? d.kind}` : null;
       if (e.type === "unit.note") return `- ${u} note: ${d.note}`;
       if (e.type === "lead.replan") return `- ${u}'s unit lead asks you to change the plan: ${d.reason}${d.note ? `. ${d.note}` : ""}`;
       return null;

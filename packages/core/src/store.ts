@@ -126,13 +126,13 @@ export function transitionUnit(db: Db, unitId: UnitId, to: UnitState, data: Reco
   })();
 }
 
-export function cancelOpenGates(db: Db, unitId: UnitId, kinds: string[], reason: string): void {
+export function cancelOpenGates(db: Db, unitId: UnitId, kinds: string[] | "all", reason: string): void {
   const open = db.prepare("SELECT id, project_id, kind FROM gates WHERE unit_id = ? AND state = 'open'").all(unitId) as {
     id: number;
     project_id: ProjectId;
     kind: string;
   }[];
-  for (const g of open.filter((g) => kinds.includes(g.kind))) {
+  for (const g of open.filter((g) => kinds === "all" || kinds.includes(g.kind))) {
     db.prepare("UPDATE gates SET state = 'cancelled', resolved_at = ? WHERE id = ?").run(now(), g.id);
     recordEvent(db, "gate.cancelled", { projectId: g.project_id, unitId }, { gate: g.id, reason });
   }
@@ -808,6 +808,20 @@ export function answerGate(db: Db, id: number, answer: string): Gate {
   db.prepare("UPDATE gates SET state = 'answered', answer = ?, resolved_at = ? WHERE id = ?").run(answer, now(), id);
   recordEvent(db, "gate.answered", { projectId: gate.projectId, unitId: gate.unitId }, { gate: id, kind: gate.kind, answer });
   return { ...gate, state: "answered", answer };
+}
+
+// The developer clears a gate without answering it. What waited on the answer sees a dismissal, never an answer.
+export function dismissGate(db: Db, id: number): Gate {
+  const gate = getGate(db, id);
+  if (gate.state !== "open") throw new Error(`gate ${id} is ${gate.state}`);
+  db.prepare("UPDATE gates SET state = 'cancelled', resolved_at = ? WHERE id = ?").run(now(), id);
+  recordEvent(
+    db,
+    "gate.cancelled",
+    { projectId: gate.projectId, unitId: gate.unitId },
+    { gate: id, kind: gate.kind, by: "developer", reason: "the developer dismissed it" },
+  );
+  return { ...gate, state: "cancelled" };
 }
 
 export function bumpMaxAttempts(db: Db, unitId: UnitId, to: number): void {

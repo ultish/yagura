@@ -24,7 +24,7 @@ import { Link } from "../ui/Link";
 import { PageHead, usePinnedHeight } from "../ui/PageHead";
 import { RunningDot } from "../ui/Running";
 import { DisagreeButton, DisagreeForm as Disagreement } from "../ui/Disagree";
-import { NoteForm, useAction } from "../ui/rows";
+import { DismissGate, NoteForm, useAction } from "../ui/rows";
 import { useLog } from "./Agent";
 
 const RepoBrowser = lazy(() => import("./Repo"));
@@ -371,6 +371,7 @@ function GateAnswer({ gate, request, reload }: { gate: UnitStory["gates"][number
           </button>
         ))}
         <ReadRequest request={request} />
+        <DismissGate id={gate.id} onDone={reload} />
         {action.error && <span className="s-bell">{action.error}</span>}
       </>
     );
@@ -390,6 +391,7 @@ function GateAnswer({ gate, request, reload }: { gate: UnitStory["gates"][number
       <button className="btn lamp" type="submit" disabled={action.busy || !text.trim()}>
         Send
       </button>
+      <DismissGate id={gate.id} onDone={reload} />
       {action.error && <span className="s-bell">{action.error}</span>}
     </form>
   );
@@ -515,6 +517,7 @@ function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; r
           {story.gates.map((g) => (
             <GateAnswer key={g.id} gate={g} request={story.pr} reload={reload} />
           ))}
+          {story.pr?.blocker && <span className="s-bell merge-blocker">{story.pr.blocker}</span>}
           {actions.includes("retry") && (
             <button className="btn" type="button" onClick={() => setForm("retry")}>
               {u.type === "plan" ? "Plan again" : "Retry"}

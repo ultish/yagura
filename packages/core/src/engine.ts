@@ -11,7 +11,8 @@ import { checkRetroWatch, scanReverts, watchingFor } from "./retro.js";
 import { currentRound, runWorkerRound } from "./runner.js";
 import { runJudgeRound } from "./judge.js";
 import { pendingWake, runLeadRound } from "./lead.js";
-import { checkReady, syncWithBase, unitsOnBase } from "./merge.js";
+import { getMergeRequest } from "./forge.js";
+import { checkReady, recheckClosed, syncWithBase, unitsOnBase } from "./merge.js";
 import { pushUnitTag } from "./tag.js";
 import { ensureMirror, resolveRef } from "./git.js";
 import { readiness, runningAttempts } from "./schedule.js";
@@ -180,10 +181,16 @@ export class Engine {
         `SELECT e.type, e.unit_id, e.data_json, u.type AS unit_type FROM events e LEFT JOIN units u ON u.id = e.unit_id WHERE e.project_id = ? AND e.id > ? AND (
            (e.type = 'unit.state' AND json_extract(e.data_json, '$.to') IN (${PLAN_TRIGGERS.map(() => "?").join(", ")}) AND json_extract(e.data_json, '$.drain') IS NULL)
            OR (e.type IN ('gate.answered', 'gate.defaulted') AND COALESCE(json_extract(e.data_json, '$.kind'), '') NOT IN (${YAGURA_GATES.map(() => "?").join(", ")}))
+           OR (e.type = 'gate.cancelled' AND json_extract(e.data_json, '$.by') = 'developer' AND COALESCE(json_extract(e.data_json, '$.kind'), '') NOT IN (${[...YAGURA_GATES, "phase"].map(() => "?").join(", ")}))
            OR (e.type = 'disagreement.recorded' AND json_extract(e.data_json, '$.action') = 'follow-up')
            OR e.type IN ('plan.rejected', 'project.andon_cleared', 'project.spec_changed', 'retro.reverted', 'lead.replan'))`,
       )
-      .all(project.id, since, ...PLAN_TRIGGERS, ...YAGURA_GATES) as { type: string; unit_id: UnitId | null; data_json: string; unit_type: string | null }[];
+      .all(project.id, since, ...PLAN_TRIGGERS, ...YAGURA_GATES, ...YAGURA_GATES, "phase") as {
+      type: string;
+      unit_id: UnitId | null;
+      data_json: string;
+      unit_type: string | null;
+    }[];
     const open = () => listUnits(this.db, project.id).some((u) => isBuild(u) && !TERMINAL_STATES.has(u.state) && u.state !== "stuck");
     return events.some((e) => {
       const to = e.type === "unit.state" ? (JSON.parse(e.data_json) as { to: string }).to : null;
@@ -226,6 +233,22 @@ export class Engine {
     for (const u of listUnits(this.db, project.id)) {
       if (!isBuild(u) || u.heldAt || this.inflight.has(`unit:${u.id}`)) continue;
       const label = `U${u.seq}: ${u.title}`;
+      if (u.state === "stuck" && this.readyDue(u) && this.closedByForge(u)) {
+        this.readyCheckedAt.set(u.id, Date.now());
+        this.unitTask(
+          u.id,
+          `closed request check ${label}`,
+          async () => {
+            const merged = await recheckClosed(this.ctx, u.id);
+            if (merged) {
+              this.log(`✔ U${u.seq} was merged after its request was seen closed`);
+              this.syncBase(merged.repoId, merged.base);
+            }
+          },
+          true,
+        );
+        continue;
+      }
       const wake = u.state === "stuck" || u.state === "ready" ? pendingWake(this.db, u) : null;
       if (wake) {
         if (this.slotFree(project, resolveSetting(this.db, "role.lead.harness", at(u)).value))
@@ -356,6 +379,14 @@ export class Engine {
     return round.kind === "fresh" && typeof why === "string" ? { kind: "fresh" as const, reason: why } : round;
   }
 
+  // A request yagura saw closed on the forge (not one it closed itself for a drop), which the forge may still report merged.
+  private closedByForge(u: Unit): boolean {
+    return (
+      getMergeRequest(this.db, u.id)?.state === "closed" &&
+      this.db.prepare("SELECT 1 FROM events WHERE unit_id = ? AND type = 'pr.closed'").get(u.id) !== undefined
+    );
+  }
+
   private readyDue(u: Unit): boolean {
     const poll = resolveSetting(this.db, "forge.poll_seconds").value * 1000;
     return Date.now() - (this.readyCheckedAt.get(u.id) ?? 0) >= poll;
@@ -435,7 +466,7 @@ export class Engine {
     const gate = listGates(this.db, project.id)
       .filter((g) => g.kind === "phase")
       .at(-1);
-    if (!gate || gate.state === "cancelled") return "gate";
+    if (!gate) return "gate";
     return gateResolved(gate, "start") ? "activate" : null;
   }
 

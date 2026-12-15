@@ -15,6 +15,8 @@ export interface PrStatus {
   pending: string[];
   headSha: Sha;
   mergedSha: Sha | null;
+  // Why the forge will not merge it yet, in words for the developer. Only GitLab reports one.
+  blocker?: string | null;
 }
 
 export interface ForgeAdapter {
@@ -455,6 +457,29 @@ const GITLAB_MERGE: Record<string, MergeState> = {
   unchecked: "unknown",
   preparing: "unknown",
 };
+// GitLab's detailed_merge_status values that stop a merge, as the developer reads them. A value not listed here is shown as it is.
+const GITLAB_BLOCKERS: Record<string, string> = {
+  discussions_not_resolved: "GitLab will not merge it: open discussion threads must be resolved first.",
+  ci_still_running: "GitLab will not merge it yet: the pipeline is still running.",
+  ci_must_pass: "GitLab will not merge it: the pipeline must pass first.",
+  not_approved: "GitLab will not merge it: it needs approvals first.",
+  requested_changes: "GitLab will not merge it: a reviewer requested changes.",
+  draft_status: "GitLab will not merge it: it is still a draft.",
+  blocked_status: "GitLab will not merge it: another merge request blocks it.",
+  merge_request_blocked: "GitLab will not merge it: another merge request blocks it.",
+  external_status_checks: "GitLab will not merge it: external status checks must pass first.",
+  status_checks_must_pass: "GitLab will not merge it: status checks must pass first.",
+  security_policy_violations: "GitLab will not merge it: it breaks a security policy.",
+  jira_association_missing: "GitLab will not merge it: it needs a linked Jira issue.",
+  title_regex: "GitLab will not merge it: its title does not match the project's required pattern.",
+  locked_paths: "GitLab will not merge it: files it changes are locked by someone else.",
+  locked_lfs_files: "GitLab will not merge it: LFS files it changes are locked by someone else.",
+  approvals_syncing: "GitLab will not merge it yet: approvals are still syncing.",
+  broken_status: "GitLab will not merge it: the merge request is broken.",
+  not_open: "GitLab will not merge it: the merge request is not open.",
+};
+const GITLAB_NO_BLOCKER = new Set(["mergeable", "need_rebase", "conflict", "checking", "unchecked", "preparing", ""]);
+
 const PIPELINE_FAILED = new Set(["failed", "canceled"]);
 const PIPELINE_DONE = new Set(["success", "skipped", "manual", ...PIPELINE_FAILED]);
 
@@ -469,11 +494,15 @@ export function readGitlabStatus(mr: {
   draft?: boolean;
 }): PrStatus {
   const pipeline = mr.head_pipeline?.status;
-  const state = mr.state === "merged" ? "merged" : mr.state === "opened" ? "open" : "closed";
+  // locked is GitLab's merge in progress: the request is neither open for good nor closed.
+  const state = mr.state === "merged" ? "merged" : mr.state === "opened" || mr.state === "locked" ? "open" : "closed";
+  const detailed = mr.detailed_merge_status ?? "";
   return {
     state,
     draft: mr.draft ?? false,
     merge: mr.has_conflicts ? "conflict" : (GITLAB_MERGE[mr.detailed_merge_status ?? ""] ?? "blocked"),
+    blocker:
+      state !== "open" || GITLAB_NO_BLOCKER.has(detailed) ? null : (GITLAB_BLOCKERS[detailed] ?? `GitLab will not merge it: its merge status is ${detailed}.`),
     failing: pipeline && PIPELINE_FAILED.has(pipeline) ? ["pipeline"] : [],
     pending: pipeline && !PIPELINE_DONE.has(pipeline) ? ["pipeline"] : [],
     headSha: mr.sha as Sha,

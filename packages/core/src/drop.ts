@@ -43,7 +43,7 @@ export async function dropUnit(db: Db, unitId: UnitId, reason = ""): Promise<voi
   }
   const said = reason.trim() ? `The developer dropped it: ${reason.trim()}` : "The developer dropped it.";
   transitionUnit(db, unitId, "dropped", { by: "developer", reason: said });
-  cancelOpenGates(db, unitId, ["land", "lead"], "the developer dropped the unit");
+  cancelOpenGates(db, unitId, "all", "the developer dropped the unit");
   endRunningAgents(db, unitId, null);
   await closeDroppedRequest(db, unitId);
 }
