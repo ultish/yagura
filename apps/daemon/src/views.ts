@@ -40,6 +40,7 @@ import {
   projectCost,
   type Db,
   type ProjectId,
+  type Role,
   type Unit,
   type UnitId,
 } from "@yagura/core";
@@ -186,6 +187,21 @@ export function bell(db: Db): BellItem[] {
   return items;
 }
 
+function attemptTimebox(db: Db, unit: Unit, role: Role | null): number {
+  const at = { projectId: unit.projectId, repoId: unit.repoId ?? undefined };
+  switch (role) {
+    case "judge":
+    case "lead":
+      return resolveSetting(db, "timebox.judge_seconds", at).value;
+    case "watchman":
+      return resolveSetting(db, "timebox.watchman_seconds", at).value;
+    case "planner":
+      return resolveSetting(db, "timebox.plan_seconds", at).value;
+    default:
+      return unit.timeboxSeconds;
+  }
+}
+
 export function attemptDetail(db: Db, paths: { brief: string; handoff: string; leftovers: string }, attemptId: number) {
   const read = (p: string) => (existsSync(p) ? readFileSync(p, "utf8") : null);
   const attempt = listAttempts(db, (db.prepare("SELECT unit_id FROM attempts WHERE id = ?").get(attemptId) as { unit_id: UnitId }).unit_id).find(
@@ -197,7 +213,7 @@ export function attemptDetail(db: Db, paths: { brief: string; handoff: string; l
     attempt,
     unit: unitView(db, unit),
     project: { id: project.id, state: project.state },
-    timeboxSeconds: unit.timeboxSeconds,
+    timeboxSeconds: attemptTimebox(db, unit, attempt.role),
     contextWindow: contextWindow(attempt.model, resolveSetting(db, "model.context_windows", { projectId: project.id, repoId: unit.repoId ?? undefined }).value),
     brief: read(paths.brief),
     handoff: read(paths.handoff),

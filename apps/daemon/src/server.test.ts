@@ -384,6 +384,16 @@ describe("daemon API", () => {
     });
   });
 
+  it("sends the timebox the attempt's role runs under, not the unit's worker timebox", async () => {
+    const box = async () => ((await (await get("/api/attempts/1")).json()) as { timeboxSeconds: number }).timeboxSeconds;
+    db.prepare("UPDATE attempts SET role = 'worker' WHERE id = 1").run();
+    expect(await box()).toBe(60);
+    db.prepare("UPDATE attempts SET role = 'judge' WHERE id = 1").run();
+    expect(await box()).toBe(1200);
+    await post("/api/settings", { scope: "global", key: "timebox.judge_seconds", value: 600 });
+    expect(await box()).toBe(600);
+  });
+
   it("sends an agent's context window resolved from model.context_windows, falling back as the resume logic does", async () => {
     const window = async () => ((await (await get("/api/attempts/1")).json()) as { contextWindow: number }).contextWindow;
     db.prepare("UPDATE attempts SET model = 'My-LLM-v2' WHERE id = 1").run();
