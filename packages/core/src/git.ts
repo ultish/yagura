@@ -50,13 +50,14 @@ const GENERATED = ["__pycache__/", "*.py[cod]", ".pytest_cache/", ".mypy_cache/"
 // is brought up to date one call at a time in this process; a lock held by another process gets one retry.
 const mirrorQueue = new Map<string, Promise<void>>();
 
-export function ensureMirror(url: string, gitDir: string): Promise<void> {
-  const next = (mirrorQueue.get(gitDir) ?? Promise.resolve()).catch(() => {}).then(() => updateMirror(url, gitDir));
+// `follow` names a branch besides the default one that this mirror moves with the remote from now on, because work starts from it.
+export function ensureMirror(url: string, gitDir: string, follow?: string): Promise<void> {
+  const next = (mirrorQueue.get(gitDir) ?? Promise.resolve()).catch(() => {}).then(() => updateMirror(url, gitDir, follow));
   mirrorQueue.set(gitDir, next);
   return next;
 }
 
-async function updateMirror(url: string, gitDir: string): Promise<void> {
+async function updateMirror(url: string, gitDir: string, follow?: string): Promise<void> {
   if (!existsSync(gitDir)) {
     await git(["clone", "--bare", "--quiet", url, gitDir]);
     await git(["config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"], { gitDir });
@@ -75,21 +76,37 @@ async function updateMirror(url: string, gitDir: string): Promise<void> {
     await new Promise((r) => setTimeout(r, 500));
     await fetch();
   });
-  await advanceDefaultBranch(gitDir);
+  await advanceBranches(gitDir, follow);
 }
 
+const FOLLOW = "yagura.follow";
+
 // A worker's checkout is a clone of the mirror, so it reads the mirror's own branch as its origin/<branch>; a fetch only moves the mirror's
-// origin/* copy, which left the default branch frozen at the day the mirror was cloned. It is moved to match, forward only: a repo that lands
-// by pushing merges into the mirror's branch first, and that must not be wound back.
-async function advanceDefaultBranch(gitDir: string): Promise<void> {
+// origin/* copy, which left a branch frozen at the day the mirror was cloned. The default branch and the followed ones are moved to match.
+async function advanceBranches(gitDir: string, follow?: string): Promise<void> {
+  const followed = (await git(["config", "--get-all", FOLLOW], { gitDir }).catch(() => "")).split("\n").filter(Boolean);
+  if (follow && !followed.includes(follow)) {
+    await git(["config", "--add", FOLLOW, follow], { gitDir });
+    followed.push(follow);
+  }
   const head = await git(["symbolic-ref", "-q", "HEAD"], { gitDir }).catch(() => "");
-  if (!head.startsWith("refs/heads/")) return;
-  const branch = head.slice("refs/heads/".length);
+  const fallback = head.startsWith("refs/heads/") ? head.slice("refs/heads/".length) : null;
+  if (fallback) followed.push(fallback);
+  for (const branch of new Set(followed)) await advanceBranch(gitDir, branch, branch === fallback || UNIT_BRANCH.test(`/${branch}`));
+}
+
+// A unit's branch, which its worker writes through the mirror.
+const UNIT_BRANCH = /\/[^/]+\/u\d+$/;
+
+// The default branch and a unit's only move forward: a commit on the mirror's copy that the remote lacks must not be wound back. Nothing
+// is written to any other followed branch here, so it is the remote's tip, however the remote got there.
+async function advanceBranch(gitDir: string, branch: string, forwardOnly: boolean): Promise<void> {
   const remote = await resolveRef(gitDir, `refs/remotes/origin/${branch}`).catch(() => null);
   if (!remote) return;
   const local = await resolveRef(gitDir, `refs/heads/${branch}`).catch(() => null);
   if (local === remote) return;
   if (
+    forwardOnly &&
     local &&
     !(await git(["merge-base", "--is-ancestor", local, remote], { gitDir }).then(
       () => true,
@@ -98,6 +115,18 @@ async function advanceDefaultBranch(gitDir: string): Promise<void> {
   )
     return;
   await git(["update-ref", `refs/heads/${branch}`, remote, local ?? ""], { gitDir }).catch(() => undefined);
+}
+
+export class NoSuchBranch extends Error {
+  constructor(repoId: string, branch: string) {
+    super(`repo ${repoId} has no branch ${branch} on its remote; push it there first (yagura does not create it)`);
+  }
+}
+
+export async function remoteBranch(gitDir: string, repoId: string, branch: string): Promise<Sha> {
+  return resolveRef(gitDir, `refs/remotes/origin/${branch}`).catch(() => {
+    throw new NoSuchBranch(repoId, branch);
+  });
 }
 
 export async function readFileAt(gitDir: string, ref: string, path: string): Promise<string | null> {

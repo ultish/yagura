@@ -1,10 +1,10 @@
 import { resolveSetting } from "./config.js";
-import type { IsoTime, Sha, Unit, UnitId } from "./domain.js";
+import type { IsoTime, Sha, Unit, UnitId, Repo } from "./domain.js";
 import { forgeFor } from "./forge.js";
-import { ensureMirror, git } from "./git.js";
+import { ensureMirror, git, resolveRef } from "./git.js";
 import { layout } from "./paths.js";
 import type { Bootstrap } from "./config.js";
-import { addUnit, addUnitNote, getProject, getRepo, getUnit, now, recordEvent, setProjectState, transitionUnit, type Db } from "./store.js";
+import { addUnit, addUnitNote, getProject, getRepo, getUnit, now, recordEvent, setProjectState, transitionUnit, type Db, unitBase } from "./store.js";
 import { addMessage, threadsForProject } from "./threads.js";
 
 export const RETRO_STATES = ["watching", "passed", "failed", "reverted", "expired"] as const;
@@ -81,16 +81,13 @@ export async function checkRetroWatch(ctx: { db: Db; boot: Bootstrap }, w: Retro
   const mirror = layout(boot).mirror(repo.id);
   db.prepare("UPDATE retro_watches SET checked_at = ? WHERE unit_id = ?").run(now(), unit.id);
   await ensureMirror(repo.url, mirror);
-  const reverted = await revertOf(mirror, repo.defaultBranch, w.sha);
+  const base = unitBase(db, unit);
+  const reverted = await revertOf(mirror, base, w.sha);
   if (reverted) {
-    const detail = `${reverted.sha.slice(0, 10)} reverted it on ${repo.defaultBranch}: ${reverted.subject}`;
+    const detail = `${reverted.sha.slice(0, 10)} reverted it on ${base}: ${reverted.subject}`;
     settle(db, unit, "reverted", detail);
     addUnitNote(db, unit.id, `Reverted on trunk after landing: ${detail}`);
-    tell(
-      db,
-      unit,
-      `**${unit.projectId}/U${unit.seq} was reverted on ${repo.defaultBranch}** (${detail}). The project lead will see it the next time it plans.`,
-    );
+    tell(db, unit, `**${unit.projectId}/U${unit.seq} was reverted on ${base}** (${detail}). The project lead will see it the next time it plans.`);
     return `U${unit.seq} was reverted: ${detail}`;
   }
   const forge = forgeFor(db, repo);
@@ -153,15 +150,28 @@ function queueTrunkFix(db: Db, broke: Unit, sha: Sha, failing: { name: string; l
   return getUnit(db, unit.id);
 }
 
-// The watch above sees a revert only while it lasts. This scan reads every commit trunk gained since the last scan, so a
-// revert of any landed unit is noticed however long after it landed. The first scan of a repo only sets where to start.
+// The watch above sees a revert only while it lasts. This scan reads every commit a branch units landed on gained since the last
+// scan, so a revert of any landed unit is noticed however long after it landed. The first scan of a branch only sets where to start.
 export async function scanReverts(ctx: { db: Db; boot: Bootstrap }, repoId: string): Promise<string[]> {
   const { db, boot } = ctx;
   const repo = getRepo(db, repoId as never);
   const mirror = layout(boot).mirror(repo.id);
   await ensureMirror(repo.url, mirror);
-  const trunk = (await git(["rev-parse", `origin/${repo.defaultBranch}`], { gitDir: mirror })).trim();
-  const from = (db.prepare("SELECT revert_scan_sha FROM repos WHERE id = ?").get(repo.id) as { revert_scan_sha: string | null }).revert_scan_sha;
+  const landedOn = db.prepare("SELECT DISTINCT base FROM units WHERE repo_id = ? AND merged_sha IS NOT NULL AND base IS NOT NULL").all(repo.id) as {
+    base: string;
+  }[];
+  const said: string[] = [];
+  for (const branch of new Set([repo.defaultBranch, ...landedOn.map((r) => r.base)])) said.push(...(await scanBranch(db, mirror, repo, branch)));
+  return said;
+}
+
+async function scanBranch(db: Db, mirror: string, repo: Repo, branch: string): Promise<string[]> {
+  const trunk = await resolveRef(mirror, `origin/${branch}`).catch(() => null);
+  if (!trunk) return [];
+  const isDefault = branch === repo.defaultBranch;
+  const from = isDefault
+    ? (db.prepare("SELECT revert_scan_sha FROM repos WHERE id = ?").get(repo.id) as { revert_scan_sha: string | null }).revert_scan_sha
+    : ((db.prepare("SELECT sha FROM branch_revert_scans WHERE repo_id = ? AND branch = ?").get(repo.id, branch) as { sha: string } | undefined)?.sha ?? null);
   const said: string[] = [];
   if (from && from !== trunk) {
     const log = await git(["log", "--format=%H%x1f%s%x1f%b%x1e", `${from}..${trunk}`], { gitDir: mirror }).catch(() => "");
@@ -173,18 +183,26 @@ export async function scanReverts(ctx: { db: Db; boot: Bootstrap }, repoId: stri
           { id: UnitId } | undefined;
         if (!unit || getRetroWatch(db, unit.id)?.state === "reverted") continue;
         const u = getUnit(db, unit.id);
-        const detail = `${commit.slice(0, 10)} reverted it on ${repo.defaultBranch}: ${subject ?? ""}`;
+        const detail = `${commit.slice(0, 10)} reverted it on ${branch}: ${subject ?? ""}`;
         db.prepare(
           `INSERT INTO retro_watches (unit_id, sha, until, created_at, state) VALUES (?, ?, ?, ?, 'watching')
            ON CONFLICT (unit_id) DO NOTHING`,
         ).run(u.id, u.mergedSha, now(), now());
         settle(db, u, "reverted", detail);
         addUnitNote(db, u.id, `Reverted on trunk after landing: ${detail}`);
-        tell(db, u, `**${u.projectId}/U${u.seq} was reverted on ${repo.defaultBranch}** (${detail}). The project lead will see it the next time it plans.`);
+        tell(db, u, `**${u.projectId}/U${u.seq} was reverted on ${branch}** (${detail}). The project lead will see it the next time it plans.`);
         said.push(`${u.projectId}/U${u.seq} was reverted: ${detail}`);
       }
     }
   }
-  if (from !== trunk) db.prepare("UPDATE repos SET revert_scan_sha = ? WHERE id = ?").run(trunk, repo.id);
+  if (from !== trunk) {
+    if (isDefault) db.prepare("UPDATE repos SET revert_scan_sha = ? WHERE id = ?").run(trunk, repo.id);
+    else
+      db.prepare("INSERT INTO branch_revert_scans (repo_id, branch, sha) VALUES (?, ?, ?) ON CONFLICT (repo_id, branch) DO UPDATE SET sha = excluded.sha").run(
+        repo.id,
+        branch,
+        trunk,
+      );
+  }
   return said;
 }

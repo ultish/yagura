@@ -103,7 +103,7 @@ export function Beacons({ d, now }: { d: ProjectDetail; now: number }) {
     <svg
       viewBox={`0 0 1440 ${height}`}
       role="img"
-      aria-label={`Beacon chains for ${units.length} units from plan to work, judge and merge, ending at the ${d.repos[0]?.defaultBranch ?? "main"} keep`}
+      aria-label={`Beacon chains for ${units.length} units from plan to work, judge and merge, ending at the ${d.repos[0]?.target ?? d.repos[0]?.defaultBranch ?? "main"} keep`}
       style={{ display: "block", width: "100%", height: "auto" }}
     >
       <SceneDefs />
@@ -128,7 +128,7 @@ export function Beacons({ d, now }: { d: ProjectDetail; now: number }) {
       <Castle
         x={1240}
         y={CASTLE_Y}
-        name={d.repos[0]?.defaultBranch ?? "main"}
+        name={d.repos[0]?.target ?? d.repos[0]?.defaultBranch ?? "main"}
         line1={d.lastLanded ? `${sha(d.lastLanded.sha)} · U${d.lastLanded.seq}` : "nothing landed yet"}
         line2={d.repos.map((r) => r.id).join(", ")}
         glow={!!d.lastLanded}

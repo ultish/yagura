@@ -31,6 +31,7 @@ import {
   setAndon,
   projectCost,
   projectRepos,
+  unitBase,
   setProjectState,
   transitionUnit,
   updateAttempt,
@@ -380,7 +381,7 @@ export class Engine {
     for (const p of this.scope())
       for (const u of listUnits(this.db, p.id))
         if (u.repoId && u.branch && (u.state === "judging" || u.state === "ready")) {
-          const base = u.base ?? getRepo(this.db, u.repoId).defaultBranch;
+          const base = unitBase(this.db, u);
           bases.set(`${u.repoId}:${base}`, { repoId: u.repoId, base });
         }
     for (const [key, { repoId, base }] of bases) {

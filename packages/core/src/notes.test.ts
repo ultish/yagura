@@ -176,6 +176,7 @@ describe("what each agent's brief says about the notes", () => {
       acceptance: ["a"],
       context: [],
       notes: [CORRECTION],
+      spec: null,
       decisions: [],
       checkout: "/c",
       head: "a".repeat(40) as never,
