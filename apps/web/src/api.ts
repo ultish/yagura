@@ -63,6 +63,7 @@ export interface ProjectSummary {
   blocked: number;
   lastLanded: { seq: number; sha: string; at: string } | null;
   summary: string | null;
+  lastActivityAt: string;
   costUsd: number;
   budgetUsd: number | null;
   // Unmerged units of this project that wait on an unmerged unit of another project.

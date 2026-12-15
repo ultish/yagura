@@ -26,6 +26,7 @@ function draw(count: number) {
     waiting: [],
     elsewhere: [],
     lastLanded: null,
+    lastActivityAt: "2026-09-27T00:00:00Z",
   } as unknown as ProjectDetail;
   const host = document.createElement("div");
   const root = createRoot(host);
