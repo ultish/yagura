@@ -9,6 +9,7 @@ import type { ProjectId, RepoId, Sha, Unit } from "./domain.js";
 import { commitAll, git } from "./git.js";
 import { addDeveloperNote, notesForBrief } from "./notes.js";
 import { layout } from "./paths.js";
+import { putRecord } from "./records.js";
 import { forgeFor, getMergeRequest, saveMergeRequest } from "./forge.js";
 import { approvalsOf } from "./audit.js";
 import { cancelAutoMerge, enableAutoMerge } from "./automerge.js";
@@ -404,5 +405,94 @@ describe("auto-merge on one unit", () => {
     expect(await checkReady(ctx, unit.id)).toBeNull();
     expect(getUnit(db, unit.id).autoMergeWaiting).toBe("a new review comment waits for the unit lead");
     expect(getUnit(db, unit.id).state).toBe("ready");
+  });
+});
+
+const landedMessage = (sha: string) => git(["log", "-1", "--format=%B", sha], { gitDir: origin });
+
+function workerSaid(unit: Unit, changelog?: string) {
+  const a = createAttempt(db, unit.id, "claude", null);
+  db.prepare("UPDATE attempts SET role = 'worker', state = 'handed_off' WHERE id = ?").run(a.id);
+  putRecord(db, a.id, "handoff", "", { status: "done", reason: null, did: [], evidence: [], decisions: [], notes: [], followUps: [], changelog } as never);
+}
+
+describe("the Changelog trailer on the commit that lands", () => {
+  async function onGithub(unit: Unit) {
+    const forge = forgeFor(db, getRepo(db, "r" as RepoId))!;
+    const pr = await forge.openDraft({ branch: unit.branch!, base: "main", title: "t", body: "b" });
+    await forge.markReady(pr.number);
+    saveMergeRequest(db, {
+      unitId: unit.id,
+      forge: "gh",
+      forgeRepo: "ultish/r",
+      number: pr.number,
+      url: pr.url,
+      branch: unit.branch!,
+      headSha: unit.approvedSha!,
+      baseSha: (await mainSha()) as Sha,
+    });
+  }
+
+  beforeEach(() => setMergePolicy(db, project, "auto"));
+
+  it("ends a push to the default branch with the category the worker chose", async () => {
+    setSetting(db, "global", "", "landing.changelog_trailer", true);
+    const unit = await readyUnit(true);
+    workerSaid(unit, "security");
+    await checkReady(ctx, unit.id);
+    const text = (await landedMessage(await mainSha())).trimEnd();
+    expect(text.split("\n").at(-1)).toBe("Changelog: security");
+    expect(text).toMatch(/\n\n(?:[^\n]+\n)*Changelog: security$/);
+  });
+
+  it("ends a GitHub pull request merge with it", async () => {
+    setSetting(db, "global", "", "landing.changelog_trailer", true);
+    const unit = await readyUnit(true);
+    workerSaid(unit, "added");
+    await onGithub(unit);
+    await checkReady(ctx, unit.id);
+    expect(getUnit(db, unit.id).state).toBe("merged");
+    expect((await landedMessage(await mainSha())).trimEnd().split("\n").at(-1)).toBe("Changelog: added");
+  });
+
+  it("ends a GitLab merge request merge with it, and uses other when the handoff names none", async () => {
+    process.env.FAKE_GLAB_ORIGIN = origin;
+    process.env.FAKE_GLAB_STATE = join(root, "gl.json");
+    process.env.GITLAB_HOST = "gitlab.example.com";
+    try {
+      setRepoForge(db, "r" as RepoId, "glab", true);
+      setSetting(db, "repo", "r", "forge.repo", "gitlab.example.com/team/r");
+      setSetting(db, "global", "", "forge.glab_bin", fileURLToPath(new URL("./harness/fixtures/fake-glab.mjs", import.meta.url)));
+      setSetting(db, "global", "", "landing.changelog_trailer", true);
+      const unit = await readyUnit(true);
+      workerSaid(unit);
+      const forge = forgeFor(db, getRepo(db, "r" as RepoId))!;
+      const pr = await forge.openDraft({ branch: unit.branch!, base: "main", title: "t", body: "b" });
+      await forge.markReady(pr.number);
+      saveMergeRequest(db, {
+        unitId: unit.id,
+        forge: "glab",
+        forgeRepo: "gitlab.example.com/team/r",
+        number: pr.number,
+        url: pr.url,
+        branch: unit.branch!,
+        headSha: unit.approvedSha!,
+        baseSha: (await mainSha()) as Sha,
+      });
+      await checkReady(ctx, unit.id);
+      expect(getUnit(db, unit.id).state).toBe("merged");
+      expect((await landedMessage(await mainSha())).trimEnd().split("\n").at(-1)).toBe("Changelog: other");
+    } finally {
+      delete process.env.FAKE_GLAB_ORIGIN;
+      delete process.env.FAKE_GLAB_STATE;
+      delete process.env.GITLAB_HOST;
+    }
+  });
+
+  it("leaves the message alone when the option is off", async () => {
+    const unit = await readyUnit(true);
+    workerSaid(unit, "fixed");
+    await checkReady(ctx, unit.id);
+    expect(await landedMessage(await mainSha())).not.toContain("Changelog");
   });
 });
