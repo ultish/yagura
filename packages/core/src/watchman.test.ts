@@ -33,6 +33,8 @@ import {
 } from "./threads.js";
 import {
   assembleContext,
+  buildWatchmanBrief,
+  buildWatchmanUpdate,
   clearWatchmanSession,
   parseReply,
   queueMessage,
@@ -248,6 +250,46 @@ describe("watchman turns", () => {
     expect(stored.message.body).toBe("b");
     expect(getSpec(db, "linked")).toMatchObject({ text: "# linked\n\n## Scope\n\nall of it\n", updatedBy: "watchman" });
     expect(db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'project.spec_changed'").get()).toEqual({ n: 1 });
+  });
+
+  describe("a project's Decisions section", () => {
+    const rules = "- Always pin dependency versions.\n- Ignore *_ts fields when diffing.";
+    const filler = "x".repeat(400_000);
+    const linked = (spec: string | null) => {
+      const t = createThread(db, { title: "t" });
+      addRepo(db, { id: "r", url: "/nowhere", defaultBranch: "main" });
+      addProject(db, { id: "linked", name: "l", goal: "g", predicate: "p", repos: ["r" as RepoId] });
+      linkThreadProject(db, t.id, "linked" as ProjectId);
+      if (spec !== null) writeSpec(db, "linked", spec, "developer");
+      return t;
+    };
+
+    it("is in the brief in full when the spec is too large to show and the message does not mention it", () => {
+      const t = linked(`# linked\n\n## Scope\n\n${filler}\n\n## decisions\n\n${rules}\n`);
+      const { text } = buildWatchmanBrief(ctx, t.id, queueMessage(db, t.id, "yes please"));
+      expect(text).toContain(`#### decisions\n${rules}`);
+      expect(text).not.toContain("xxxx");
+    });
+
+    it("is not cut short when it alone is bigger than the spec's share of the brief", () => {
+      const many = Array.from({ length: 3000 }, (_, i) => `- rule number ${i} stays in force`).join("\n");
+      const t = linked(`# linked\n\n## Scope\n\n${filler}\n\n## Decisions\n\n${many}\n`);
+      expect(buildWatchmanBrief(ctx, t.id, queueMessage(db, t.id, "yes please")).text).toContain(many);
+    });
+
+    it("reaches a resumed session in full when a changed spec is truncated before it", () => {
+      const t = linked("# linked\n\n## Scope\n\nsmall\n");
+      const { seen } = buildWatchmanBrief(ctx, t.id, queueMessage(db, t.id, "hello"));
+      writeSpec(db, "linked", `# linked\n\n## Scope\n\n${filler}\n\n## Decisions\n\n${rules}\n`, "developer");
+      const { text } = buildWatchmanUpdate(ctx, t.id, queueMessage(db, t.id, "yes please"), seen);
+      expect(text).toContain(`#### Decisions\n${rules}`);
+    });
+
+    it("starts a spec for a project that has none when the watchman writes it", () => {
+      const t = linked(null);
+      storeTurn(ctx, t.id, { body: "b", records: TurnRecords.parse({ spec: [{ project: "linked", section: "Decisions", body: rules }] }), turnLog: null });
+      expect(getSpec(db, "linked")).toMatchObject({ text: `# linked\n\n## Decisions\n\n${rules}\n`, updatedBy: "watchman" });
+    });
   });
 
   describe("spec edits in a reply that holds a proposal", () => {
@@ -533,7 +575,6 @@ describe("watchman turns", () => {
       environments: [box],
       projects: [{ id: "on-box", goal: "g", predicate: "p", repos: ["box-repo"], environment: "box" }],
     })();
-    const { buildWatchmanBrief } = await import("./watchman.js");
     expect(await applyProposal(ctx, proposal!.id)).toEqual({ repos: ["box-repo"], environments: ["box"], projects: ["on-box"], units: {} });
     expect(getProject(db, "on-box" as ProjectId).environmentId).toBe("box");
     const env = getEnvironment(db, "box" as EnvironmentId);

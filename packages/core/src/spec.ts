@@ -27,6 +27,8 @@ export function renderSpec(spec: Spec): string {
 
 const sameHeading = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
+export const decisionsSection = (spec: Spec): SpecSection | undefined => spec.sections.find((s) => sameHeading(s.heading, "Decisions"));
+
 export function editSpec(spec: Spec, heading: string, body: string | null): Spec {
   const i = spec.sections.findIndex((s) => sameHeading(s.heading, heading));
   if (body === null) return i === -1 ? spec : { ...spec, sections: spec.sections.filter((_, j) => j !== i) };
