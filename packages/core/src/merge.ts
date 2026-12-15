@@ -1,5 +1,6 @@
 import type { RunContext } from "./agent.js";
 import { mergeMessage, pullRequestBody } from "./audit.js";
+import { setAutoMergeWaiting } from "./automerge.js";
 import { commitBaseMerge, mergeWithBase, mergeWithoutForge } from "./branch.js";
 import { resolveSetting } from "./config.js";
 import { isDropped, merging } from "./drop.js";
@@ -20,6 +21,7 @@ import {
   listGates,
   listProjects,
   listUnits,
+  now,
   recordEvent,
   setApprovedSha,
   setMergedSha,
@@ -67,6 +69,19 @@ function finishMerged(db: Db, unit: Unit, sha: Sha): void {
   setMergedSha(db, unit.id, sha);
   db.prepare("UPDATE merge_requests SET state = 'merged' WHERE unit_id = ?").run(unit.id);
   transitionUnit(db, unit.id, "merged", { sha });
+  if (unit.autoMergeAt) {
+    db.prepare("UPDATE units SET auto_merge_waiting = NULL WHERE id = ?").run(unit.id);
+    for (const g of listGates(db, unit.projectId, "open")) {
+      if (g.unitId !== unit.id || g.kind !== "land") continue;
+      db.prepare("UPDATE gates SET state = 'cancelled', resolved_at = ? WHERE id = ?").run(now(), g.id);
+      recordEvent(
+        db,
+        "gate.cancelled",
+        { projectId: unit.projectId, unitId: unit.id },
+        { gate: g.id, kind: g.kind, by: "yagura", reason: "the developer's auto-merge merged the unit" },
+      );
+    }
+  }
 }
 
 // The forge refused the merge: why is on the unit page and in the events, once per reason, not once per poll.
@@ -112,6 +127,11 @@ export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ rep
   const refs = { projectId: project.id, unitId: unit.id };
   await ensureMirror(repo.url, mirror, unitBase(db, unit));
 
+  const auto = unit.autoMergeAt !== null;
+  const hold = (why: string): null => {
+    if (auto) setAutoMergeWaiting(db, unit.id, why);
+    return null;
+  };
   let head = await resolveRef(mirror, `refs/heads/${unit.branch!}`);
   if (forge && mr) {
     const status = await forge.status(mr.number);
@@ -128,12 +148,14 @@ export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ rep
     }
     // Comments wait for the unit lead before anything merges.
     recordNewComments(db, unit, await forge.threads(mr.number));
-    if (pendingWake(db, unit)) return null;
+    if (pendingWake(db, unit)) return hold("a new review comment waits for the unit lead");
+    const open = auto ? (await forge.threads(mr.number)).filter((t) => !t.resolved).length : 0;
+    if (open) return hold(`${open} review thread${open === 1 ? " is" : "s are"} still open`);
     await noteDecisionLimit(db, unit, forge, mr.number);
     // A ready unit's pull request is out of draft; marking it again converges when an earlier mark was lost.
     if (status.draft) await forge.markReady(mr.number);
     head = status.headSha;
-    if (head === unit.approvedSha && status.pending.length) return null;
+    if (head === unit.approvedSha && status.pending.length) return hold(`the pipeline is still running: ${status.pending.join(", ")}`);
     if (head === unit.approvedSha && status.failing.length) {
       const reran = db.prepare("SELECT 1 FROM events WHERE unit_id = ? AND type = 'ci.rerun' AND json_extract(data_json, '$.head') = ?").get(unit.id, head);
       if (reran) {
@@ -142,22 +164,25 @@ export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ rep
       }
       for (const run of await forge.failedRuns(head)) await forge.rerunFailed(run.id);
       recordEvent(db, "ci.rerun", refs, { head, failing: status.failing });
-      return null;
+      return hold(`the pipeline failed: ${status.failing.join(", ")}; it was run again`);
     }
   }
-  if (unreadNotes(db, unit).length) return null;
+  if (unreadNotes(db, unit).length) return hold("a developer note has not reached a judge yet");
   if (head !== unit.approvedSha) {
     transitionUnit(db, unit.id, "judging", { reason: `the branch moved past the approved head ${unit.approvedSha?.slice(0, 10)} to ${head.slice(0, 10)}` });
     return null;
   }
-  if (isDropped(db, unit.id) || (await syncWithBase(ctx, unit.id)) !== "current") return null;
+  if (isDropped(db, unit.id)) return null;
+  if ((await syncWithBase(ctx, unit.id)) !== "current") return hold("the base moved and was merged into the branch; it is checked again");
   const base = unitBase(db, unit);
   const [headTree, baseTree] = await Promise.all([head, `refs/remotes/origin/${base}`].map((ref) => git(["rev-parse", `${ref}^{tree}`], { gitDir: mirror })));
   const unchanged = headTree === baseTree;
   if (isDropped(db, unit.id)) return null;
 
-  if (listGates(db, project.id, "open").some((g) => g.unitId === unit.id && g.kind === "lead")) return null;
-  if (project.mergePolicy === "human") {
+  if (listGates(db, project.id, "open").some((g) => g.unitId === unit.id && g.kind === "lead")) return hold("the unit lead has a question open for you");
+  if (auto) {
+    setAutoMergeWaiting(db, unit.id, null);
+  } else if (project.mergePolicy === "human") {
     const gates = listGates(db, project.id).filter((g) => g.unitId === unit.id && g.kind === "land" && g.question.includes(head.slice(0, 10)));
     const gate = gates.at(-1);
     if (!gate) {

@@ -90,6 +90,8 @@ import {
   listEvidenceRuns,
   listGates,
   dismissGate,
+  enableAutoMerge,
+  cancelAutoMerge,
   listProjects,
   listUnits,
   projectRepos,
@@ -490,6 +492,18 @@ export function createApp(opts: ServerOptions): Hono {
     const reason = String(((await c.req.json().catch(() => ({}))) as { reason?: unknown }).reason ?? "");
     try {
       await dropUnit(db, unit.id, reason);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 409);
+    }
+    return c.json(unitView(db, getUnit(db, unit.id)));
+  });
+
+  app.post("/api/projects/:id/units/:seq/auto-merge", async (c) => {
+    const unit = getUnitBySeq(db, c.req.param("id") as ProjectId, Number(c.req.param("seq")));
+    const enabled = ((await c.req.json().catch(() => ({}))) as { enabled?: unknown }).enabled === true;
+    try {
+      if (enabled) enableAutoMerge(db, unit.id);
+      else cancelAutoMerge(db, unit.id);
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 409);
     }

@@ -165,6 +165,8 @@ CREATE TABLE branch_revert_scans (
   PRIMARY KEY (repo_id, branch)
 );`,
   },
+  // The developer's auto-merge on one unit: when they switched it on, and what it waits on now.
+  { version: 18, sql: "ALTER TABLE units ADD COLUMN auto_merge_at TEXT; ALTER TABLE units ADD COLUMN auto_merge_waiting TEXT;" },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1)?.version ?? 1;
