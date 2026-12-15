@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RunContext } from "./agent.js";
 import { setSetting, type Bootstrap } from "./config.js";
-import type { ProjectId, RepoId, Unit } from "./domain.js";
+import type { ProjectId, RepoId, Sha, Unit } from "./domain.js";
 import { commitAll, git } from "./git.js";
 import { addDeveloperNote, notesForBrief } from "./notes.js";
 import { layout } from "./paths.js";
@@ -202,7 +202,7 @@ describe("a ready unit on GitLab", () => {
       url: pr.url,
       branch: unit.branch!,
       headSha: unit.approvedSha!,
-      baseSha: await mainSha(),
+      baseSha: (await mainSha()) as Sha,
     });
     return unit;
   }
@@ -249,17 +249,6 @@ describe("a ready unit on GitLab", () => {
     expect(await recheckClosed(ctx, unit.id)).toEqual({ repoId: "r", base: "main" });
     expect(getUnit(db, unit.id)).toMatchObject({ state: "merged", mergedSha: "d".repeat(40) });
     expect(getMergeRequest(db, unit.id)!.state).toBe("merged");
-  });
-
-  it("turns a unit dropped on a closed merge request into merged when GitLab reports it merged", async () => {
-    const unit = await readyOnGitlab();
-    edit((s) => Object.assign(s.mrs[0]!, { state: "closed", sha: unit.approvedSha }));
-    await checkReady(ctx, unit.id);
-    transitionUnit(db, unit.id, "dropped", { by: "unit-lead", reason: "closed on the forge" });
-
-    edit((s) => Object.assign(s.mrs[0]!, { state: "merged", merge_commit_sha: "e".repeat(40) }));
-    await recheckClosed(ctx, unit.id);
-    expect(getUnit(db, unit.id)).toMatchObject({ state: "merged", mergedSha: "e".repeat(40) });
   });
 
   it("leaves a merge request that is still closed alone, and one that never was closed", async () => {

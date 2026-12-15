@@ -72,7 +72,8 @@ function merge(m, body) {
   if (body.merge_when_pipeline_succeeds || body.auto_merge) fail("yagura must not leave GitLab to merge on its own");
   if (DRAFT.test(m.title)) fail("glab: 405 Method Not Allowed: a draft merge request cannot be merged");
   if (m.state !== "opened") fail(`glab: 405 Method Not Allowed: the merge request is ${m.state}`);
-  if (m.detailed_merge_status && m.detailed_merge_status !== "mergeable") fail(`glab: 405 Method Not Allowed: Branch cannot be merged (${m.detailed_merge_status})`);
+  if (m.detailed_merge_status && m.detailed_merge_status !== "mergeable")
+    fail(`glab: 405 Method Not Allowed: Branch cannot be merged (${m.detailed_merge_status})`);
   const sha = git("rev-parse", `refs/heads/${m.source_branch}`);
   if (body.sha !== sha) fail("glab: 409 Conflict: SHA does not match HEAD of source branch");
   // A merge commit whose first parent is the target, as a GitLab project with the default merge method makes.

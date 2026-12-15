@@ -4,7 +4,8 @@ import { commitBaseMerge, mergeWithBase, mergeWithoutForge } from "./branch.js";
 import { resolveSetting } from "./config.js";
 import { isDropped, merging } from "./drop.js";
 import type { Sha, Unit, UnitId } from "./domain.js";
-import { forgeFor, getMergeRequest, recordMergeStatus } from "./forge.js";
+import type { ForgeAdapter } from "./forge.js";
+import { forgeFor, getMergeRequest, recordMergeStatus, setMergeState } from "./forge.js";
 import { gateResolved } from "./gates.js";
 import { noteDecisionLimit, pendingWake, recordNewComments } from "./lead.js";
 import { unreadNotes } from "./notes.js";
@@ -68,6 +69,35 @@ function finishMerged(db: Db, unit: Unit, sha: Sha): void {
   transitionUnit(db, unit.id, "merged", { sha });
 }
 
+// The forge refused the merge: why is on the unit page and in the events, once per reason, not once per poll.
+async function recordRefusal(db: Db, forge: ForgeAdapter, number: number, unit: Unit, error: unknown): Promise<void> {
+  const status = await forge.status(number).catch(() => null);
+  if (status) recordMergeStatus(db, unit.id, status);
+  const said = error instanceof Error ? error.message.split("\n")[0]! : String(error);
+  const reason = status?.blocker ?? said;
+  const last = db.prepare("SELECT data_json FROM events WHERE unit_id = ? AND type = 'merge.refused' ORDER BY id DESC LIMIT 1").get(unit.id) as
+    { data_json: string } | undefined;
+  if (last && (JSON.parse(last.data_json) as { reason?: string }).reason === reason) return;
+  recordEvent(db, "merge.refused", { projectId: unit.projectId, unitId: unit.id }, { reason, error: said });
+}
+
+// A request recorded closed may still be merged later (GitLab's Set to Auto-merge lands after the pipeline); when the forge says so,
+// the unit that was stuck over it is merged.
+export async function recheckClosed(ctx: RunContext, unitId: UnitId): Promise<{ repoId: string; base: string } | null> {
+  const { db } = ctx;
+  const unit = getUnit(db, unitId);
+  const mr = getMergeRequest(db, unitId);
+  if (!mr || mr.state !== "closed" || !unit.state !== "stuck" || !unit.repoId) return null;
+  const forge = forgeFor(db, getRepo(db, unit.repoId));
+  if (!forge) return null;
+  const status = await forge.status(mr.number);
+  if (status.state !== "merged") return null;
+  recordMergeStatus(db, unitId, status);
+  finishMerged(db, unit, status.mergedSha!);
+  recordEvent(db, "pr.merged", { projectId: unit.projectId, unitId }, { url: mr.url, after: "closed" });
+  return { repoId: unit.repoId, base: unitBase(db, unit) };
+}
+
 // What a ready unit waits for, checked at the forge poll rate: its head still the approved one, CI passed on it, the base merged
 // in, and the developer's go when the project asks for it; then yagura merges it with a merge commit. Returns the merged base.
 export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ repoId: string; base: string } | null> {
@@ -92,6 +122,7 @@ export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ rep
       return { repoId: repo.id, base: unitBase(db, unit) };
     }
     if (status.state === "closed") {
+      setMergeState(db, unit.id, "closed", project.id, { url: mr.url });
       transitionUnit(db, unit.id, "stuck", { reason: `its ${mr.url} was closed on the forge` });
       return null;
     }
@@ -160,7 +191,12 @@ export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ rep
       await forge.updateBody(mr.number, pullRequestBody(db, project, unit, resolveSetting(db, "yagura.url").value)).catch((e: unknown) => {
         recordEvent(db, "audit.body_failed", refs, { error: e instanceof Error ? e.message : String(e) });
       });
-      await forge.mergeCommit(mr.number, head, message);
+      try {
+        await forge.mergeCommit(mr.number, head, message);
+      } catch (e) {
+        await recordRefusal(db, forge, mr.number, unit, e);
+        return null;
+      }
       const status = await forge.status(mr.number);
       recordMergeStatus(db, unit.id, status);
       if (status.state !== "merged") return null;
