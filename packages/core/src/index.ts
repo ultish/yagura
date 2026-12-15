@@ -79,3 +79,4 @@ export * from "./guide.js";
 export * from "./settings-docs.js";
 export * from "./upkeep.js";
 export * from "./repo-move.js";
+export * from "./automerge.js";

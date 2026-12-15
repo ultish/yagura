@@ -463,6 +463,21 @@ function NoteBox({ story, reload }: { story: UnitStory; reload: () => void }) {
   );
 }
 
+function AutoMerge({ story, base, reload }: { story: UnitStory; base: string; reload: () => void }) {
+  const action = useAction();
+  const on = story.autoMerge;
+  const toggle = () => action.run(() => api(`${base}/auto-merge`, { body: { enabled: !on } }).then(reload));
+  return (
+    <div className="unit-now-actions">
+      <button className="btn" type="button" aria-pressed={!!on} disabled={action.busy} onClick={toggle}>
+        {on ? "Auto-merge on · Cancel" : "Auto-merge when ready"}
+      </button>
+      {on && <span role="status">{on.waiting ? `Waiting: ${on.waiting}.` : "Nothing blocks it. It merges at the next check."}</span>}
+      {action.error && <span className="s-bell">{action.error}</span>}
+    </div>
+  );
+}
+
 type Form = "retry" | "stop" | "hold" | "release" | "disagree" | null;
 
 function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; reload: () => void }) {
@@ -511,6 +526,9 @@ function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; r
       )}
       {form === "disagree" && lines.length > 0 && (
         <Disagreement unit={{ projectId: story.projectId, seq: u.seq }} options={lines} initial={lines.at(-1)!.ref} onDone={done} />
+      )}
+      {!form && (story.autoMerge || (u.state === "ready" && story.gates.some((g) => g.kind === "land"))) && (
+        <AutoMerge story={story} base={base} reload={reload} />
       )}
       {!form && actions.length > 0 && (
         <div className="unit-now-actions">

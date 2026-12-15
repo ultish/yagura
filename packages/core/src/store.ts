@@ -357,6 +357,8 @@ function toUnit(r: Record<string, unknown>, after: UnitId[]): Unit {
     originProposalId: (r.origin_proposal_id as number | null) ?? null,
     heldAt: (r.held_at as IsoTime | null) ?? null,
     holdReason: (r.hold_reason as string | null) ?? null,
+    autoMergeAt: (r.auto_merge_at as IsoTime | null) ?? null,
+    autoMergeWaiting: (r.auto_merge_waiting as string | null) ?? null,
     createdAt: r.created_at as IsoTime,
     updatedAt: r.updated_at as IsoTime,
   };

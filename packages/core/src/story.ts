@@ -70,6 +70,8 @@ export interface UnitStory {
   // The folder the unit's worker edits in, from its latest attempt.
   checkout: string | null;
   pr: { number: number; url: string; repo: string; forge: string; draft: boolean; blocker: string | null } | null;
+  // The developer's auto-merge while it is on, and what it waits on now.
+  autoMerge: { since: string; waiting: string | null } | null;
   costUsd: number;
   started: IsoTime | null;
   ended: IsoTime | null;
@@ -496,6 +498,7 @@ export function unitStory(db: Db, _boot: Bootstrap, unit: Unit): UnitStory {
           blocker: unit.state === "ready" ? mergeBlocker(db, unit.id, mr.status) : null,
         }
       : null,
+    autoMerge: unit.autoMergeAt && unit.state !== "merged" ? { since: unit.autoMergeAt, waiting: unit.autoMergeWaiting } : null,
     costUsd: attempts.reduce((s, a) => s + a.costUsd, 0),
     agents: agentsOf(db, unit, attempts, planner),
     now: nowOf(unit, { entries, rounds, gates, events, mr: mr ? { number: mr.number } : null, base, running: live ?? null, deps: dependencyEdges(db, unit) }),

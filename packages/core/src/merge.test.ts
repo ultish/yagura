@@ -10,6 +10,8 @@ import { commitAll, git } from "./git.js";
 import { addDeveloperNote, notesForBrief } from "./notes.js";
 import { layout } from "./paths.js";
 import { forgeFor, getMergeRequest, saveMergeRequest } from "./forge.js";
+import { approvalsOf } from "./audit.js";
+import { cancelAutoMerge, enableAutoMerge } from "./automerge.js";
 import { checkReady, recheckClosed } from "./merge.js";
 import { unitStory } from "./story.js";
 import {
@@ -21,6 +23,7 @@ import {
   getUnit,
   listGates,
   openStore,
+  recordEvent,
   getRepo,
   setApprovedSha,
   setMergePolicy,
@@ -275,5 +278,131 @@ describe("a ready unit on GitLab", () => {
 
     await checkReady(ctx, unit.id);
     expect(db.prepare("SELECT 1 FROM events WHERE unit_id = ? AND type = 'merge.refused'").all(unit.id)).toHaveLength(1);
+  });
+});
+
+describe("auto-merge on one unit", () => {
+  async function withPullRequest(unit: Unit) {
+    const forge = forgeFor(db, getRepo(db, "r" as RepoId))!;
+    const pr = await forge.openDraft({ branch: unit.branch!, base: "main", title: "t", body: "b" });
+    await forge.markReady(pr.number);
+    saveMergeRequest(db, {
+      unitId: unit.id,
+      forge: "gh",
+      forgeRepo: "ultish/r",
+      number: pr.number,
+      url: pr.url,
+      branch: unit.branch!,
+      headSha: unit.approvedSha!,
+      baseSha: (await mainSha()) as Sha,
+    });
+  }
+  const editGh = (f: (s: { prs: Record<string, unknown>[] }) => void) => {
+    const s = JSON.parse(readFileSync(ghState, "utf8"));
+    f(s);
+    writeFileSync(ghState, JSON.stringify(s));
+  };
+  const lastCommentEvent = () => (db.prepare("SELECT MAX(id) AS id FROM events WHERE type = 'pr.comment'").get() as { id: number }).id;
+  function leadHandledComments(unit: Unit) {
+    const lead = createAttempt(db, unit.id, "claude", null);
+    db.prepare("UPDATE attempts SET role = 'lead', state = 'handed_off' WHERE id = ?").run(lead.id);
+    recordEvent(db, "lead.woken", { projectId: project, unitId: unit.id, attemptId: lead.id }, { trigger: "comment", through: lastCommentEvent() });
+  }
+
+  it("merges a unit waiting at the merge gate with no answer to the gate, and the audit says the developer allowed it", async () => {
+    setMergePolicy(db, project, "human");
+    const unit = await readyUnit(true);
+    await checkReady(ctx, unit.id);
+    expect(landGate(unit).state).toBe("open");
+
+    enableAutoMerge(db, unit.id);
+    expect(getUnit(db, unit.id).autoMergeAt).not.toBeNull();
+    expect(await checkReady(ctx, unit.id)).toEqual({ repoId: "r", base: "main" });
+    const done = getUnit(db, unit.id);
+    expect(done.state).toBe("merged");
+    expect(await mainSha()).toBe(done.mergedSha);
+    expect(landGate(unit).state).toBe("cancelled");
+    expect(approvalsOf(db, done).approvedBy).toMatch(/auto-merge enabled by the developer at \d{4}-/);
+  });
+
+  it("cancelling leaves the unit at the merge gate: nothing merges and the gate still waits for an answer", async () => {
+    setMergePolicy(db, project, "human");
+    const unit = await readyUnit(true);
+    await checkReady(ctx, unit.id);
+    const before = await mainSha();
+
+    enableAutoMerge(db, unit.id);
+    cancelAutoMerge(db, unit.id);
+    expect(getUnit(db, unit.id).autoMergeAt).toBeNull();
+    expect(await checkReady(ctx, unit.id)).toBeNull();
+    expect(getUnit(db, unit.id).state).toBe("ready");
+    expect(landGate(unit).state).toBe("open");
+    expect(await mainSha()).toBe(before);
+    expect(approvalsOf(db, getUnit(db, unit.id)).approvedBy).toBeNull();
+  });
+
+  it("refuses under the auto-merge policy and for a unit that is not ready", async () => {
+    setMergePolicy(db, project, "auto");
+    const unit = await readyUnit(true);
+    expect(() => enableAutoMerge(db, unit.id)).toThrow(/auto-merge policy/);
+    setMergePolicy(db, project, "human");
+    transitionUnit(db, unit.id, "judging");
+    expect(() => enableAutoMerge(db, unit.id)).toThrow(/ready/);
+  });
+
+  it("waits while a review thread is open and says so, then merges once it is resolved", async () => {
+    setMergePolicy(db, project, "human");
+    const unit = await readyUnit(true);
+    await withPullRequest(unit);
+    enableAutoMerge(db, unit.id);
+    editGh((s) => (s.prs[0]!.threads = [{ id: "T1", isResolved: false, path: "a.ts", line: 3, comments: [{ author: { login: "rev" }, body: "why?" }] }]));
+    const before = await mainSha();
+
+    expect(await checkReady(ctx, unit.id)).toBeNull();
+    leadHandledComments(getUnit(db, unit.id));
+    expect(await checkReady(ctx, unit.id)).toBeNull();
+    expect(await mainSha()).toBe(before);
+    expect(getUnit(db, unit.id).autoMergeWaiting).toBe("1 review thread is still open");
+    expect(unitStory(db, ctx.boot, getUnit(db, unit.id)).autoMerge?.waiting).toBe("1 review thread is still open");
+
+    editGh((s) => (s.prs[0]!.threads = []));
+    expect(await checkReady(ctx, unit.id)).toEqual({ repoId: "r", base: "main" });
+    expect(getUnit(db, unit.id).state).toBe("merged");
+  });
+
+  it("holds a new commit for judging, stays enabled, and merges once the new head is approved", async () => {
+    setMergePolicy(db, project, "human");
+    const unit = await readyUnit(true);
+    enableAutoMerge(db, unit.id);
+    const before = await mainSha();
+    await git(["checkout", "--quiet", unit.branch!], { cwd: seed });
+    writeFileSync(join(seed, "more.txt"), "more\n");
+    await git(["add", "-A"], { cwd: seed });
+    await git(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "more"], { cwd: seed });
+    await git(["push", "--quiet", "origin", unit.branch!], { cwd: seed });
+    const head = await git(["rev-parse", "HEAD"], { cwd: seed });
+    await git(["checkout", "--quiet", "main"], { cwd: seed });
+
+    expect(await checkReady(ctx, unit.id)).toBeNull();
+    expect(getUnit(db, unit.id)).toMatchObject({ state: "judging" });
+    expect(getUnit(db, unit.id).autoMergeAt).not.toBeNull();
+    expect(await mainSha()).toBe(before);
+
+    transitionUnit(db, unit.id, "ready");
+    setApprovedSha(db, unit.id, head as Sha);
+    expect(await checkReady(ctx, unit.id)).toEqual({ repoId: "r", base: "main" });
+    expect(getUnit(db, unit.id).state).toBe("merged");
+  });
+
+  it("holds the merge for a new review comment until the unit lead has answered it", async () => {
+    setMergePolicy(db, project, "human");
+    const unit = await readyUnit(true);
+    await withPullRequest(unit);
+    enableAutoMerge(db, unit.id);
+    editGh((s) => (s.prs[0]!.threads = [{ id: "T1", isResolved: false, path: null, line: null, comments: [{ author: { login: "rev" }, body: "wait" }] }]));
+
+    expect(await checkReady(ctx, unit.id)).toBeNull();
+    expect(getUnit(db, unit.id).autoMergeWaiting).toBe("a new review comment waits for the unit lead");
+    expect(getUnit(db, unit.id).state).toBe("ready");
   });
 });
