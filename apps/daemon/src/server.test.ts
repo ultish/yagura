@@ -192,6 +192,12 @@ describe("daemon API", () => {
     expect(await again.json()).toEqual({ error: "U1 is dropped and cannot be dropped" });
   });
 
+  it("refuses auto-merge on a unit that is not ready, and says why", async () => {
+    const res = await post("/api/projects/orders/units/1/auto-merge", { enabled: true });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toMatch(/auto-merge can be enabled on a ready unit/);
+  });
+
   it("holds a unit and releases it, saying why when it cannot", async () => {
     const hold = await post("/api/projects/orders/units/1/hold", { note: "schema not deployed" });
     expect(hold.status).toBe(200);

@@ -310,6 +310,9 @@ export interface Unit {
   // Set while the developer holds the unit: no worker, judge or unit lead starts on it until it is released.
   heldAt: IsoTime | null;
   holdReason: string | null;
+  // Set while the developer's auto-merge is on: yagura merges the unit once nothing blocks it, and autoMergeWaiting says what does now.
+  autoMergeAt: IsoTime | null;
+  autoMergeWaiting: string | null;
   createdAt: IsoTime;
   updatedAt: IsoTime;
 }

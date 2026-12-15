@@ -76,7 +76,8 @@ export function approvalsOf(db: Db, unit: Unit): Approvals {
     requestedBy = said ? `${said.by ? `@${said.by}` : "a trusted user"} on issue #${said.number}` : `Talk conversation ${origin.threadId}, "${origin.title}"`;
   }
   let approvedBy: string | null = null;
-  if (project.mergePolicy === "auto") approvedBy = `the auto-merge policy of project ${project.id}`;
+  if (unit.autoMergeAt) approvedBy = `${userInfo().username} via auto-merge enabled by the developer at ${unit.autoMergeAt}`;
+  else if (project.mergePolicy === "auto") approvedBy = `the auto-merge policy of project ${project.id}`;
   else {
     const gate = db
       .prepare("SELECT id, resolved_at FROM gates WHERE unit_id = ? AND kind = 'land' AND state = 'answered' AND answer = 'land' ORDER BY id DESC LIMIT 1")
