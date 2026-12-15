@@ -4,10 +4,10 @@ import type { Attempt, Sha } from "./domain.js";
 export type ResumeChoice = { resume: Attempt; fresh: null } | { resume: null; fresh: string | null };
 
 // A worker that is sent back (changes asked, a conflict) resumes its own session, which keeps its context, unless that session is
-// gone, cannot resume, or is nearly full.
+// gone, ran on a model this round no longer uses, cannot resume, or is nearly full.
 export function chooseResume(
   attempts: Attempt[],
-  opts: { enabled: boolean; canResume: boolean; maxContext: number; windows?: readonly string[] },
+  opts: { enabled: boolean; canResume: boolean; maxContext: number; windows?: readonly string[]; escalating?: boolean },
 ): ResumeChoice {
   const last = attempts.filter((a) => a.role === "worker" || a.role === null).at(-1);
   if (!last || last.state !== "handed_off") return { resume: null, fresh: null };
@@ -15,6 +15,7 @@ export function chooseResume(
   if (!opts.enabled) return fresh("is not resumed: resume is off");
   if (!opts.canResume) return fresh(`ran on ${last.harness}, which cannot resume`);
   if (!last.sessionId || !last.worktreePath || !last.branch || !last.baseSha) return fresh("left no session to resume");
+  if (opts.escalating) return fresh("ran on the default model, so the expert model starts a fresh session");
   const share = last.contextPeak / contextWindow(last.model, opts.windows);
   if (share > opts.maxContext) return fresh(`peaked at ${Math.round(share * 100)}% of its context window`);
   return { resume: last, fresh: null };

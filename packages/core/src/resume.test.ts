@@ -46,6 +46,18 @@ describe("chooseResume", () => {
   });
 });
 
+describe("chooseResume when the round escalates to the expert model", () => {
+  it("starts fresh instead of resuming the default model's session", () => {
+    expect(chooseResume([attempt(1)], { ...opts, escalating: true })).toEqual({
+      resume: null,
+      fresh: "attempt 1 ran on the default model, so the expert model starts a fresh session",
+    });
+  });
+  it("still resumes when the last session already ran on the expert model", () => {
+    expect(chooseResume([attempt(1)], { ...opts, escalating: false }).resume?.n).toBe(1);
+  });
+});
+
 describe("configured context windows", () => {
   it("falls back to 200k, or 1M for a 1m model, when nothing matches", () => {
     expect(contextWindow("claude-opus-5-5")).toBe(200_000);
