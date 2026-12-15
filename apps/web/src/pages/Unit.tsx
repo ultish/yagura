@@ -517,6 +517,7 @@ function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; r
           {story.gates.map((g) => (
             <GateAnswer key={g.id} gate={g} request={story.pr} reload={reload} />
           ))}
+          {story.pr?.blocker && <span className="s-bell merge-blocker">{story.pr.blocker}</span>}
           {actions.includes("retry") && (
             <button className="btn" type="button" onClick={() => setForm("retry")}>
               {u.type === "plan" ? "Plan again" : "Retry"}

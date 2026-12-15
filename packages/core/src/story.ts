@@ -5,7 +5,7 @@ import { listSteers } from "./steer.js";
 import type { Bootstrap } from "./config.js";
 import { listDisagreements, type Disagreement } from "./disagreements.js";
 import { ROLE_NAMES, spendsAttempt, type Attempt, type IsoTime, type LeadAction, type Unit, type UnitId, type UnitState } from "./domain.js";
-import { getMergeRequest } from "./forge.js";
+import { getMergeRequest, type PrStatus } from "./forge.js";
 import { getEvidenceRun } from "./evidence.js";
 import { getProject, getRepo, getUnit, listAttempts, listGates, type Db, type Gate, unitBase } from "./store.js";
 import { dependencyEdges, type DepEdge } from "./chain.js";
@@ -55,13 +55,21 @@ export interface StoryRound {
   at: IsoTime;
   text: string;
 }
+// Why the forge will not merge a ready unit: what it reports now, else why it last refused a Merge.
+function mergeBlocker(db: Db, unitId: UnitId, status: PrStatus | null): string | null {
+  if (status?.blocker) return status.blocker;
+  const row = db.prepare("SELECT data_json FROM events WHERE unit_id = ? AND type = 'merge.refused' ORDER BY id DESC LIMIT 1").get(unitId) as
+    { data_json: string } | undefined;
+  return row ? ((JSON.parse(row.data_json) as { reason?: string }).reason ?? null) : null;
+}
+
 export interface UnitStory {
   unit: Unit;
   projectId: string;
   base: string | null;
   // The folder the unit's worker edits in, from its latest attempt.
   checkout: string | null;
-  pr: { number: number; url: string; repo: string; forge: string; draft: boolean } | null;
+  pr: { number: number; url: string; repo: string; forge: string; draft: boolean; blocker: string | null } | null;
   costUsd: number;
   started: IsoTime | null;
   ended: IsoTime | null;
@@ -479,7 +487,14 @@ export function unitStory(db: Db, _boot: Bootstrap, unit: Unit): UnitStory {
     base,
     checkout: [...attempts].reverse().find((a) => a.role === "worker" && a.worktreePath)?.worktreePath ?? null,
     pr: mr
-      ? { number: mr.number, url: mr.url, repo: mr.forgeRepo, forge: mr.forge, draft: mr.status?.draft ?? !["ready", "merged"].includes(unit.state) }
+      ? {
+          number: mr.number,
+          url: mr.url,
+          repo: mr.forgeRepo,
+          forge: mr.forge,
+          draft: mr.status?.draft ?? !["ready", "merged"].includes(unit.state),
+          blocker: unit.state === "ready" ? mergeBlocker(db, unit.id, mr.status) : null,
+        }
       : null,
     costUsd: attempts.reduce((s, a) => s + a.costUsd, 0),
     agents: agentsOf(db, unit, attempts, planner),

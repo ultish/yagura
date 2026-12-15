@@ -11,7 +11,8 @@ import { checkRetroWatch, scanReverts, watchingFor } from "./retro.js";
 import { currentRound, runWorkerRound } from "./runner.js";
 import { runJudgeRound } from "./judge.js";
 import { pendingWake, runLeadRound } from "./lead.js";
-import { checkReady, syncWithBase, unitsOnBase } from "./merge.js";
+import { getMergeRequest } from "./forge.js";
+import { checkReady, recheckClosed, syncWithBase, unitsOnBase } from "./merge.js";
 import { pushUnitTag } from "./tag.js";
 import { ensureMirror, resolveRef } from "./git.js";
 import { readiness, runningAttempts } from "./schedule.js";
@@ -232,6 +233,22 @@ export class Engine {
     for (const u of listUnits(this.db, project.id)) {
       if (!isBuild(u) || u.heldAt || this.inflight.has(`unit:${u.id}`)) continue;
       const label = `U${u.seq}: ${u.title}`;
+      if (u.state === "stuck" && this.readyDue(u) && this.closedByForge(u)) {
+        this.readyCheckedAt.set(u.id, Date.now());
+        this.unitTask(
+          u.id,
+          `closed request check ${label}`,
+          async () => {
+            const merged = await recheckClosed(this.ctx, u.id);
+            if (merged) {
+              this.log(`✔ U${u.seq} was merged after its request was seen closed`);
+              this.syncBase(merged.repoId, merged.base);
+            }
+          },
+          true,
+        );
+        continue;
+      }
       const wake = u.state === "stuck" || u.state === "ready" ? pendingWake(this.db, u) : null;
       if (wake) {
         if (this.slotFree(project, resolveSetting(this.db, "role.lead.harness", at(u)).value))
@@ -360,6 +377,14 @@ export class Engine {
     const round = currentRound(this.db, u.id);
     const why = lastTransition(this.db, u.id)?.data.reason;
     return round.kind === "fresh" && typeof why === "string" ? { kind: "fresh" as const, reason: why } : round;
+  }
+
+  // A request yagura saw closed on the forge (not one it closed itself for a drop), which the forge may still report merged.
+  private closedByForge(u: Unit): boolean {
+    return (
+      getMergeRequest(this.db, u.id)?.state === "closed" &&
+      this.db.prepare("SELECT 1 FROM events WHERE unit_id = ? AND type = 'pr.closed'").get(u.id) !== undefined
+    );
   }
 
   private readyDue(u: Unit): boolean {

@@ -363,6 +363,18 @@ describe("daemon API", () => {
     });
   });
 
+  it("sends an agent's context window resolved from model.context_windows, falling back as the resume logic does", async () => {
+    const window = async () => ((await (await get("/api/attempts/1")).json()) as { contextWindow: number }).contextWindow;
+    db.prepare("UPDATE attempts SET model = 'My-LLM-v2' WHERE id = 1").run();
+    expect(await window()).toBe(200_000);
+    await post("/api/settings", { scope: "global", key: "model.context_windows", value: ["my-llm*=500000"] });
+    expect(await window()).toBe(500_000);
+    db.prepare("UPDATE attempts SET model = 'other[1m]' WHERE id = 1").run();
+    expect(await window()).toBe(1_000_000);
+    db.prepare("UPDATE attempts SET model = NULL WHERE id = 1").run();
+    expect(await window()).toBe(200_000);
+  });
+
   it("returns an agent's log as parsed events, resumable by line", async () => {
     const log = (await (await get("/api/attempts/1/log")).json()) as { lines: { events: { kind: string }[] }[]; next: number };
     expect(log.next).toBe(2);

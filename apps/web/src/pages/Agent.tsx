@@ -476,7 +476,7 @@ export function Agent({ attemptId }: { attemptId: number }) {
   const start = a.startedAt ? Date.parse(a.startedAt) : timeline.startedAt;
   const elapsed = a.startedAt ? (a.endedAt ? Date.parse(a.endedAt) : now) - Date.parse(a.startedAt) : 0;
   const ctxPeak = contextShown(a.contextPeak, timeline.contextPeak);
-  const window = /1m|\[1m\]/.test(a.model ?? "") ? 1_000_000 : 200_000;
+  const window = d.contextWindow;
   const tabs: { key: "log" | "diff" | "run"; label: string }[] = [
     { key: "log", label: "Log" },
     ...(u.type !== "plan" ? [{ key: "diff" as const, label: "Diff" }] : []),

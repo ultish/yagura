@@ -5,11 +5,12 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RunContext } from "./agent.js";
 import { setSetting, type Bootstrap } from "./config.js";
-import type { ProjectId, RepoId, Unit } from "./domain.js";
+import type { ProjectId, RepoId, Sha, Unit } from "./domain.js";
 import { commitAll, git } from "./git.js";
 import { addDeveloperNote, notesForBrief } from "./notes.js";
 import { layout } from "./paths.js";
-import { checkReady } from "./merge.js";
+import { forgeFor, getMergeRequest, saveMergeRequest } from "./forge.js";
+import { checkReady, recheckClosed } from "./merge.js";
 import { unitStory } from "./story.js";
 import {
   addProject,
@@ -20,6 +21,7 @@ import {
   getUnit,
   listGates,
   openStore,
+  getRepo,
   setApprovedSha,
   setMergePolicy,
   setProjectState,
@@ -176,5 +178,102 @@ describe("a ready unit with a developer's note its approving judge never had", (
     db.prepare("INSERT INTO developer_notes (unit_id, body, route, created_at) VALUES (?, 'late', 'saved', '2026-01-01T00:00:00.000Z')").run(unit.id);
     expect(await checkReady(ctx, unit.id)).toBeNull();
     expect(getUnit(db, unit.id).state).toBe("ready");
+  });
+});
+
+describe("a ready unit on GitLab", () => {
+  let glState: string;
+  const edit = (f: (s: { mrs: Record<string, unknown>[] }) => void) => {
+    const s = JSON.parse(readFileSync(glState, "utf8"));
+    f(s);
+    writeFileSync(glState, JSON.stringify(s));
+  };
+
+  async function readyOnGitlab(): Promise<Unit> {
+    const unit = await readyUnit(true);
+    const forge = forgeFor(db, getRepo(db, "r" as RepoId))!;
+    const pr = await forge.openDraft({ branch: unit.branch!, base: "main", title: "t", body: "b" });
+    await forge.markReady(pr.number);
+    saveMergeRequest(db, {
+      unitId: unit.id,
+      forge: "glab",
+      forgeRepo: "gitlab.example.com/team/r",
+      number: pr.number,
+      url: pr.url,
+      branch: unit.branch!,
+      headSha: unit.approvedSha!,
+      baseSha: (await mainSha()) as Sha,
+    });
+    return unit;
+  }
+
+  beforeEach(() => {
+    glState = join(root, "gl.json");
+    process.env.FAKE_GLAB_ORIGIN = origin;
+    process.env.FAKE_GLAB_STATE = glState;
+    process.env.GITLAB_HOST = "gitlab.example.com";
+    setRepoForge(db, "r" as RepoId, "glab", true);
+    setSetting(db, "repo", "r", "forge.repo", "gitlab.example.com/team/r");
+    setSetting(db, "global", "", "forge.glab_bin", fileURLToPath(new URL("./harness/fixtures/fake-glab.mjs", import.meta.url)));
+    setMergePolicy(db, project, "auto");
+  });
+  afterEach(() => {
+    delete process.env.FAKE_GLAB_ORIGIN;
+    delete process.env.FAKE_GLAB_STATE;
+    delete process.env.GITLAB_HOST;
+  });
+
+  it("is not dropped or stuck while GitLab reports its merge as locked, and merges once GitLab says merged", async () => {
+    const unit = await readyOnGitlab();
+    edit((s) => (s.mrs[0]!.state = "locked"));
+    expect(await checkReady(ctx, unit.id)).toBeNull();
+    expect(getUnit(db, unit.id).state).toBe("ready");
+    expect(getMergeRequest(db, unit.id)!.state).toBe("open");
+
+    edit((s) => Object.assign(s.mrs[0]!, { state: "merged", merge_commit_sha: "c".repeat(40), sha: unit.approvedSha }));
+    expect(await checkReady(ctx, unit.id)).toEqual({ repoId: "r", base: "main" });
+    expect(getUnit(db, unit.id)).toMatchObject({ state: "merged", mergedSha: "c".repeat(40) });
+  });
+
+  it("records a merge request seen closed, and ends the unit merged when GitLab later reports it merged", async () => {
+    const unit = await readyOnGitlab();
+    edit((s) => Object.assign(s.mrs[0]!, { state: "closed", sha: unit.approvedSha }));
+    await checkReady(ctx, unit.id);
+    expect(getUnit(db, unit.id).state).toBe("stuck");
+    expect(getMergeRequest(db, unit.id)!.state).toBe("closed");
+
+    expect(await recheckClosed(ctx, unit.id)).toBeNull();
+    expect(getUnit(db, unit.id).state).toBe("stuck");
+
+    edit((s) => Object.assign(s.mrs[0]!, { state: "merged", merge_commit_sha: "d".repeat(40) }));
+    expect(await recheckClosed(ctx, unit.id)).toEqual({ repoId: "r", base: "main" });
+    expect(getUnit(db, unit.id)).toMatchObject({ state: "merged", mergedSha: "d".repeat(40) });
+    expect(getMergeRequest(db, unit.id)!.state).toBe("merged");
+  });
+
+  it("leaves a merge request that is still closed alone, and one that never was closed", async () => {
+    const unit = await readyOnGitlab();
+    expect(await recheckClosed(ctx, unit.id)).toBeNull();
+    expect(getUnit(db, unit.id).state).toBe("ready");
+  });
+
+  it.each([
+    ["discussions_not_resolved", "open discussion threads"],
+    ["not_approved", "approvals"],
+    ["ci_still_running", "pipeline is still running"],
+  ])("shows why GitLab blocks the merge (%s) on the unit page and records the refusal", async (detailed, words) => {
+    const unit = await readyOnGitlab();
+    edit((s) => (s.mrs[0]!.detailed_merge_status = detailed));
+    expect(await checkReady(ctx, unit.id)).toBeNull();
+
+    expect(getUnit(db, unit.id).state).toBe("ready");
+    const story = unitStory(db, ctx.boot, getUnit(db, unit.id));
+    expect(story.pr!.blocker).toContain(words);
+    const refused = db.prepare("SELECT data_json FROM events WHERE unit_id = ? AND type = 'merge.refused'").all(unit.id) as { data_json: string }[];
+    expect(refused).toHaveLength(1);
+    expect(JSON.parse(refused[0]!.data_json).reason).toContain(words);
+
+    await checkReady(ctx, unit.id);
+    expect(db.prepare("SELECT 1 FROM events WHERE unit_id = ? AND type = 'merge.refused'").all(unit.id)).toHaveLength(1);
   });
 });
