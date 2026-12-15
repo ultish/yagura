@@ -53,7 +53,7 @@ export const UNIT_TRANSITIONS: Record<UnitState, readonly UnitState[]> = {
   building: ["building", "judging", "stuck", "waiting", "merged", "dropped"],
   judging: ["judging", "ready", "building", "stuck", "dropped"],
   ready: ["merged", "judging", "building", "stuck", "dropped"],
-  stuck: ["waiting", "building", "judging", "ready", "dropped"],
+  stuck: ["waiting", "building", "judging", "ready", "merged", "dropped"],
   merged: [],
   dropped: [],
 };
