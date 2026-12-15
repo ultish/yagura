@@ -40,7 +40,7 @@ import {
   validateProposal,
   type ApplyProposalResult,
 } from "./proposal.js";
-import { editSpec, readSpec, relevantSections, renderSpec, writeSpec, type Spec } from "./spec.js";
+import { decisionsSection, editSpec, readSpec, relevantSections, renderSpec, writeSpec, type Spec, type SpecSection } from "./spec.js";
 import { generateStatus } from "./status.js";
 import { getEnvironment, getProject, getRepo, now, recordEvent, type Db } from "./store.js";
 import { describeRoute } from "./route.js";
@@ -108,7 +108,7 @@ export const estimateTokens = (text: string) => Math.ceil(text.length / 4);
 export interface ContextParts {
   fixed: string[];
   statuses: { projectId: string; text: string }[];
-  spec: { projectId: string; toc: string[]; whole: string; relevant: { heading: string; body: string }[] }[];
+  spec: { projectId: string; toc: string[]; whole: string; relevant: SpecSection[]; decisions?: SpecSection }[];
   history: { id: number; role: string; body: string }[];
 }
 
@@ -117,6 +117,8 @@ export interface AssembledContext {
   usedTokens: number;
   dropped: { messages: number; statusTruncated: string[]; specSections: number };
 }
+
+const sectionBlock = (s: SpecSection) => `#### ${s.heading}\n${s.body}`;
 
 function truncateTo(text: string, tokens: number, note: string): string {
   if (estimateTokens(text) <= tokens) return text;
@@ -147,8 +149,14 @@ export function assembleContext(parts: ContextParts, budgetTokens: number): Asse
     }
     const lines = [`### spec of ${s.projectId}: sections ${s.toc.map((h) => `"${h}"`).join(", ")}`];
     specLeft -= estimateTokens(lines[0]!);
+    // Never dropped for size: an edit replaces the whole section, so restating a partial copy would lose rules.
+    if (s.decisions) {
+      lines.push(sectionBlock(s.decisions));
+      specLeft -= estimateTokens(sectionBlock(s.decisions));
+    }
     for (const sec of s.relevant) {
-      const block = `#### ${sec.heading}\n${sec.body}`;
+      if (sec.heading === s.decisions?.heading) continue;
+      const block = sectionBlock(sec);
       if (estimateTokens(block) > specLeft) {
         dropped.specSections++;
         continue;
@@ -243,7 +251,7 @@ ${b.message.body}
 Load the yagura-watchman skill first and follow it.
 
 ## REPORT
-Reply to the developer in plain prose. Then end your final message with exactly one fenced \`yagura\` block holding this turn's records (omit any key you do not need; \`{}\` is valid). Put \`spec\` edits in only when the developer asked you to change an existing project's spec; the detail of a task you propose goes in the unit's goal and context. Spec edits beside a \`proposal\` wait for Go with it:
+Reply to the developer in plain prose. Then end your final message with exactly one fenced \`yagura\` block holding this turn's records (omit any key you do not need; \`{}\` is valid). Put \`spec\` edits in only when the developer asked you to change an existing project's spec or accepted your offer to; the detail of a task you propose goes in the unit's goal and context. Spec edits beside a \`proposal\` wait for Go with it:
 
 \`\`\`yagura
 {
@@ -430,6 +438,7 @@ export function buildWatchmanBrief(ctx: { db: Db; boot: RunContext["boot"] }, th
     toc: s.sections.map((x) => x.heading),
     whole: renderSpec(s),
     relevant: relevantSections(s, message.body),
+    decisions: decisionsSection(s),
   }));
   const history = listMessages(db, threadId).filter((m) => m.id !== message.id);
 
@@ -508,8 +517,10 @@ export function buildWatchmanUpdate(ctx: { db: Db; boot: RunContext["boot"] }, t
       blocks.push(truncateTo(s.text, Math.floor(budget * 0.2), `… (truncated; run \`yagura show ${s.projectId}\` for the rest)`));
   for (const s of state.specs) {
     const whole = renderSpec(s.spec);
-    if (seen.specs[s.projectId] !== whole)
-      blocks.push(`### spec of ${s.projectId} (changed; whole)\n${truncateTo(whole, Math.floor(budget * 0.3), "… (truncated)")}`);
+    if (seen.specs[s.projectId] === whole) continue;
+    const shown = truncateTo(whole, Math.floor(budget * 0.3), "… (truncated)");
+    const decisions = shown === whole ? undefined : decisionsSection(s.spec);
+    blocks.push([`### spec of ${s.projectId} (changed; whole)\n${shown}`, ...(decisions ? [sectionBlock(decisions)] : [])].join("\n"));
   }
   if (seen.standing !== state.standing) blocks.push(`### Standing orders (changed)\n${state.standing || "(none)"}`);
   if (seen.catalog !== state.catalog) blocks.push(`### What yagura has (changed)\n${state.catalog}`);
