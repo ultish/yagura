@@ -329,6 +329,20 @@ textarea {
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+.item .actions .btn,
+.unit-now-actions .btn {
+  white-space: normal;
+  text-align: left;
+}
+.item.stacked {
+  flex-wrap: wrap;
+}
+.item.stacked .actions {
+  flex-basis: 100%;
+  flex-shrink: 1;
+  min-inline-size: 0;
+  justify-content: flex-start;
+}
 .facts {
   display: flex;
   flex-wrap: wrap;
@@ -2457,6 +2471,10 @@ svg a:hover {
   color: var(--muted);
   white-space: nowrap;
 }
+.tbl-dim.tbl-model {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .tbl-status.tone-bell {
   color: var(--bell-text);
 }
@@ -2504,6 +2522,15 @@ td.tbl-num {
     grid-template-columns: subgrid;
     grid-column: 1 / -1;
     align-items: start;
+  }
+  .item.stacked:not(.setting) {
+    align-content: start;
+  }
+  .item.stacked:not(.setting) .actions {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    inline-size: 0;
+    min-inline-size: 100%;
   }
 }
 .item.picked {
