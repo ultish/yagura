@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { z } from "zod";
 import type { EnvironmentId, ProjectId, RepoId, SettingScope } from "./domain.js";
-import { parseContextWindow } from "./resume.js";
+import { parseContextWindow } from "./context-window.js";
 import { now, type Db } from "./store.js";
 
 export interface Bootstrap {

@@ -406,3 +406,5 @@ const MENTION = /(?<![\w@])@(thread:\d+|repo:[a-z][a-z0-9-]*|[a-z][a-z0-9-]*(?:\
 export function parseMentions(text: string): string[] {
   return [...new Set([...text.matchAll(MENTION)].map((m) => m[1]!.replace(/[-.]+$/, "")))];
 }
+
+export { contextWindow, parseContextWindow } from "./context-window.js";

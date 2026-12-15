@@ -179,6 +179,7 @@ export interface AttemptDetail {
   unit: UnitView;
   project: { id: string; minTier: string; state: string };
   timeboxSeconds: number;
+  contextWindow: number;
   brief: string | null;
   handoff: string | null;
   leftovers: string | null;
