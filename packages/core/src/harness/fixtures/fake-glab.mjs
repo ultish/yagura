@@ -42,7 +42,7 @@ const DRAFT = /^\s*(\[draft\]|\(draft\)|draft:|draft)\s*/i;
 
 // GET projects/:id/merge_requests/:iid, in GitLab's shape.
 function view(m) {
-  const sha = m.state === "opened" ? git("rev-parse", `refs/heads/${m.source_branch}`) : m.sha;
+  const sha = m.state === "opened" || m.state === "locked" ? git("rev-parse", `refs/heads/${m.source_branch}`) : m.sha;
   let status = m.detailed_merge_status;
   if (!status) {
     try {

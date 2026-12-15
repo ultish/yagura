@@ -87,7 +87,7 @@ export async function recheckClosed(ctx: RunContext, unitId: UnitId): Promise<{ 
   const { db } = ctx;
   const unit = getUnit(db, unitId);
   const mr = getMergeRequest(db, unitId);
-  if (!mr || mr.state !== "closed" || !unit.state !== "stuck" || !unit.repoId) return null;
+  if (!mr || mr.state !== "closed" || unit.state !== "stuck" || !unit.repoId) return null;
   const forge = forgeFor(db, getRepo(db, unit.repoId));
   if (!forge) return null;
   const status = await forge.status(mr.number);
