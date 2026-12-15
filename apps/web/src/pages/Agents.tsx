@@ -49,7 +49,7 @@ export function Agents() {
         </td>
         <ClampCell title={t.threadTitle}>{t.threadTitle}</ClampCell>
         <StatusCell tone={tone}>{result}</StatusCell>
-        <td className="tbl-dim">{modelName(t.model)}</td>
+        <td className="tbl-dim tbl-model">{modelName(t.model)}</td>
         <td className="tbl-num">{usd(t.costUsd)}</td>
         <td className="tbl-num">{t.contextPeak > 0 ? tokens(t.contextPeak) : "–"}</td>
         <td className="tbl-num">{when(t.startedAt, t.endedAt, false)}</td>
@@ -111,7 +111,7 @@ export function Agents() {
           {outcome}
           {a.missingSkills.length ? `; skipped ${a.missingSkills.join(", ")}` : ""}
         </StatusCell>
-        <td className="tbl-dim">{modelName(a.model)}</td>
+        <td className="tbl-dim tbl-model">{modelName(a.model)}</td>
         <td className="tbl-num">{usd(a.costUsd)}</td>
         <td className="tbl-num">{a.contextPeak > 0 ? tokens(a.contextPeak) : "–"}</td>
         <td className="tbl-num">{when(a.startedAt, a.endedAt, false)}</td>
