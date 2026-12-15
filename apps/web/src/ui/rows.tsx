@@ -144,6 +144,18 @@ export function NoteForm({
   );
 }
 
+export function DismissGate({ id, onDone }: { id: number; onDone?: () => void }) {
+  const action = useAction();
+  return (
+    <>
+      <button className="btn" type="button" disabled={action.busy} onClick={() => action.run(() => api(`/api/gates/${id}/dismiss`, { body: {} }).then(onDone))}>
+        Dismiss
+      </button>
+      {action.error && <span className="s-bell">{action.error}</span>}
+    </>
+  );
+}
+
 const threadOf = (question: string) => /thread (\d+)/.exec(question)?.[1] ?? null;
 
 export function BellRow({ item, showProject }: { item: BellItem; showProject: boolean }) {
@@ -254,6 +266,7 @@ export function BellRow({ item, showProject }: { item: BellItem; showProject: bo
             </button>
           ))}
           <ReadRequest request={item.request} />
+          <DismissGate id={g.id} />
         </>
       }
     />

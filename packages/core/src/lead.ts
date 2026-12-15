@@ -126,6 +126,11 @@ function wakeReason(db: Db, unit: Unit, since: string): LeadWake | null {
   const answers = eventsSince(db, unit.id, "gate.answered", since)
     .filter((d) => d.kind === "lead")
     .map((d) => `The developer answered your question: ${String(d.answer)}`);
+  answers.push(
+    ...eventsSince(db, unit.id, "gate.cancelled", since)
+      .filter((d) => d.kind === "lead" && d.by === "developer")
+      .map(() => "The developer dismissed your question without answering it. Decide without it."),
+  );
   const unread = unit.state === "ready" ? unreadNotes(db, unit) : [];
   if ((notes.length || answers.length || unread.length) && (unit.state === "stuck" || unit.state === "ready")) {
     const late = unread
