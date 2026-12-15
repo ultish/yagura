@@ -1,4 +1,4 @@
-import { gateOptionLabel } from "../lib/gates";
+import { gateOptionLabel, longGateOptions } from "../lib/gates";
 import { Fragment, useState } from "react";
 import { api, useApi, useNow, type ProjectDetail, type UnitView } from "../api";
 import { modelName, sha, spend, tokens } from "../lib/format";
@@ -102,6 +102,7 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
           )}
         </>
       }
+      stacked={!!gate && longGateOptions(gate.options)}
       actions={
         !retrying &&
         !waking &&

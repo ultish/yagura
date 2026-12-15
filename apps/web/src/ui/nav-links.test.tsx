@@ -140,3 +140,24 @@ describe("a button that only navigates", () => {
     followsLikeALink(find("Read"), "/talk/12");
   });
 });
+
+describe("a bell row's buttons", () => {
+  const row = (options: string[]) => {
+    const gate = { id: 1, kind: "land", question: "Q?", options, state: "open", answer: null, defaultOption: null, createdAt: "2026-01-01T00:00:00Z" };
+    const item = { kind: "gate", id: "g1", projectId: "p", unit: null, gate } as unknown as BellItem;
+    render(createElement(BellRow, { item, showProject: true }));
+    return host.querySelector(".item")!;
+  };
+
+  it("drop under the description when the options are long, with their whole text", () => {
+    const a = "Land it as it is, then open a follow-up for the flaky retry logic in the scheduler tests";
+    const b = "Send it back to the worker with the reviewer's three comments and ask for a second attempt";
+    const r = row([a, b]);
+    expect(r.classList.contains("stacked")).toBe(true);
+    expect([...r.querySelectorAll(".actions .btn")].map((e) => e.textContent)).toEqual([a, b]);
+  });
+
+  it("stay beside the description when the options are short", () => {
+    expect(row(["land", "hold"]).classList.contains("stacked")).toBe(false);
+  });
+});
