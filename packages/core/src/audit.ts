@@ -3,7 +3,7 @@ import { userInfo } from "node:os";
 import { resolveSetting, type Bootstrap } from "./config.js";
 import { listDisagreements } from "./disagreements.js";
 import { listEvidenceRuns } from "./evidence.js";
-import { isBuild, type Attempt, type Project, type Unit, type ProjectId } from "./domain.js";
+import { CHANGELOG_CATEGORIES, isBuild, type AttemptId, type Attempt, type ChangelogCategory, type Project, type Unit, type ProjectId } from "./domain.js";
 import { layout } from "./paths.js";
 import { getRecord } from "./records.js";
 import { getProject, getUnit, listAttempts, listUnits, type Db } from "./store.js";
@@ -153,6 +153,15 @@ export function pullRequestBody(db: Db, project: Project, unit: Unit, url: strin
   ].join("\n");
 }
 
+// The last worker to hand off that named a category decides; none, or one yagura does not know, is other.
+function changelogCategory(workers: { id: AttemptId }[], db: Db): ChangelogCategory {
+  for (const w of [...workers].reverse()) {
+    const said = (getRecord(db, w.id, "handoff") as { changelog?: string } | null)?.changelog;
+    if (said && (CHANGELOG_CATEGORIES as readonly string[]).includes(said)) return said as ChangelogCategory;
+  }
+  return "other";
+}
+
 // The merge commit names the unit, the agents that built it, and the judge's approval, so main's history says how it was made.
 export function mergeMessage(db: Db, unit: Unit, pr: number | null, url: string | null): { subject: string; body: string } {
   const project = getProject(db, unit.projectId);
@@ -173,6 +182,9 @@ export function mergeMessage(db: Db, unit: Unit, pr: number | null, url: string 
       ...(requestedBy ? [`Requested-by: ${requestedBy}`] : []),
       ...(approvedBy ? [`Approved-by: ${approvedBy}`] : []),
       ...(link ? [`yagura: ${link}`] : []),
+      ...(resolveSetting(db, "landing.changelog_trailer", { projectId: project.id, repoId: unit.repoId }).value
+        ? [`Changelog: ${changelogCategory(workers, db)}`]
+        : []),
     ].join("\n"),
   };
 }

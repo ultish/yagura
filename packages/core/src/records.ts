@@ -1,6 +1,6 @@
 import { approvalProblem } from "./proof.js";
 import { z } from "zod";
-import { HANDOFF_STATUSES, JUDGE_VERDICTS, LEAD_ACTIONS, type AttemptId, type Handoff, type RecordKind, type Role } from "./domain.js";
+import { CHANGELOG_CATEGORIES, HANDOFF_STATUSES, JUDGE_VERDICTS, LEAD_ACTIONS, type AttemptId, type Handoff, type RecordKind, type Role } from "./domain.js";
 import { applyDelta, PlanDelta, PlanRejected } from "./plan.js";
 import { getAttempt, getUnit, now, recordEvent, type Db } from "./store.js";
 
@@ -19,6 +19,7 @@ export const HandoffRecord = z
     decisions: lines,
     notes: lines,
     followUps: lines,
+    changelog: z.enum(CHANGELOG_CATEGORIES).optional(),
   })
   .strict()
   .superRefine((h, ctx) => {

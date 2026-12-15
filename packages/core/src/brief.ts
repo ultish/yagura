@@ -7,7 +7,7 @@ export const WORKER_REPORT = recordInstructions(
   ["handoff"],
   [
     "- `done` when the unit's goal is met and you have shown it; `stuck` when you cannot go on (say what stops you with --reason). Running it again replaces your handoff, so repeat everything you recorded before.",
-    "- --did once per line of what you did. --evidence: what proves it, as run ids (`run:42`, from `yagura evidence run`), commits, and file:line. --decision: each choice the brief did not settle, what you deliberately did not do, and why. --note: assumptions and surprises. --follow-up: tasks worth doing next.",
+    "- --did once per line of what you did. --evidence: what proves it, as run ids (`run:42`, from `yagura evidence run`), commits, and file:line. --decision: each choice the brief did not settle, what you deliberately did not do, and why. --note: assumptions and surprises. --follow-up: tasks worth doing next. --changelog: the unit's changelog category from its goal, one of added, changed, fixed, deprecated, removed, security, performance, other (yagura writes a `Changelog:` trailer from it when the developer turned that on; never write or edit CHANGELOG.md yourself).",
   ],
 );
 

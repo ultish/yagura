@@ -298,6 +298,12 @@ export const SETTING_DOCS: Record<SettingKey, SettingDoc> = {
     help: "On: the link is written into the merge commit and the pull request. Off: only the pull request has it. A commit message cannot be changed after it merges, so turn this off if the dashboard's address may change or should not appear in the repo's history; the pull request description can be updated later.",
     advanced: true,
   },
+  "landing.changelog_trailer": {
+    group: "Git and merging",
+    title: "End landed commits with a Changelog trailer",
+    help: "On: the commit that lands each unit ends with a last line like Changelog: fixed, in a trailer block, whether it lands by pull request, merge request or push. The worker picks the category (added, changed, fixed, deprecated, removed, security, performance or other) from the unit's goal; none or an unknown one becomes other. GitLab's changelog feature reads this trailer, and a GitHub pipeline can read the same line. yagura never writes CHANGELOG.md.",
+    advanced: true,
+  },
   "yagura.url": {
     group: "Git and merging",
     emptyMeans: "no dashboard link",

@@ -2,7 +2,7 @@ import { userInfo } from "node:os";
 import { beforeEach, describe, expect, it } from "vitest";
 import { auditSection, approvalsOf, mergeMessage, pullRequestBody } from "./audit.js";
 import { setSetting } from "./config.js";
-import type { ProjectId, RepoId, Unit } from "./domain.js";
+import type { AttemptId, ProjectId, RepoId, Unit } from "./domain.js";
 import { recordDisagreement } from "./disagreements.js";
 import { putRecord } from "./records.js";
 import {
@@ -119,6 +119,45 @@ describe("the merge commit", () => {
     expect(m.body).toContain("Closes #19");
     expect(m.body).toMatch(/Approved-by: .+ via merge gate #\d+ at /);
     expect(m.body).toContain("yagura: http://yagura:7300/p/demo/u/1");
+  });
+
+  const worker = () => (db.prepare("SELECT id FROM attempts WHERE role = 'worker'").get() as { id: AttemptId }).id;
+  const handoff = (changelog?: string) =>
+    putRecord(db, worker(), "handoff", "", {
+      status: "done",
+      reason: null,
+      did: [],
+      evidence: [],
+      decisions: [],
+      notes: [],
+      followUps: [],
+      changelog,
+    } as never);
+
+  it("has no Changelog trailer unless the option is on", () => {
+    gate();
+    handoff("fixed");
+    const off = mergeMessage(db, unit, 22, null);
+    expect(off.body).not.toContain("Changelog");
+    expect(off.body.split("\n").at(-1)).toMatch(/^Approved-by: /);
+  });
+
+  it("ends with the worker's category as the last line when the option is on", () => {
+    gate();
+    setSetting(db, "global", "", "landing.changelog_trailer", true);
+    handoff("fixed");
+    const m = mergeMessage(db, unit, 22, "http://yagura:7300");
+    expect(m.body.split("\n").at(-1)).toBe("Changelog: fixed");
+    expect(m.body).toContain("yagura: http://yagura:7300/p/demo/u/1");
+  });
+
+  it("falls back to other when the handoff has no category or an unknown one", () => {
+    gate();
+    setSetting(db, "project", project, "landing.changelog_trailer", true);
+    handoff();
+    expect(mergeMessage(db, unit, null, null).body.split("\n").at(-1)).toBe("Changelog: other");
+    handoff("whatever");
+    expect(mergeMessage(db, unit, null, null).body.split("\n").at(-1)).toBe("Changelog: other");
   });
 
   it("leaves the link out when the project keeps it to the pull request", () => {

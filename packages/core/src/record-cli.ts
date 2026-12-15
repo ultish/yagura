@@ -24,6 +24,7 @@ const OPTIONS = {
   decision: { type: "string", multiple: true },
   note: { type: "string", multiple: true },
   "follow-up": { type: "string", multiple: true },
+  changelog: { type: "string" },
   finding: { type: "string", multiple: true },
   "stale-page": { type: "string", multiple: true },
   runs: { type: "string" },
@@ -57,6 +58,7 @@ function build(db: Db, attemptId: AttemptId, command: Exclude<RecordCommand, "ch
           decisions: v.decision ?? [],
           notes: v.note ?? [],
           followUps: v["follow-up"] ?? [],
+          changelog: v.changelog,
         },
       };
     case "judge": {

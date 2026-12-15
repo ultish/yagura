@@ -77,6 +77,16 @@ describe("agent records", () => {
     expect(judge.output).toMatch(/^yagura judge was not recorded: the worker role does not record judges\n/);
   });
 
+  it("takes a changelog category on the handoff and refuses one that is not on the list", async () => {
+    const s = session(unitOf("work"), "worker");
+    const bad = await s.call("handoff", "done", "--changelog", "tweaked");
+    expect(bad.code).toBe(1);
+    expect(bad.output).toMatch(/changelog/);
+    expect(s.missing().length).toBeGreaterThan(0);
+    expect((await s.call("handoff", "done", "--changelog", "performance")).code).toBe(0);
+    expect(s.missing()).toEqual([]);
+  });
+
   it("records a worker's handoff once it is valid, and the engine reads it without parsing any text", async () => {
     const s = session(unitOf("work"), "worker");
     expect(s.missing()).toEqual([expect.stringMatching(/^no handoff: run `yagura handoff done`/)]);

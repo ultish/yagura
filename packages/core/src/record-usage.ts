@@ -3,7 +3,8 @@ export const RECORD_COMMANDS = ["handoff", "judge", "decide", "plan", "check-don
 export type RecordCommand = (typeof RECORD_COMMANDS)[number];
 
 export const RECORD_USAGE: Record<RecordCommand, string> = {
-  handoff: 'yagura handoff done [--did "…"] [--evidence "run:12"] [--decision "…"] [--note "…"] [--follow-up "…"]  |  yagura handoff stuck --reason "…"',
+  handoff:
+    'yagura handoff done [--did "…"] [--evidence "run:12"] [--decision "…"] [--note "…"] [--follow-up "…"] [--changelog <category>]  |  yagura handoff stuck --reason "…"',
   judge:
     'yagura judge approve --runs <id,…>  |  yagura judge changes --finding "<file:line> what is wrong" [--finding "…"]  |  yagura judge ask --question "…"  (any of them may add --stale-page "<page>: what is wrong" for a guide page that is stale but not caused by this unit)',
   decide: 'yagura decide <resume|fresh|answer|reply|ask|replan|drop> --reason "…" [--note "…"] [--question "…"] [--reply "…"]',

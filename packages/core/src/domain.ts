@@ -94,6 +94,9 @@ export const ATTEMPT_STATES = ["queued", "running", "handed_off", "failed", "sto
 export type AttemptState = (typeof ATTEMPT_STATES)[number];
 
 // What an agent records through its yagura commands; the engine reads these, never the final message.
+export const CHANGELOG_CATEGORIES = ["added", "changed", "fixed", "deprecated", "removed", "security", "performance", "other"] as const;
+export type ChangelogCategory = (typeof CHANGELOG_CATEGORIES)[number];
+
 export const RECORD_KINDS = ["handoff", "judge", "decision", "plan"] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 

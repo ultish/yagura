@@ -582,7 +582,10 @@ export function gitlabForge(bin: string, repo: string, timeoutMs = 120_000): For
     // GitLab merges by the project's own method, which must be "Merge commit" for the unit's history to survive.
     // Left out, merge_when_pipeline_succeeds and auto_merge are false: it merges now or fails.
     async mergeCommit(iid, headSha, message) {
-      await api(["--method", "PUT", `${mrs}/${iid}/merge`], { sha: headSha, merge_commit_message: `${message.subject}\n\n${message.body}` });
+      const full = `${message.subject}\n\n${message.body}`;
+      // A project that forces squashing takes its squash message from this field, so the trailer must be in it too.
+      const squash = /^Changelog: \w+$/m.test(message.body) ? { squash_commit_message: full } : {};
+      await api(["--method", "PUT", `${mrs}/${iid}/merge`], { sha: headSha, merge_commit_message: full, ...squash });
     },
     async close(iid, comment) {
       await api(["--method", "POST", `${mrs}/${iid}/notes`], { body: marked(comment) });
