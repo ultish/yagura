@@ -2,7 +2,7 @@ import { DropButton } from "./DropButton";
 import { useId, useState, type ReactNode } from "react";
 import { api, useNow, type BellItem } from "../api";
 import { ReadRequest } from "./ReadRequest";
-import { gateOptionLabel, ifUnanswered } from "../lib/gates";
+import { gateOptionLabel, ifUnanswered, longGateOptions } from "../lib/gates";
 import { Inline } from "../lib/markdown";
 import { Link } from "./Link";
 
@@ -54,6 +54,7 @@ export function Row({
   below,
   id,
   highlight,
+  stacked,
 }: {
   seq: ReactNode;
   goal: ReactNode;
@@ -70,9 +71,11 @@ export function Row({
   // Lets a page link to one row, and mark it as the one it was sent to.
   id?: string;
   highlight?: boolean;
+  // The actions take their own line under the text instead of a column beside it.
+  stacked?: boolean;
 }) {
   return (
-    <div className={`item${highlight ? " picked" : ""}`} id={id}>
+    <div className={`item${highlight ? " picked" : ""}${stacked ? " stacked" : ""}`} id={id}>
       <span className="seq">{seq}</span>
       <div className="body">
         <div className="goal">
@@ -237,6 +240,7 @@ export function BellRow({ item, showProject }: { item: BellItem; showProject: bo
       tone={g.kind === "report" ? "pine" : "bell"}
       facts={unanswered && <span>{unanswered}</span>}
       extra={error}
+      stacked={longGateOptions(g.options)}
       actions={
         <>
           {thread && (
