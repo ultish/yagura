@@ -31,6 +31,9 @@ const OPTION_MEANS: Record<string, string> = {
   start: "Starts the unit.",
   seen: "Marks the report as read.",
 };
+// The answers a button can only number, so their full text has to be listed beside it.
+export const numberedAnswers = (options: string[], labels: string[]) =>
+  options.flatMap((option, i) => (option in OPTION_LABELS ? [] : [{ option, label: labels[i]! }]));
 export const answerMeans = (option: string) => OPTION_MEANS[option] ?? `Answers with: ${option}`;
 
 // Open gates that offer the same answers are one decision to the developer: they show one set of buttons that acts on every gate in the group.

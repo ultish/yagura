@@ -74,7 +74,12 @@ const entry = (seq: string) => [...host.querySelectorAll(".item")].find((e) => e
 const buttons = (e: Element) => [...e.querySelectorAll<HTMLButtonElement>(".actions button")];
 const labels = (e: Element) => buttons(e).map((b) => b.textContent);
 const answers = (e: Element) => [...e.querySelectorAll('[aria-label="Answers"] li')].map((li) => li.textContent);
-const click = (e: Element, label: string) => act(async () => buttons(e).find((b) => b.textContent === label)!.click());
+const click = (e: Element, label: string) =>
+  act(async () =>
+    buttons(e)
+      .find((b) => b.textContent === label)!
+      .click(),
+  );
 
 describe.each([
   { name: "a project-level gate", seq: "project", gateId: 21, expected: ["Answer 1", "Answer 2", "Dismiss"], full: [FIRST, SECOND] },

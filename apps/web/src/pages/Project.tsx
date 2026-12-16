@@ -1,4 +1,4 @@
-import { gateOptionLabel, longGateOptions } from "../lib/gates";
+import { answerLabels, answerMeans, numberedAnswers } from "../lib/gates";
 import { Fragment, useState } from "react";
 import { api, useApi, useNow, type ProjectDetail, type UnitView } from "../api";
 import { modelName, sha, spend, tokens } from "../lib/format";
@@ -23,6 +23,26 @@ const GROUPS: { key: Group; title: string; bell?: boolean; collapsed?: boolean }
   { key: "dropped", title: "Dropped", collapsed: true },
 ];
 
+type Gate = ProjectDetail["gates"][number];
+
+function gateAnswers(gate: Gate) {
+  const labels = answerLabels([gate]).get(gate.id)!;
+  return { labels, numbered: numberedAnswers(gate.options, labels) };
+}
+
+function AnswerList({ numbered }: { numbered: ReturnType<typeof numberedAnswers> }) {
+  if (!numbered.length) return null;
+  return (
+    <ul className="unit-actions-list" aria-label="Answers">
+      {numbered.map((a) => (
+        <li key={a.option}>
+          <b>{a.label}</b> {answerMeans(a.option)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) {
   const action = useAction();
   const [retrying, setRetrying] = useState(false);
@@ -31,6 +51,7 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
   const [holding, setHolding] = useState(false);
   const status = statusLine(d, u, now);
   const gate = openGateFor(d, u);
+  const answers = gate && gateAnswers(gate);
   const last = latestAttempt(u);
   const running = u.attempts.find((a) => a.state === "running");
   const can = unitActions(u, gate ? 1 : 0, !!running);
@@ -63,6 +84,7 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
       facts={facts}
       extra={
         <>
+          {answers && <AnswerList numbered={answers.numbered} />}
           {retrying && (
             <NoteForm
               label="Retry"
@@ -102,7 +124,7 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
           )}
         </>
       }
-      stacked={!!gate && longGateOptions(gate.options)}
+      stacked={!!answers?.numbered.length}
       actions={
         !retrying &&
         !waking &&
@@ -118,7 +140,7 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
                   disabled={action.busy}
                   onClick={() => action.run(() => api(`/api/gates/${gate.id}/answer`, { body: { answer: o } }))}
                 >
-                  {gateOptionLabel(o)}
+                  {answers!.labels[i]}
                 </button>
               ))}
             {gate && <ReadRequest request={u.request} />}
@@ -167,31 +189,36 @@ function ProjectGates({ d }: { d: ProjectDetail }) {
   const gates = d.gates.filter((g) => g.state === "open" && !g.unitId);
   return (
     <>
-      {gates.map((g) => (
-        <Row
-          key={g.id}
-          seq="project"
-          goal={<Inline text={g.question} />}
-          status={g.defaultOption ? `Default if nobody answers: ${g.defaultOption}.` : undefined}
-          tone={g.kind === "report" ? "pine" : "bell"}
-          actions={
-            <>
-              {g.options.map((o, i) => (
-                <button
-                  key={o}
-                  className={`btn${i === 0 && g.kind !== "report" ? " bell" : ""}`}
-                  type="button"
-                  disabled={action.busy}
-                  onClick={() => action.run(() => api(`/api/gates/${g.id}/answer`, { body: { answer: o } }))}
-                >
-                  {o}
-                </button>
-              ))}
-              <DismissGate id={g.id} />
-            </>
-          }
-        />
-      ))}
+      {gates.map((g) => {
+        const { labels, numbered } = gateAnswers(g);
+        return (
+          <Row
+            key={g.id}
+            seq="project"
+            goal={<Inline text={g.question} />}
+            status={g.defaultOption ? `Default if nobody answers: ${g.defaultOption}.` : undefined}
+            tone={g.kind === "report" ? "pine" : "bell"}
+            extra={<AnswerList numbered={numbered} />}
+            stacked={!!numbered.length}
+            actions={
+              <>
+                {g.options.map((o, i) => (
+                  <button
+                    key={o}
+                    className={`btn${i === 0 && g.kind !== "report" ? " bell" : ""}`}
+                    type="button"
+                    disabled={action.busy}
+                    onClick={() => action.run(() => api(`/api/gates/${g.id}/answer`, { body: { answer: o } }))}
+                  >
+                    {labels[i]}
+                  </button>
+                ))}
+                <DismissGate id={g.id} />
+              </>
+            }
+          />
+        );
+      })}
     </>
   );
 }
