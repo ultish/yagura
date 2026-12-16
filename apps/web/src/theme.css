@@ -333,10 +333,27 @@ textarea {
   flex-wrap: wrap;
   justify-content: flex-end;
 }
-.item .actions .btn,
-.unit-now-actions .btn {
+.item .actions .btn {
   white-space: normal;
   text-align: left;
+}
+.unit-now-actions .btn {
+  width: 9rem;
+  flex: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.unit-actions-list {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.unit-actions-list b {
+  color: var(--soft);
+  font-weight: 600;
 }
 .item.stacked {
   flex-wrap: wrap;
