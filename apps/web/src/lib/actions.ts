@@ -1,4 +1,4 @@
-import { answerLabel, answerMeans, readRequestLabel } from "./gates";
+import { answerLabels, answerMeans, readRequestLabel } from "./gates";
 import type { UnitAction } from "./units";
 
 export interface ActionEntry {
@@ -20,21 +20,21 @@ export interface ActionsOf {
 // One entry per button on the unit page: its short label, and the whole of what it does and why it is offered.
 export function actionEntries(a: ActionsOf): ActionEntry[] {
   const out: ActionEntry[] = [];
+  const labels = answerLabels(a.gates);
   for (const g of a.gates) {
     if (!g.options.length)
       out.push({ key: `send-${g.id}`, label: "Send", description: `Sends your typed answer to the unit lead. Offered because it asked: ${g.question}` });
-    for (const o of g.options)
-      out.push({ key: `gate-${g.id}-${o}`, label: answerLabel(o), description: `${answerMeans(o)} Offered because the unit lead asked: ${g.question}` });
-    if (a.request) {
-      const read = readRequestLabel(a.request.forge);
-      out.push({ key: `read-${g.id}`, label: read, description: "Opens the request on its forge so you can read it before you answer." });
-    }
+    g.options.forEach((o, i) =>
+      out.push({ key: `gate-${g.id}-${i}`, label: labels.get(g.id)![i], description: `${answerMeans(o)} Offered because the unit lead asked: ${g.question}` }),
+    );
     out.push({
       key: `dismiss-${g.id}`,
       label: "Dismiss",
       description: `Closes the question without answering it. Offered because it is still open: ${g.question}`,
     });
   }
+  if (a.request && a.gates.some((g) => g.options.length))
+    out.push({ key: "read", label: readRequestLabel(a.request.forge), description: "Opens the request on its forge so you can read it before you answer." });
   if (a.offersAutoMerge || a.autoMerge)
     out.push(
       a.autoMerge

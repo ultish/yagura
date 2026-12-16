@@ -24,6 +24,12 @@ const story = {
   takesNotes: false,
 } as unknown as UnitStory;
 
+const show = (s: UnitStory) => act(() => root.render(createElement(StatusCard, { story: s, tone: "bell", reload: () => {} })));
+const withGates = (gates: unknown[]) => ({ ...story, gates }) as unknown as UnitStory;
+const gate = (id: number, options: string[]) => ({ id, kind: "decision", question: `Question ${id}?`, options, defaultOption: null, deadline: null });
+const buttons = () => [...host.querySelectorAll(".unit-now-actions button, .unit-now-actions a")].map((b) => b.textContent ?? "");
+const entries = () => [...host.querySelectorAll('[aria-label="Actions"] li')].map((li) => li.textContent ?? "");
+
 let root: Root;
 let host: HTMLDivElement;
 beforeEach(() => {
@@ -31,7 +37,7 @@ beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
-  act(() => root.render(createElement(StatusCard, { story, tone: "bell", reload: () => {} })));
+  show(story);
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -64,5 +70,27 @@ describe("the unit page actions with very long action text", () => {
     expect(css.whiteSpace).toBe("nowrap");
     expect(css.width).toBe("9rem");
     expect(css.overflow).toBe("hidden");
+  });
+
+  it("lists a Read button once, only when a gate with options shows it", () => {
+    show(withGates([gate(1, ["land", "hold"]), gate(2, ["accept", "hold"])]));
+    expect(buttons().filter((l) => l === "Read PR")).toHaveLength(1);
+    expect(entries().filter((e) => e.startsWith("Read PR"))).toHaveLength(1);
+
+    show(withGates([gate(3, [])]));
+    expect(buttons()).not.toContain("Read PR");
+    expect(entries().some((e) => e.startsWith("Read PR"))).toBe(false);
+    expect(entries().some((e) => e.startsWith("Send"))).toBe(true);
+  });
+
+  it("tells two long options with a common prefix apart, by label and by entry", () => {
+    const a = `${LONG_OPTION} and merge it`;
+    const b = `${LONG_OPTION} and hold it`;
+    show(withGates([gate(5, [a, b])]));
+    const labels = buttons().filter((l) => l.startsWith("Answer"));
+    expect(labels).toEqual(["Answer 1", "Answer 2"]);
+    const list = entries();
+    expect(list.find((e) => e.startsWith("Answer 1"))).toContain(a);
+    expect(list.find((e) => e.startsWith("Answer 2"))).toContain(b);
   });
 });

@@ -1,4 +1,4 @@
-import { answerLabel } from "../lib/gates";
+import { answerLabels } from "../lib/gates";
 import { actionEntries } from "../lib/actions";
 import { proofLine } from "../lib/proof";
 import { Info } from "lucide-react";
@@ -359,7 +359,7 @@ function CodeTab({ story }: { story: UnitStory }) {
   );
 }
 
-function GateAnswer({ gate, request, reload }: { gate: UnitStory["gates"][number]; request: RequestLink | null; reload: () => void }) {
+function GateAnswer({ gate, labels, reload }: { gate: UnitStory["gates"][number]; labels: string[]; reload: () => void }) {
   const [text, setText] = useState("");
   const action = useAction();
   const answer = (a: string) => action.run(() => api(`/api/gates/${gate.id}/answer`, { body: { answer: a } }).then(reload));
@@ -368,10 +368,9 @@ function GateAnswer({ gate, request, reload }: { gate: UnitStory["gates"][number
       <>
         {gate.options.map((o, i) => (
           <button key={o} className={`btn${i === 0 ? " lamp" : ""}`} type="button" title={o} disabled={action.busy} onClick={() => answer(o)}>
-            {answerLabel(o)}
+            {labels[i]}
           </button>
         ))}
-        <ReadRequest request={request} />
         <DismissGate id={gate.id} onDone={reload} />
         {action.error && <span className="s-bell">{action.error}</span>}
       </>
@@ -492,6 +491,7 @@ export function StatusCard({ story, tone, reload }: { story: UnitStory; tone: st
   };
   const role = story.running?.role.toLowerCase() ?? "agent";
   const offersAutoMerge = !!story.autoMerge || (u.state === "ready" && story.gates.some((g) => g.kind === "land"));
+  const gateLabels = answerLabels(story.gates);
   const entries = actionEntries({
     actions,
     planning: u.type === "plan",
@@ -540,8 +540,9 @@ export function StatusCard({ story, tone, reload }: { story: UnitStory; tone: st
       {!form && offersAutoMerge && <AutoMerge story={story} base={base} reload={reload} />}
       {!form && actions.length > 0 && (
         <div className="unit-now-actions">
+          {story.gates.some((g) => g.options.length) && <ReadRequest request={story.pr} />}
           {story.gates.map((g) => (
-            <GateAnswer key={g.id} gate={g} request={story.pr} reload={reload} />
+            <GateAnswer key={g.id} gate={g} labels={gateLabels.get(g.id)!} reload={reload} />
           ))}
           {actions.includes("retry") && (
             <button className="btn" type="button" onClick={() => setForm("retry")}>

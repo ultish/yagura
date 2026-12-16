@@ -18,12 +18,11 @@ export const longGateOptions = (options: string[]) => options.reduce((n, o) => n
 
 export const readRequestLabel = (forge: string) => (forge === "glab" || forge === "gitlab" ? "Read MR" : "Read PR");
 
-const LABEL_MAX = 14;
-// A button never carries the option's text: a known option has a word, any other is cut short and its full text goes in the actions list.
-export const answerLabel = (option: string) => {
-  const label = gateOptionLabel(option);
-  return label.length > LABEL_MAX ? `${label.slice(0, LABEL_MAX - 1).trimEnd()}…` : label;
-};
+// A button never carries the option's text: a known option has a word, any other is numbered across the page and its full text goes in the actions list.
+export function answerLabels(gates: { id: number; options: string[] }[]): Map<number, string[]> {
+  let n = 0;
+  return new Map(gates.map((g) => [g.id, g.options.map((o) => (o in OPTION_LABELS ? gateOptionLabel(o) : `Answer ${++n}`))]));
+}
 
 const OPTION_MEANS: Record<string, string> = {
   land: "Merges the pull request now.",
