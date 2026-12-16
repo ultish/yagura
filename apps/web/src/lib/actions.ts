@@ -25,7 +25,11 @@ export function actionEntries(a: ActionsOf): ActionEntry[] {
     if (!g.options.length)
       out.push({ key: `send-${g.id}`, label: "Send", description: `Sends your typed answer to the unit lead. Offered because it asked: ${g.question}` });
     g.options.forEach((o, i) =>
-      out.push({ key: `gate-${g.id}-${i}`, label: labels.get(g.id)![i], description: `${answerMeans(o)} Offered because the unit lead asked: ${g.question}` }),
+      out.push({
+        key: `gate-${g.id}-${i}`,
+        label: labels.get(g.id)?.[i] ?? o,
+        description: `${answerMeans(o)} Offered because the unit lead asked: ${g.question}`,
+      }),
     );
     out.push({
       key: `dismiss-${g.id}`,
