@@ -1,4 +1,5 @@
-import { gateOptionLabel } from "../lib/gates";
+import { answerLabel } from "../lib/gates";
+import { actionEntries } from "../lib/actions";
 import { proofLine } from "../lib/proof";
 import { Info } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
@@ -366,8 +367,8 @@ function GateAnswer({ gate, request, reload }: { gate: UnitStory["gates"][number
     return (
       <>
         {gate.options.map((o, i) => (
-          <button key={o} className={`btn${i === 0 ? " lamp" : ""}`} type="button" disabled={action.busy} onClick={() => answer(o)}>
-            {gateOptionLabel(o)}
+          <button key={o} className={`btn${i === 0 ? " lamp" : ""}`} type="button" title={o} disabled={action.busy} onClick={() => answer(o)}>
+            {answerLabel(o)}
           </button>
         ))}
         <ReadRequest request={request} />
@@ -470,9 +471,8 @@ function AutoMerge({ story, base, reload }: { story: UnitStory; base: string; re
   return (
     <div className="unit-now-actions">
       <button className="btn" type="button" aria-pressed={!!on} disabled={action.busy} onClick={toggle}>
-        {on ? "Auto-merge on · Cancel" : "Auto-merge when ready"}
+        {on ? "Cancel auto" : "Auto-merge"}
       </button>
-      {on && <span role="status">{on.waiting ? `Waiting: ${on.waiting}.` : "Nothing blocks it. It merges at the next check."}</span>}
       {action.error && <span className="s-bell">{action.error}</span>}
     </div>
   );
@@ -480,7 +480,7 @@ function AutoMerge({ story, base, reload }: { story: UnitStory; base: string; re
 
 type Form = "retry" | "stop" | "hold" | "release" | "disagree" | null;
 
-function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; reload: () => void }) {
+export function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; reload: () => void }) {
   const [form, setForm] = useState<Form>(null);
   const u = story.unit;
   const base = `/api/projects/${story.projectId}/units/${u.seq}`;
@@ -491,6 +491,16 @@ function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; r
     reload();
   };
   const role = story.running?.role.toLowerCase() ?? "agent";
+  const offersAutoMerge = !!story.autoMerge || (u.state === "ready" && story.gates.some((g) => g.kind === "land"));
+  const entries = actionEntries({
+    actions,
+    planning: u.type === "plan",
+    role,
+    gates: story.gates,
+    request: story.pr,
+    autoMerge: story.autoMerge,
+    offersAutoMerge,
+  });
   const lines = story.entries.flatMap((e) => e.lines.map((l) => ({ ref: l.ref, text: l.text })));
   return (
     <section className={`unit-now tone-${tone}`} aria-label="Now">
@@ -527,15 +537,12 @@ function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; r
       {form === "disagree" && lines.length > 0 && (
         <Disagreement unit={{ projectId: story.projectId, seq: u.seq }} options={lines} initial={lines.at(-1)!.ref} onDone={done} />
       )}
-      {!form && (story.autoMerge || (u.state === "ready" && story.gates.some((g) => g.kind === "land"))) && (
-        <AutoMerge story={story} base={base} reload={reload} />
-      )}
+      {!form && offersAutoMerge && <AutoMerge story={story} base={base} reload={reload} />}
       {!form && actions.length > 0 && (
         <div className="unit-now-actions">
           {story.gates.map((g) => (
             <GateAnswer key={g.id} gate={g} request={story.pr} reload={reload} />
           ))}
-          {story.pr?.blocker && <span className="s-bell merge-blocker">{story.pr.blocker}</span>}
           {actions.includes("retry") && (
             <button className="btn" type="button" onClick={() => setForm("retry")}>
               {u.type === "plan" ? "Plan again" : "Retry"}
@@ -543,7 +550,7 @@ function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; r
           )}
           {actions.includes("stop") && (
             <button className="btn" type="button" onClick={() => setForm("stop")}>
-              Stop the {role}
+              Stop
             </button>
           )}
           {actions.includes("hold") && (
@@ -561,6 +568,15 @@ function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; r
           )}
           {actions.includes("disagree") && lines.length > 0 && <DisagreeButton onClick={() => setForm("disagree")} />}
         </div>
+      )}
+      {!form && entries.length > 0 && (
+        <ul className="unit-actions-list" aria-label="Actions">
+          {entries.map((e) => (
+            <li key={e.key}>
+              <b>{e.label}</b> {e.description}
+            </li>
+          ))}
+        </ul>
       )}
       {story.takesNotes && <NoteBox story={story} reload={reload} />}
     </section>
