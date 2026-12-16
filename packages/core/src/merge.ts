@@ -23,6 +23,7 @@ import {
   listUnits,
   now,
   recordEvent,
+  cancelOpenGates,
   setApprovedSha,
   setMergedSha,
   transitionUnit,
@@ -186,6 +187,7 @@ export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ rep
     const gates = listGates(db, project.id).filter((g) => g.unitId === unit.id && g.kind === "land" && g.question.includes(head.slice(0, 10)));
     const gate = gates.at(-1);
     if (!gate) {
+      cancelOpenGates(db, unit.id, ["land"], `the approved head moved to ${head.slice(0, 10)}`);
       addGate(db, {
         projectId: project.id,
         unitId: unit.id,
