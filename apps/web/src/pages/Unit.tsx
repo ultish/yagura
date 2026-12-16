@@ -1,4 +1,4 @@
-import { answerLabels } from "../lib/gates";
+import { answerLabels, groupGates } from "../lib/gates";
 import { actionEntries } from "../lib/actions";
 import { proofLine } from "../lib/proof";
 import { Info } from "lucide-react";
@@ -359,10 +359,10 @@ function CodeTab({ story }: { story: UnitStory }) {
   );
 }
 
-function GateAnswer({ gate, labels, reload }: { gate: UnitStory["gates"][number]; labels: string[]; reload: () => void }) {
+function GateAnswer({ gate, labels, reload }: { gate: UnitStory["gates"][number] & { ids: number[] }; labels: string[]; reload: () => void }) {
   const [text, setText] = useState("");
   const action = useAction();
-  const answer = (a: string) => action.run(() => api(`/api/gates/${gate.id}/answer`, { body: { answer: a } }).then(reload));
+  const answer = (a: string) => action.run(() => Promise.all(gate.ids.map((id) => api(`/api/gates/${id}/answer`, { body: { answer: a } }))).then(reload));
   if (gate.options.length)
     return (
       <>
@@ -371,7 +371,7 @@ function GateAnswer({ gate, labels, reload }: { gate: UnitStory["gates"][number]
             {labels[i]}
           </button>
         ))}
-        <DismissGate id={gate.id} onDone={reload} />
+        <DismissGate id={gate.ids} onDone={reload} />
         {action.error && <span className="s-bell">{action.error}</span>}
       </>
     );
@@ -391,7 +391,7 @@ function GateAnswer({ gate, labels, reload }: { gate: UnitStory["gates"][number]
       <button className="btn lamp" type="submit" disabled={action.busy || !text.trim()}>
         Send
       </button>
-      <DismissGate id={gate.id} onDone={reload} />
+      <DismissGate id={gate.ids} onDone={reload} />
       {action.error && <span className="s-bell">{action.error}</span>}
     </form>
   );
@@ -491,12 +491,13 @@ export function StatusCard({ story, tone, reload }: { story: UnitStory; tone: st
   };
   const role = story.running?.role.toLowerCase() ?? "agent";
   const offersAutoMerge = !!story.autoMerge || (u.state === "ready" && story.gates.some((g) => g.kind === "land"));
-  const gateLabels = answerLabels(story.gates);
+  const gates = groupGates(story.gates);
+  const gateLabels = answerLabels(gates);
   const entries = actionEntries({
     actions,
     planning: u.type === "plan",
     role,
-    gates: story.gates,
+    gates,
     request: story.pr,
     autoMerge: story.autoMerge,
     offersAutoMerge,
@@ -541,7 +542,7 @@ export function StatusCard({ story, tone, reload }: { story: UnitStory; tone: st
       {!form && actions.length > 0 && (
         <div className="unit-now-actions">
           {story.gates.some((g) => g.options.length) && <ReadRequest request={story.pr} />}
-          {story.gates.map((g) => (
+          {gates.map((g) => (
             <GateAnswer key={g.id} gate={g} labels={gateLabels.get(g.id)!} reload={reload} />
           ))}
           {actions.includes("retry") && (

@@ -32,3 +32,20 @@ const OPTION_MEANS: Record<string, string> = {
   seen: "Marks the report as read.",
 };
 export const answerMeans = (option: string) => OPTION_MEANS[option] ?? `Answers with: ${option}`;
+
+// Open gates that offer the same answers are one decision to the developer: they show one set of buttons that acts on every gate in the group.
+export function groupGates<G extends { id: number; options: string[] }>(gates: G[]): (G & { ids: number[] })[] {
+  const groups = new Map<string, (G & { ids: number[] })[]>();
+  const out: (G & { ids: number[] })[] = [];
+  for (const g of gates) {
+    const key = g.options.length ? JSON.stringify(g.options) : null;
+    const same = key && groups.get(key)?.[0];
+    if (same) same.ids.push(g.id);
+    else {
+      const group = { ...g, ids: [g.id] };
+      out.push(group);
+      if (key) groups.set(key, [group]);
+    }
+  }
+  return out;
+}

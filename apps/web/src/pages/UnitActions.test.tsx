@@ -93,4 +93,49 @@ describe("the unit page actions with very long action text", () => {
     expect(list.find((e) => e.startsWith("Answer 1"))).toContain(a);
     expect(list.find((e) => e.startsWith("Answer 2"))).toContain(b);
   });
+
+  describe("with two open gates that offer the same options", () => {
+    const landGates = () => withGates([gate(11, ["land", "hold"]), gate(12, ["land", "hold"])]);
+    const click = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(".unit-now-actions button")].find((b) => b.textContent === label)!.click();
+    const posts = () => vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+    beforeEach(() => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response("{}", { headers: { "content-type": "application/json" } })),
+      );
+    });
+
+    it("show the same buttons as one such gate: Merge, Dismiss and Read PR once each", () => {
+      show(withGates([gate(11, ["land", "hold"])]));
+      const one = buttons();
+      show(landGates());
+      expect(buttons()).toEqual(one);
+      for (const label of ["Merge", "Dismiss", "Read PR"])
+        expect(
+          buttons().filter((x) => x === label),
+          label,
+        ).toHaveLength(1);
+      expect(entries().filter((e) => e.startsWith("Merge"))).toHaveLength(1);
+    });
+
+    it("answer every gate in the group with one click", async () => {
+      show(landGates());
+      await act(async () => click("Merge"));
+      expect(posts().sort()).toEqual(["/api/gates/11/answer", "/api/gates/12/answer"]);
+    });
+
+    it("dismiss every gate in the group with one click", async () => {
+      show(landGates());
+      await act(async () => click("Dismiss"));
+      expect(posts().sort()).toEqual(["/api/gates/11/dismiss", "/api/gates/12/dismiss"]);
+    });
+
+    it("still show each gate's own buttons when the options differ", () => {
+      show(withGates([gate(11, ["land", "hold"]), gate(12, ["accept", "hold"])]));
+      const l = buttons();
+      expect(l.filter((x) => x === "Merge")).toHaveLength(1);
+      expect(l.filter((x) => x === "Accept")).toHaveLength(1);
+      expect(l.filter((x) => x === "Dismiss")).toHaveLength(2);
+    });
+  });
 });

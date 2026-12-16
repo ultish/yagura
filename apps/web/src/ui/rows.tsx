@@ -144,11 +144,16 @@ export function NoteForm({
   );
 }
 
-export function DismissGate({ id, onDone }: { id: number; onDone?: () => void }) {
+export function DismissGate({ id, onDone }: { id: number | number[]; onDone?: () => void }) {
   const action = useAction();
   return (
     <>
-      <button className="btn" type="button" disabled={action.busy} onClick={() => action.run(() => api(`/api/gates/${id}/dismiss`, { body: {} }).then(onDone))}>
+      <button
+        className="btn"
+        type="button"
+        disabled={action.busy}
+        onClick={() => action.run(() => Promise.all([id].flat().map((i) => api(`/api/gates/${i}/dismiss`, { body: {} }))).then(onDone))}
+      >
         Dismiss
       </button>
       {action.error && <span className="s-bell">{action.error}</span>}

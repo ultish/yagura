@@ -150,6 +150,28 @@ describe("a ready unit with changes", () => {
   });
 });
 
+describe("a ready unit whose base moved after its merge gate opened", () => {
+  it("leaves one open merge gate, for the head the base merge made, not the stale one beside it", async () => {
+    setMergePolicy(db, project, "human");
+    const unit = await readyUnit(true);
+    await checkReady(ctx, unit.id);
+    const first = unit.approvedSha!;
+
+    writeFileSync(join(seed, "other.txt"), "other\n");
+    await git(["add", "-A"], { cwd: seed });
+    await git(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "base moves"], { cwd: seed });
+    await git(["push", "--quiet", "origin", "main"], { cwd: seed });
+    await checkReady(ctx, unit.id);
+    await checkReady(ctx, unit.id);
+
+    const second = getUnit(db, unit.id).approvedSha!;
+    expect(second).not.toBe(first);
+    const gates = listGates(db, project).filter((g) => g.unitId === unit.id && g.kind === "land");
+    expect(gates.filter((g) => g.state === "open").map((g) => g.question.includes(second.slice(0, 10)))).toEqual([true]);
+    expect(gates.find((g) => g.question.includes(first.slice(0, 10)))!.state).toBe("cancelled");
+  });
+});
+
 describe("a ready unit with a developer's note its approving judge never had", () => {
   async function approvedBy(unit: Unit) {
     const judge = createAttempt(db, unit.id, "claude", null);
