@@ -200,7 +200,7 @@ describe("holding a unit", () => {
     const id = unit();
     holdUnit(db, id, "the schema is not deployed yet");
     releaseUnit(db, id, "the schema is deployed");
-    expect(getUnit(db, id).notes).toEqual(["Held by the developer: the schema is not deployed yet", "Released by the developer: the schema is deployed"]);
+    expect(getUnit(db, id).notes).toEqual(["Paused by the developer: the schema is not deployed yet", "Resumed by the developer: the schema is deployed"]);
     await tickToIdle();
     const brief = readFileSync(layout(ctx.boot).brief(project, getUnit(db, id).seq, 1), "utf8");
     expect(brief).toContain("the schema is not deployed yet");
@@ -226,9 +226,9 @@ describe("holding a unit", () => {
 
   it("refuses to hold a unit twice, to release one that is not held, or to hold one that is over", async () => {
     const id = unit();
-    expect(() => releaseUnit(db, id)).toThrow(/not held/);
+    expect(() => releaseUnit(db, id)).toThrow(/not paused/);
     holdUnit(db, id);
-    expect(() => holdUnit(db, id)).toThrow(/already held/);
+    expect(() => holdUnit(db, id)).toThrow(/already paused/);
     await dropUnit(db, id);
     expect(() => holdUnit(db, id)).toThrow(/dropped/);
   }, 30_000);

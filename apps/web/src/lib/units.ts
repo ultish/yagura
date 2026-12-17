@@ -100,7 +100,7 @@ export function statusLine(d: ProjectDetail, u: UnitView, now: number): { text: 
   const tries = `try ${u.attempts.filter((a) => a.role !== "judge" && a.role !== "lead").length} of ${u.maxAttempts}`;
   const repo = u.repoId ?? "the repo";
   if (u.heldAt && u.state !== "merged" && u.state !== "dropped")
-    return { text: `Held by you${u.holdReason ? `: ${u.holdReason}` : ""}. Nothing starts until you release it.`, tone: "bell" };
+    return { text: `Paused by you${u.holdReason ? `: ${u.holdReason}` : ""}. Nothing starts until you resume it.`, tone: "bell" };
   switch (u.state) {
     case "building":
       return { text: work ? `Worker running for ${elapsed(work, now)} (${tries}).` : "Worker starting.", tone: "lamp" };

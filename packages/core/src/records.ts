@@ -13,6 +13,7 @@ import {
 } from "./domain.js";
 import { applyDelta, PlanDelta, PlanRejected } from "./plan.js";
 import { readStored } from "./read-stored.js";
+import { checkRescope } from "./scope.js";
 import { getAttempt, getUnit, now, recordEvent, type Db } from "./store.js";
 
 // What an agent records through its yagura commands. Each command's input is one of these schemas, checked when the agent
@@ -66,10 +67,17 @@ export const DecisionRecord = z
     question: text.nullable().default(null),
     reply: text.nullable().default(null),
     replies: z.array(z.object({ comment: z.number().int().positive(), text })).default([]),
+    keep: z.array(z.object({ n: z.number().int().positive(), text: text.nullable().default(null) })).default([]),
+    drop: z.array(z.number().int().positive()).default([]),
   })
   .strict()
   .superRefine((d, ctx) => {
     const issue = (message: string, path: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [path] });
+    if (d.action === "rescope" && !d.keep.length)
+      issue("rescope needs at least one --keep <n>[=reworded outcome]: a unit that keeps nothing is dropped, not narrowed", "keep");
+    if (d.action === "rescope" && !d.drop.length && !d.keep.some((k) => k.text))
+      issue("rescope has to change something: --drop <n> an outcome or reword one with --keep <n>=<text>", "drop");
+    if (d.action !== "rescope" && (d.keep.length || d.drop.length)) issue("--keep and --drop only go with rescope", "keep");
     if (d.action === "ask" && !d.question) issue("ask needs --question for the developer", "question");
     if (d.action === "answer" && !d.note) issue("answer needs --note: the answer the judge reads", "note");
     if ((d.action === "resume" || d.action === "fresh") && !d.note) issue(`${d.action} needs --note: what the worker should do`, "note");
@@ -141,8 +149,10 @@ export function recordProblem<K extends LiveRecordKind>(db: Db, attemptId: Attem
   if (kind === "decision") {
     const unitId = getAttempt(db, attemptId).unitId;
     const known = new Set(pullComments(db, unitId).map((c) => c.id));
-    const bad = (data as RecordData<"decision">).replies.filter((r) => !known.has(r.comment));
-    return bad.length ? `no pull request comment ${bad.map((r) => r.comment).join(", ")} on this unit; use the ids in [comment N] from your brief` : null;
+    const decision = data as RecordData<"decision">;
+    const bad = decision.replies.filter((r) => !known.has(r.comment));
+    if (bad.length) return `no pull request comment ${bad.map((r) => r.comment).join(", ")} on this unit; use the ids in [comment N] from your brief`;
+    return decision.action === "rescope" ? checkRescope(getUnit(db, unitId), decision) : null;
   }
   if (kind !== "plan") return null;
   const unit = getUnit(db, getAttempt(db, attemptId).unitId);

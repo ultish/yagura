@@ -71,11 +71,11 @@ export function actionEntries(a: ActionsOf): ActionEntry[] {
   if (a.actions.includes("hold"))
     out.push({
       key: "hold",
-      label: "Hold",
-      description: "Keeps the unit from starting or running again until you release it. Offered because it is still open.",
+      label: "Pause",
+      description: "Keeps the unit from starting or running again until you resume it. Offered because it is still open.",
     });
   if (a.actions.includes("release"))
-    out.push({ key: "release", label: "Release", description: "Lets the held unit run again, with an optional note. Offered because you held it." });
+    out.push({ key: "release", label: "Resume", description: "Lets the paused unit run again, with an optional note. Offered because you paused it." });
   if (a.actions.includes("drop"))
     out.push({
       key: "drop",

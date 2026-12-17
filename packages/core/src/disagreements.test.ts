@@ -141,8 +141,8 @@ describe("disagreeing on a work unit that has not merged", () => {
     expect(fix([])).toBe("The next agent's brief carries it.");
     const held = unit(["building", "judging", "ready"]);
     holdUnit(db, held, "wait");
-    expect(disagreementChoices(getUnit(db, held)).fix).toBe("The unit is held: nothing acts on it until you release it.");
-    expect(disagree(held, "fix").delivery).toBe("The unit is held: nothing acts on it until you release it.");
+    expect(disagreementChoices(getUnit(db, held)).fix).toBe("The unit is paused: nothing acts on it until you resume it.");
+    expect(disagree(held, "fix").delivery).toBe("The unit is paused: nothing acts on it until you resume it.");
     expect(listDeveloperNotes(db, held)).toHaveLength(1);
   });
 });

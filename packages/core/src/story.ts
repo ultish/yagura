@@ -126,6 +126,7 @@ export const LEAD_ACTION_TEXT: Record<LeadAction, string> = {
   reply: "replied on the pull request",
   ask: "asked you",
   replan: "asked the project lead to change the plan",
+  rescope: "proposed narrowing the unit",
   drop: "dropped the unit",
 };
 
@@ -440,6 +441,42 @@ export function unitStory(db: Db, _boot: Bootstrap, unit: Unit): UnitStory {
         ...yagura(e, "yagura", { text: to, tone: "bell" }, e.data.reason ? String(e.data.reason) : null),
         ...(error?.includes("\n") ? { detail: error } : {}),
       });
+    } else if (e.type === "unit.state" && to === "waiting" && e.data.by === "planner") {
+      const said = events[events.indexOf(e) - 1];
+      entries.push(
+        yagura(
+          e,
+          "yagura",
+          { text: "planner retried", tone: "muted" },
+          said?.type === "unit.note" ? String(said.data.note) : "The planner put the unit back in the queue.",
+        ),
+      );
+    } else if (e.type === "gate.cancelled" && e.data.kind === "lead" && e.data.by !== "developer")
+      entries.push(
+        yagura(
+          e,
+          "yagura",
+          { text: "question withdrawn", tone: "muted" },
+          `Your unit lead's question was withdrawn without an answer: ${String(e.data.reason)}.`,
+        ),
+      );
+    else if (e.type === "unit.rescoped") {
+      const dropped = (e.data.dropped as { n: number; outcome: string }[]).map((x) => `${x.n}. ${x.outcome}`);
+      entries.push(
+        yagura(
+          e,
+          "yagura",
+          { text: "scope narrowed", tone: "pine" },
+          dropped.length ? `You agreed. Dropped from this unit: ${dropped.join("; ")}.` : "You agreed to the reworded outcomes.",
+        ),
+      );
+    } else if (e.type === "scope.applied" && (e.data.covers as unknown[]).length) {
+      const owners = (e.data.covers as { outcome: number; by: string; why?: string }[]).map(
+        (c) => `outcome ${c.outcome} → ${c.by === "none" ? `nobody (${c.why})` : c.by}`,
+      );
+      entries.push(
+        yagura(e, "yagura", { text: "planner covered it", tone: "pine" }, `The planner gave what was cut an owner: ${owners.join("; ")}. The unit goes on.`),
+      );
     } else if (e.type === "unit.state" && e.data.reason && (to === "judging" || to === "waiting") && e.data.by !== "lead")
       entries.push(yagura(e, "yagura", { text: to, tone: "muted" }, String(e.data.reason)));
   }
@@ -543,7 +580,7 @@ function nowOf(
   const finding = (e: StoryEntry | undefined) => e?.lines.filter((l) => l.kind === "claimed" && !l.ref.includes(":run:")).map((l) => l.text) ?? [];
   const agent = s.running ? `A${s.running.agentNo}` : null;
   if (unit.heldAt && unit.state !== "merged" && unit.state !== "dropped")
-    return { headline: `Held by the developer in ${unit.state}. No agent starts until it is released.`, detail: unit.holdReason ? [unit.holdReason] : [] };
+    return { headline: `Paused by the developer in ${unit.state}. No agent starts until it is resumed.`, detail: unit.holdReason ? [unit.holdReason] : [] };
   switch (unit.state) {
     case "waiting": {
       const before = s.deps.filter((d) => d.direction === "needs" && d.other.state !== "merged");

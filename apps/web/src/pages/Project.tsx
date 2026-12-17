@@ -103,8 +103,8 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
           )}
           {holding && (
             <NoteForm
-              label={u.heldAt ? "Release" : "Hold"}
-              placeholder={u.heldAt ? "Note for the next worker (optional)" : "Why hold it? (optional)"}
+              label={u.heldAt ? "Resume" : "Pause"}
+              placeholder={u.heldAt ? "Note for the next worker (optional)" : "Why pause it? (optional)"}
               submit={(note) => api(`${base}/${u.heldAt ? "release" : "hold"}`, { body: { note } })}
               onDone={() => setHolding(false)}
             />
@@ -167,7 +167,7 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
             )}
             {(can.includes("hold") || can.includes("release")) && (
               <button className="btn" type="button" onClick={() => setHolding(true)}>
-                {can.includes("release") ? "Release" : "Hold"}
+                {can.includes("release") ? "Resume" : "Pause"}
               </button>
             )}
             {can.includes("drop") && (

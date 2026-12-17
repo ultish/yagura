@@ -183,7 +183,7 @@ export class Engine {
            OR (e.type IN ('gate.answered', 'gate.defaulted') AND COALESCE(json_extract(e.data_json, '$.kind'), '') NOT IN (${YAGURA_GATES.map(() => "?").join(", ")}))
            OR (e.type = 'gate.cancelled' AND json_extract(e.data_json, '$.by') = 'developer' AND COALESCE(json_extract(e.data_json, '$.kind'), '') NOT IN (${[...YAGURA_GATES, "phase"].map(() => "?").join(", ")}))
            OR (e.type = 'disagreement.recorded' AND json_extract(e.data_json, '$.action') = 'follow-up')
-           OR e.type IN ('plan.rejected', 'project.andon_cleared', 'project.spec_changed', 'retro.reverted', 'lead.replan'))`,
+           OR e.type IN ('plan.rejected', 'project.andon_cleared', 'project.spec_changed', 'retro.reverted', 'lead.replan', 'scope.agreed'))`,
       )
       .all(project.id, since, ...PLAN_TRIGGERS, ...YAGURA_GATES, ...YAGURA_GATES, "phase") as {
       type: string;
