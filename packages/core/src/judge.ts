@@ -55,6 +55,7 @@ export const JUDGE_REPORT = recordInstructions(
 
 export interface JudgeBrief {
   unit: string;
+  timeboxMinutes: number;
   goal: string;
   acceptance: string[];
   context: string[];
@@ -105,6 +106,12 @@ ${b.diff}
 ${b.verify ? `## VERIFY\n${b.verify}\n\n` : ""}## YOUR RUNS
 ${b.environment}
 Run what proves or disproves each outcome with \`yagura evidence run -- <command>\`; yagura runs it on this head and gives you a run id. When running a test on the base would tell you something (does it fail without the change?), add \`--at base\`.
+
+## YOUR TIME
+You have ${b.timeboxMinutes} minutes in all. At that point your session is stopped and you leave no verdict, so the round is wasted and the unit goes to its lead. Record your verdict before then, even a partial one (changes, or a question), and do not keep exploring after you can decide.
+- Check what the change touches, not every component of the repo. A sweep over everything is one command that can take most of your time.
+- Use the repo's own scripts and verification pages for a check. Write a one-off script only when none covers it, and run it on the smallest set that decides the outcome.
+- Give every long command a deadline, and treat one that runs more than a few minutes as a sign to narrow it.
 
 ## WHAT TO LOOK FOR
 - Every acceptance outcome holds.
@@ -243,6 +250,7 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
     diff: diff.length > DIFF_LIMIT ? `(the diff is ${diff.length} bytes; read it in your checkout with \`git diff ${diffBase} HEAD\`)` : diff || "(empty)",
     verify: verifySection(readVerifyGuides(checkout), unit.acceptance, unit.proof, "judge"),
     environment: environmentSection(db, project.environmentId, unit.repoId),
+    timeboxMinutes: Math.round(setting("timebox.judge_seconds") / 60),
     worker: workers.map((a) => `A${a.agentNo}: ${describeRecords(db, a.id) ?? "(nothing recorded)"}`),
     runs: workers.flatMap((a) =>
       listEvidenceRuns(db, a.id).map(

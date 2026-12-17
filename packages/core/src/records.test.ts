@@ -239,7 +239,12 @@ describe("agent records", () => {
   });
 
   it("refuses a unit lead's decision that is not on its menu or lacks what it needs, and a plan file that is not a plan delta", async () => {
-    const lead = session(unitOf("work"), "lead");
+    const stuck = unitOf("work");
+    const lead = session(stuck, "lead");
+    expect((await lead.call("decide", "fresh", "--reason", "x", "--note", "n")).output).toMatch(
+      /the unit is waiting, so fresh cannot start a worker or judge now; use tell/,
+    );
+    db.prepare("UPDATE units SET state = 'stuck' WHERE id = ?").run(stuck.id);
     expect((await lead.call("decide", "merge", "--reason", "x")).output).toMatch(/action: Invalid enum value/);
     expect((await lead.call("decide", "ask", "--reason", "it is the developer's call")).output).toMatch(/question: ask needs --question/);
     expect((await lead.call("decide", "answer", "--reason", "the judge asked")).output).toMatch(/note: answer needs --note/);

@@ -181,6 +181,7 @@ describe("what each agent's brief says about the notes", () => {
       checkout: "/c",
       head: "a".repeat(40) as never,
       diffBase: "b".repeat(40) as never,
+      timeboxMinutes: 20,
       diff: "",
       environment: "",
       worker: [],

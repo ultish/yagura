@@ -88,7 +88,7 @@ export type PublicationState = (typeof PUBLICATION_STATES)[number];
 // question (`answer`), reply on the pull request with no change (`reply`), ask the developer (`ask`), ask the project lead to change
 // the plan (`replan`), or give the unit up (`drop`).
 // `rescope` proposes narrowing the unit's acceptance, for the developer to agree to.
-export const LEAD_ACTIONS = ["resume", "fresh", "answer", "reply", "ask", "replan", "rescope", "drop"] as const;
+export const LEAD_ACTIONS = ["resume", "fresh", "answer", "reply", "ask", "replan", "rescope", "tell", "drop"] as const;
 export type LeadAction = (typeof LEAD_ACTIONS)[number];
 
 // A scope change: proposed by the unit lead, agreed or refused by the developer, applied once the planner has given each dropped outcome an owner.

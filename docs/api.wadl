@@ -599,6 +599,25 @@ A browser EventSource reconnects to the same URL. With since in the URL, that UR
                   </response>
                 </method>
               </resource>
+              <resource path="tell">
+                <method name="POST" id="post-projects-id-units-seq-tell">
+                  <doc xml:lang="en">Write to the unit's lead, which decides what the worker and judge are told.</doc>
+                  <request>
+                    <param href="#authorization"/>
+                    <param href="#token"/>
+                    <representation mediaType="application/json">
+                      <doc xml:lang="en">Body: { note, narrow? }, note not empty. With narrow: true the lead is asked to propose a smaller acceptance.</doc>
+                    </representation>
+                  </request>
+                  <response status="200">
+                    <doc xml:lang="en">{ note: { id, unitId, body, createdAt, delivery: { kind, text } }, unit: UnitView }.</doc>
+                    <representation mediaType="application/json"/>
+                  </response>
+                  <response status="400 401 404 409">
+                    <representation href="#error"/>
+                  </response>
+                </method>
+              </resource>
               <resource path="wake">
                 <method name="POST" id="post-projects-id-units-seq-wake">
                   <doc xml:lang="en">Ask the unit lead to look at a stuck or ready unit.</doc>
