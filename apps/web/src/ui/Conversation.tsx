@@ -93,7 +93,7 @@ function Outcome({ result }: { result: unknown }) {
   );
 }
 
-function ProposalCard({ p, onEdit }: { p: Proposal & { routes?: Record<string, { text: string; ok: boolean }> }; onEdit: (text: string) => void }) {
+export function ProposalCard({ p, onEdit }: { p: Proposal & { routes?: Record<string, { text: string; ok: boolean }> }; onEdit: (text: string) => void }) {
   const action = useAction();
   const body = p.body as ProposalBody;
   const pending = p.state === "pending";

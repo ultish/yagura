@@ -102,6 +102,23 @@ describe("forge issues (§30, fake gh)", () => {
     setProjectState(db, project, "active");
   });
 
+  it("replaces the proposal a comment on the issue changes, and yes starts only the new one", async () => {
+    open(1, "stranger", "please build a thing");
+    await cycle();
+    comment(1, "stranger", "build it another way instead");
+    await cycle();
+
+    const [row] = listIssues(db, "testbed" as RepoId);
+    const [old, revised] = listProposals(db, row!.threadId);
+    expect([old!.state, revised!.state]).toEqual(["discarded", "pending"]);
+    expect(old!.result).toEqual({ reason: `replaced by proposal ${revised!.id}`, replacedBy: revised!.id });
+
+    comment(1, "ultish", "yes");
+    await cycle();
+    expect(listProposals(db, row!.threadId).map((p) => p.state)).toEqual(["discarded", "applied"]);
+    expect(listUnits(db, project)).toHaveLength(1);
+  });
+
   it("answers a stranger's issue on the issue, and starts the work only when a trusted login says yes", async () => {
     open(1, "stranger", "please build a thing", "2020-01-01T00:00:00Z");
     await cycle();

@@ -252,6 +252,95 @@ describe("watchman turns", () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'project.spec_changed'").get()).toEqual({ n: 1 });
   });
 
+  describe("revising a proposal", () => {
+    const propose = (threadId: number, id: string, replaces?: number[]) =>
+      storeTurn(ctx, threadId, {
+        body: "b",
+        records: TurnRecords.parse({ proposal: { summary: id, environments: [{ id }], ...(replaces ? { replaces } : {}) } }),
+        turnLog: null,
+      }).proposal!;
+    const states = (threadId: number) => listProposals(db, threadId).map((p) => [p.id, p.state]);
+
+    it("discards the pending proposals the new one names, recording what replaced them", () => {
+      const t = createThread(db, { title: "t" });
+      const first = propose(t.id, "one");
+      const second = propose(t.id, "two");
+      const third = propose(t.id, "three", [first.id, second.id]);
+      expect(states(t.id)).toEqual([
+        [first.id, "discarded"],
+        [second.id, "discarded"],
+        [third.id, "pending"],
+      ]);
+      expect(getProposal(db, first.id).result).toEqual({ reason: `replaced by proposal ${third.id}`, replacedBy: third.id });
+    });
+
+    it("leaves a pending proposal the new one does not name", () => {
+      const t = createThread(db, { title: "t" });
+      const first = propose(t.id, "one");
+      const second = propose(t.id, "two");
+      const third = propose(t.id, "three", [second.id]);
+      expect(states(t.id)).toEqual([
+        [first.id, "pending"],
+        [second.id, "discarded"],
+        [third.id, "pending"],
+      ]);
+    });
+
+    it("refuses a turn that names a proposal it cannot replace, changing nothing", () => {
+      const t = createThread(db, { title: "t" });
+      const mine = propose(t.id, "mine");
+      const theirs = propose(createThread(db, { title: "other" }).id, "theirs");
+      const gone = propose(t.id, "gone");
+      discardProposal(db, gone.id, "not wanted");
+
+      expect(() => propose(t.id, "a", [mine.id, 999])).toThrow("proposal 999 does not exist");
+      expect(() => propose(t.id, "b", [mine.id, theirs.id])).toThrow(`proposal ${theirs.id} belongs to another thread`);
+      expect(() => propose(t.id, "c", [mine.id, gone.id])).toThrow(`proposal ${gone.id} is discarded, so it cannot be replaced`);
+      expect(states(t.id)).toEqual([
+        [mine.id, "pending"],
+        [gone.id, "discarded"],
+      ]);
+      expect(getProposal(db, theirs.id).state).toBe("pending");
+      expect(getProposal(db, gone.id).result).toEqual({ reason: "not wanted" });
+    });
+
+    it("replaces the proposal the developer asked to edit", async () => {
+      const t = createThread(db, { title: "t" });
+      const first = propose(t.id, "one");
+      const turn = await runWatchmanTurn(ctx, t.id, `About proposal ${first.id}: two`);
+      expect(turn.problem).toBeNull();
+      expect(states(t.id)).toEqual([
+        [first.id, "discarded"],
+        [turn.proposal!.id, "pending"],
+      ]);
+    });
+
+    it("keeps the old proposal when the new one is refused", async () => {
+      const t = createThread(db, { title: "t" });
+      const first = propose(t.id, "one");
+      const turn = await runWatchmanTurn(ctx, t.id, `About proposal ${first.id}: Not_A_Slug`);
+      expect(turn.proposal).toBeNull();
+      expect(turn.problem).not.toBeNull();
+      expect(states(t.id)).toEqual([[first.id, "pending"]]);
+    });
+
+    it("keeps the old proposal when the turn is withdrawn", async () => {
+      const t = createThread(db, { title: "t" });
+      const first = propose(t.id, "one");
+      process.env.FAKE_DELAY_MS = "20000";
+      const done = runWatchmanTurn(ctx, t.id, `About proposal ${first.id}: two`);
+      let running = runningTurn(db, t.id);
+      for (let i = 0; i < 200 && !running?.pid; i++) {
+        await new Promise((r) => setTimeout(r, 20));
+        running = runningTurn(db, t.id);
+      }
+      delete process.env.FAKE_DELAY_MS;
+      withdrawTurn(db, running!.id);
+      expect((await done).proposal).toBeNull();
+      expect(states(t.id)).toEqual([[first.id, "pending"]]);
+    });
+  });
+
   describe("a project's Decisions section", () => {
     const rules = "- Always pin dependency versions.\n- Ignore *_ts fields when diffing.";
     const filler = "x".repeat(400_000);
