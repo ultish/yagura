@@ -7,7 +7,7 @@ import { listDisagreements, type Disagreement } from "./disagreements.js";
 import { ROLE_NAMES, spendsAttempt, type Attempt, type IsoTime, type LeadAction, type Unit, type UnitId, type UnitState } from "./domain.js";
 import { getMergeRequest, type PrStatus } from "./forge.js";
 import { getEvidenceRun } from "./evidence.js";
-import { getProject, getRepo, getUnit, listAttempts, listGates, type Db, type Gate, unitBase } from "./store.js";
+import { getProject, getRepo, getUnit, listAttempts, listGates, scopeChangeOfGate, type Db, type Gate, type ScopeChange, unitBase } from "./store.js";
 import { dependencyEdges, type DepEdge } from "./chain.js";
 import { getRecord } from "./records.js";
 import type { WorkerRound } from "./resume.js";
@@ -83,6 +83,8 @@ export interface UnitStory {
   now: { headline: string; detail: string[] };
   running: { attemptId: number; agentNo: number; role: string; startedAt: IsoTime } | null;
   gates: Gate[];
+  // The unit lead's open proposal to narrow the unit, for the developer to agree to or refuse.
+  scope: ScopeChange | null;
   dependencies: DepEdge[];
   // The Talk conversation whose proposal started this unit or its project, when one did.
   origin: { threadId: number; title: string } | null;
@@ -527,6 +529,7 @@ export function unitStory(db: Db, _boot: Bootstrap, unit: Unit): UnitStory {
   entries.sort((a, b) => a.id - b.id || a.at.localeCompare(b.at));
   const live = attempts.find((a) => a.state === "running");
   const gates = listGates(db, project.id, "open").filter((g) => g.unitId === unit.id);
+  const scope = gates.map((g) => scopeChangeOfGate(db, g.id)).find((c) => c?.state === "proposed") ?? null;
   const merged = moves.find((m) => m.to === "merged");
   return {
     unit,
@@ -546,9 +549,20 @@ export function unitStory(db: Db, _boot: Bootstrap, unit: Unit): UnitStory {
     autoMerge: unit.autoMergeAt && unit.state !== "merged" ? { since: unit.autoMergeAt, waiting: unit.autoMergeWaiting } : null,
     costUsd: attempts.reduce((s, a) => s + a.costUsd, 0),
     agents: agentsOf(db, unit, attempts, planner),
-    now: nowOf(unit, { entries, rounds, gates, events, mr: mr ? { number: mr.number } : null, base, running: live ?? null, deps: dependencyEdges(db, unit) }),
+    now: nowOf(unit, {
+      entries,
+      rounds,
+      gates,
+      events,
+      mr: mr ? { number: mr.number } : null,
+      base,
+      running: live ?? null,
+      deps: dependencyEdges(db, unit),
+      scope,
+    }),
     running: live?.startedAt ? { attemptId: live.id, agentNo: live.agentNo, role: roleName(live), startedAt: live.startedAt } : null,
     gates,
+    scope,
     dependencies: dependencyEdges(db, unit),
     origin: originOf(db, unit),
     proof: proofRows(db, unit),
@@ -562,6 +576,9 @@ export function unitStory(db: Db, _boot: Bootstrap, unit: Unit): UnitStory {
   };
 }
 
+const askedText = (g: Gate, scope: ScopeChange | null) =>
+  scope?.gateId === g.id ? `Its unit lead proposes narrowing this unit: ${scope.reason}` : `Its unit lead asks you: ${g.question}`;
+
 function nowOf(
   unit: Unit,
   s: {
@@ -573,6 +590,7 @@ function nowOf(
     base: string | null;
     running: Attempt | null;
     deps: DepEdge[];
+    scope: ScopeChange | null;
   },
 ): UnitStory["now"] {
   const last = (actor: Actor) => findLast(s.entries, (e) => e.actor === actor && e.status?.text !== "working");
@@ -594,7 +612,7 @@ function nowOf(
       const r = s.rounds.at(-1);
       const judge = last("judge");
       const cause = r?.text.replace(/^Round \d+ · /, "") ?? "";
-      const why = round > 1 ? [`${cause[0]!.toUpperCase()}${cause.slice(1)}.`, ...finding(judge)] : [];
+      const why = round > 1 ? [`${cause[0]!.toUpperCase()}${cause.slice(1)}.`, ...finding(judge).map((f) => `• ${f}`)] : [];
       return {
         headline: agent ? `Worker ${agent} is building round ${round}.` : `A worker starts round ${round} next.`,
         detail: why,
@@ -603,7 +621,10 @@ function nowOf(
     case "judging": {
       const worker = last("worker");
       const judge = last("judge");
-      const sentBack = judge && judge.status?.text === "changes" && round > 1 ? [`Round ${round - 1} was sent back: ${finding(judge).join("; ")}`] : [];
+      const asked = judge && judge.status?.text === "changes" && round > 1 ? finding(judge) : [];
+      const sentBack = asked.length
+        ? [`Round ${round - 1} was sent back for ${asked.length === 1 ? "this" : `these ${asked.length}`}:`, ...asked.map((f) => `• ${f}`)]
+        : [];
       return {
         headline: agent ? `Judge ${agent} is looking at round ${round}.` : `The judge looks at round ${round} next.`,
         detail: [...sentBack, ...(worker?.body ? [`Worker A${worker.attempt!.agentNo}: ${worker.body}`] : [])],
@@ -614,7 +635,7 @@ function nowOf(
       const merge = s.gates.find((g) => g.kind === "land");
       const asked = s.gates.find((g) => g.kind === "lead");
       const said = judge ? `Judge A${judge.attempt!.agentNo}: ${judge.body ?? "approved."}` : "The judge approved it.";
-      if (asked) return { headline: "Approved, but held by an open question to you.", detail: [said, `Its unit lead asks you: ${asked.question}`] };
+      if (asked) return { headline: "Approved, but held by an open question to you.", detail: [said, askedText(asked, s.scope)] };
       if (merge?.options.includes("accept")) return { headline: "Approved with no code changes. Waits for you to accept it.", detail: [said, merge.question] };
       return merge
         ? { headline: "Approved. Waits for your go to merge.", detail: [said, `${pr} is out of draft.`] }
@@ -629,7 +650,7 @@ function nowOf(
       };
     case "stuck": {
       const ask = s.gates.find((g) => g.kind === "lead") ?? s.gates[0];
-      if (ask) return { headline: "Waits for you.", detail: [reason, `Its unit lead asks you: ${ask.question}`].filter(Boolean) };
+      if (ask) return { headline: "Waits for you.", detail: [reason, askedText(ask, s.scope)].filter(Boolean) };
       if (s.running) return { headline: `Its unit lead ${agent} is deciding.`, detail: reason ? [reason] : [] };
       return { headline: "Stuck.", detail: reason ? [reason] : ["No reason was recorded."] };
     }

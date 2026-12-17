@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { ProjectId, RepoId, UnitId } from "./domain.js";
 import { applyDelta, PlanDelta, PlanRejected } from "./plan.js";
 import { pendingWake } from "./lead.js";
+import { unitStory } from "./story.js";
+import { generateStatus } from "./status.js";
 import { tellLead } from "./notes.js";
 import { DecisionRecord, recordProblem } from "./records.js";
 import { checkRescope, proposeRescope } from "./scope.js";
@@ -85,10 +87,18 @@ describe("rescope", () => {
     expect(gate.question).toMatch(/Narrowed to:\n {2}1\. one\n {2}2\. two, narrowed/);
     expect(readiness(db, project).ready).toEqual([]);
     transitionUnit(db, id, "stuck");
+    const story = unitStory(db, { home: "/nonexistent" } as never, getUnit(db, id));
+    expect(story.scope).toMatchObject({ id: change.id, reason: "too big for a round", dropped: [{ n: 3, outcome: "three" }] });
+    expect(story.now.detail).toContain("Its unit lead proposes narrowing this unit: too big for a round");
 
     answerGate(db, gate.id, "agree");
     expect(getUnitBySeq(db, project, 1)).toMatchObject({ state: "stuck", acceptance: ["one", "two, narrowed"] });
     expect(listScopeChanges(db, { unitId: id })).toMatchObject([{ id: change.id, state: "agreed" }]);
+
+    const status = generateStatus(db, { home: "/nonexistent" } as never, project, 0);
+    expect(status).toMatch(/SCOPE CHANGE 1: the developer agreed to narrow U1\. Its acceptance now reads:\n {4}1\. one\n {4}2\. two, narrowed/);
+    expect(status).toMatch(/Dropped, each needs an owner in your plan's scope\[\] \(change 1\):\n {4}outcome 3: three/);
+    expect(status).toContain("The unit lead's reason: too big for a round");
 
     expect(() => applyDelta(db, project, delta({}), null)).toThrow(/scope change 1.*add scope/);
     expect(() => applyDelta(db, project, delta({ scope: [{ change: 1, covers: [{ outcome: 3, by: "none" }] }] }), null)).toThrow(/say why none is needed/);

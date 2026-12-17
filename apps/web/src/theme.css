@@ -1048,6 +1048,55 @@ textarea {
   margin: 6px 0 0;
   white-space: pre-line;
 }
+.scope-card {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.scope-col {
+  background: var(--bg);
+  border: 1px solid var(--btnline);
+  border-radius: 4px;
+  padding: 10px 12px;
+}
+.scope-col h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.scope-col ol {
+  margin: 0;
+  padding-left: 20px;
+}
+.scope-col li + li {
+  margin-top: 4px;
+}
+.scope-col .muted {
+  margin: 8px 0 0;
+}
+.scope-dropped {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.scope-reworded {
+  color: var(--lamp);
+}
+.unit-now .finding {
+  margin: 8px 0 0;
+  padding-left: 14px;
+  border-left: 2px solid var(--btnline);
+}
+.unit-now .finding summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.unit-now .finding p {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
 .unit-now-actions {
   display: flex;
   flex-wrap: wrap;

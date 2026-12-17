@@ -256,15 +256,25 @@ async function engine(role) {
       ...extra,
     });
     const disagreed = [...brief.matchAll(/^- D(\d+) on U\d+/gm)].map((m) => Number(m[1]));
-    const delta = disagreed.length
-      ? { add: disagreed.map((n) => ({ ...unit(`fix-d${n}`), disagreement: n })), summary: "fix forward" }
-      : !workRows.length
-        ? process.env.FAKE_UNITS === "0"
-          ? { summary: "nothing to plan yet" }
-          : process.env.FAKE_UNITS === "2"
-            ? { add: [unit("lib"), unit("app", { after: ["lib"] })], summary: "two units" }
-            : { add: [unit("a"), unit("b"), unit("c", { after: ["a"] })], summary: "three units" }
-        : { done: workRows.every((s) => s === "merged"), summary: workRows.every((s) => s === "merged") ? "all merged" : "waiting" };
+    const scoped = [...brief.matchAll(/SCOPE CHANGE (\d+):/g)].map((m) => Number(m[1]));
+    const delta = scoped.length
+      ? {
+          add: [unit("scope-tail")],
+          scope: scoped.map((change) => ({
+            change,
+            covers: [...brief.matchAll(/outcome (\d+):/g)].map((m) => ({ outcome: Number(m[1]), by: "scope-tail" })),
+          })),
+          summary: "cover the cut outcomes",
+        }
+      : disagreed.length
+        ? { add: disagreed.map((n) => ({ ...unit(`fix-d${n}`), disagreement: n })), summary: "fix forward" }
+        : !workRows.length
+          ? process.env.FAKE_UNITS === "0"
+            ? { summary: "nothing to plan yet" }
+            : process.env.FAKE_UNITS === "2"
+              ? { add: [unit("lib"), unit("app", { after: ["lib"] })], summary: "two units" }
+              : { add: [unit("a"), unit("b"), unit("c", { after: ["a"] })], summary: "three units" }
+          : { done: workRows.every((s) => s === "merged"), summary: workRows.every((s) => s === "merged") ? "all merged" : "waiting" };
     if (canRecord()) {
       record([["plan", "--json", JSON.stringify(delta)]]);
       return finish(`Plan: ${delta.summary}.\n\n\`\`\`json\n{"add": [{"key": "decoy"}]}\n\`\`\``);
@@ -329,6 +339,7 @@ async function engine(role) {
       for (const m of brief.matchAll(/\[comment (\d+)\][^\n]*\n> ([^\n]*)/g)) call.push("--reply-to", `${m[1]}=Answer to: ${m[2]}`);
     } else if (/commented/.test(woken) || action === "reply") call.push("--reply", "Thanks, the worker is on it.");
     if (action === "ask") call.push("--question", "Should it try again?");
+    if (action === "rescope") call.push("--keep", "1", "--drop", "2");
     record([call]);
     return finish(`I chose ${action}.`);
   }

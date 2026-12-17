@@ -361,6 +361,44 @@ function CodeTab({ story }: { story: UnitStory }) {
   );
 }
 
+function splitFinding(text: string): [string, string] {
+  const m = /^(.+?\.)\s+(?=[A-Z`(])/s.exec(text);
+  return m ? [m[1]!, text.slice(m[0].length)] : [text, ""];
+}
+
+function ScopeCard({ scope }: { scope: NonNullable<UnitStory["scope"]> }) {
+  const kept = new Map(scope.next.map((k) => [k.from, k.text]));
+  return (
+    <div className="scope-card" role="group" aria-label="Proposed change to what this unit must deliver">
+      <div className="scope-col">
+        <h3>Now</h3>
+        <ol>
+          {scope.old.map((o, i) => (
+            <li key={i} className={kept.has(i + 1) ? (kept.get(i + 1) === o ? "" : "scope-reworded") : "scope-dropped"}>
+              {o}
+            </li>
+          ))}
+        </ol>
+      </div>
+      <div className="scope-col">
+        <h3>If you agree</h3>
+        <ol>
+          {scope.next.map((k) => (
+            <li key={k.from} className={k.text === scope.old[k.from - 1] ? "" : "scope-reworded"}>
+              {k.text}
+            </li>
+          ))}
+        </ol>
+        {scope.dropped.length > 0 && (
+          <p className="muted">
+            The planner then gives {scope.dropped.length === 1 ? "the outcome cut" : `the ${scope.dropped.length} outcomes cut`} to another unit.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function GateAnswer({ gate, labels, reload }: { gate: UnitStory["gates"][number] & { ids: number[] }; labels: string[]; reload: () => void }) {
   const [text, setText] = useState("");
   const action = useAction();
@@ -406,9 +444,9 @@ function NoteBox({ story, reload, answering }: { story: UnitStory; reload: () =>
   const u = story.unit;
   const base = `/api/projects/${story.projectId}/units/${u.seq}`;
   const canRetry = u.state === "stuck" && !story.running;
-  const add = (narrow = false) =>
+  const add = (narrow = false, urgent = false) =>
     action.run(async () => {
-      const r = await api<{ note: { delivery: { text: string } } }>(`${base}/tell`, { body: { note: text, narrow } });
+      const r = await api<{ note: { delivery: { text: string } } }>(`${base}/tell`, { body: { note: text, narrow, urgent } });
       setSaid(r.note.delivery.text);
       setText("");
       reload();
@@ -451,6 +489,17 @@ function NoteBox({ story, reload, answering }: { story: UnitStory; reload: () =>
             >
               Narrow scope
             </button>
+            {story.running && story.running.role !== "lead" && (
+              <button
+                className="btn sm"
+                type="button"
+                disabled={action.busy || !text.trim()}
+                onClick={() => void add(false, true)}
+                title="Stops the running worker or judge now so the unit lead reads this straight away, instead of after the round."
+              >
+                Stop the {story.running.role} and send now
+              </button>
+            )}
             {canRetry && (
               <button className="btn sm" type="button" disabled={action.busy} onClick={() => void retry()}>
                 Retry{text.trim() ? " with this note" : ""}
@@ -520,11 +569,31 @@ export function StatusCard({ story, tone, reload }: { story: UnitStory; tone: st
   return (
     <section className={`unit-now tone-${tone}`} aria-label="Now">
       <h2>{story.now.headline}</h2>
-      {story.now.detail.map((d, i) => (
-        <p key={i}>
-          <Inline text={d} />
-        </p>
-      ))}
+      {story.now.detail.map((d, i) => {
+        if (!d.startsWith("• ")) {
+          return (
+            <p key={i}>
+              <Inline text={d} />
+            </p>
+          );
+        }
+        const [head, rest] = splitFinding(d.slice(2));
+        return rest ? (
+          <details key={i} className="finding">
+            <summary>
+              <Inline text={head} />
+            </summary>
+            <p>
+              <Inline text={rest} />
+            </p>
+          </details>
+        ) : (
+          <p key={i} className="finding">
+            <Inline text={head} />
+          </p>
+        );
+      })}
+      {story.scope && !form && <ScopeCard scope={story.scope} />}
       {form === "retry" && (
         <NoteForm
           label={u.type === "plan" ? "Plan again" : "Retry"}
