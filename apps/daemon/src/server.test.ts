@@ -1160,6 +1160,6 @@ describe("renaming a project", () => {
   it("names the project in a mention suggestion while the token stays the id", async () => {
     await rename("Order desk");
     const found = (await (await get("/api/mentions?q=desk")).json()) as { token: string; label: string }[];
-    expect(found.find((s) => s.token === "orders")?.label).toBe("project · Order desk · framing · ship it");
+    expect(found.find((s) => s.token === "orders")?.label).toBe("project · Order desk · active · ship it");
   });
 });
