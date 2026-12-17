@@ -142,7 +142,12 @@ function wadlRoutes() {
   }[] = [];
   const walk = (resource: Node, parent: string, inherited: string[]) => {
     const path = `${parent}/${resource.path}`;
-    const templates = [...inherited, ...deref(resource.param).filter((p) => p.style === "template").map((p) => p.name as string)];
+    const templates = [
+      ...inherited,
+      ...deref(resource.param)
+        .filter((p) => p.style === "template")
+        .map((p) => p.name as string),
+    ];
     for (const method of resource.method ?? []) {
       const params = deref(method.request?.param);
       routes.push({
