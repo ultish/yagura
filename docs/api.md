@@ -8,7 +8,7 @@ The same routes are described for tools in [a WADL file](api.wadl). A test keeps
 
 ## Base address
 
-By default the daemon listens on `http://127.0.0.1:7300`. All routes start with `/api/`.
+By default the daemon listens on `http://127.0.0.1:7300`. All API routes start with `/api/`.
 
 | Setting | Environment variable                    | `yagura.yaml`             | Default     |
 | ------- | --------------------------------------- | ------------------------- | ----------- |
@@ -18,15 +18,26 @@ By default the daemon listens on `http://127.0.0.1:7300`. All routes start with 
 
 With a certificate and key set, the port answers HTTPS only.
 
+## Documentation addresses
+
+A running daemon serves its own documentation. These addresses never need a token, and work whether or not the dashboard is built.
+
+| Address          | Content                                                       |
+| ---------------- | ------------------------------------------------------------- |
+| `/llms.txt`      | A short plain-text index: what yagura is, and these addresses |
+| `/docs/api`      | This reference as a web page                                  |
+| `/docs/api.md`   | This reference as Markdown                                    |
+| `/docs/api.wadl` | The routes as WADL                                            |
+
 ## Authentication
 
 Whether you need a token depends on the address the daemon listens on.
 
-| Daemon listens on                                          | Token                   |
-| ---------------------------------------------------------- | ----------------------- |
-| `127.0.0.1`, `localhost` or `::1`                          | Not required            |
-| Any other address                                          | Required on every route |
-| Any other address, with `YAGURA_AUTH=off` (or `auth: off`) | Not required            |
+| Daemon listens on                                          | Token                           |
+| ---------------------------------------------------------- | ------------------------------- |
+| `127.0.0.1`, `localhost` or `::1`                          | Not required                    |
+| Any other address                                          | Required on every `/api/` route |
+| Any other address, with `YAGURA_AUTH=off` (or `auth: off`) | Not required                    |
 
 The token is in `$YAGURA_HOME/token` (`~/.yagura/token` by default). `YAGURA_TOKEN_FILE` or `token_file` moves it. There is one token and no user accounts, and it grants full control.
 
@@ -95,6 +106,119 @@ curl -sS -X POST "$BASE/api/settings/clear" -d '{"scope":"global","key":"max_par
 ```
 
 The three commands print `{"ok":true}`, then `"max_parallel_agents":{"running":0,"limit":2}`, then `{"cleared":true}`.
+
+## Walkthrough: drive yagura from a request to merged work
+
+You send a request in plain words. The watchman, yagura's conversational agent, answers with a proposal. You apply it, and yagura's agents plan, build, check and merge the work. **Every agent run spends money.**
+
+The commands run in order against a fresh daemon whose agent harness (by default the `claude` command) is installed and signed in. Each answer is JSON. Where a command uses a variable such as `$THREAD`, set it from an earlier answer as the step says. What the watchman proposes depends on your request, so your project ids, unit numbers and gate options will differ. If your daemon requires a token, add `-H "Authorization: Bearer $TOKEN"` to each command.
+
+### 1. Check the daemon
+
+```sh
+BASE="${BASE:-http://127.0.0.1:7300}"
+curl -sS "$BASE/api/health"
+```
+
+### 2. Register existing code (optional)
+
+Skip this to have the watchman propose a new repo. For existing code, set `SOURCE` to a git URL, or to the path of a bare repo on the daemon's machine, then name the repo in your request. See [`POST /api/repos`](#post-apirepos) for URLs that need `forge` or `land`.
+
+```sh
+curl -sS -X POST "$BASE/api/repos" -d "{\"source\":\"$SOURCE\"}"
+```
+
+### 3. Send a request
+
+```sh
+curl -sS -X POST "$BASE/api/threads" -d '{"message":"Build a small command-line tool that prints the current time in UTC."}'
+```
+
+Set `THREAD` to `thread.id` from the answer.
+
+### 4. Wait for the reply
+
+```sh
+curl -sS "$BASE/api/threads/$THREAD"
+```
+
+Repeat every few seconds until `busy` is `false` and the last entry of `messages` has a `role` other than `human`. A `watchman` message is the reply. A `system` message says what went wrong.
+
+### 5. Answer the watchman
+
+If the reply asks something, or you want the proposal changed, send another message and then wait as in step 4.
+
+```sh
+curl -sS -X POST "$BASE/api/threads/$THREAD/messages" -d '{"message":"Keep it as small as you can."}'
+```
+
+### 6. Apply or discard the proposal
+
+Read `proposals` in the thread. Each has a `state` and a `body` that lists what would be created. Set `PROPOSAL` to the `id` of one whose `state` is `pending`. A reply does not always carry a proposal; if there is none, answer the watchman (step 5). Then run one of these two commands.
+
+Apply it. The answer's `result.projects` lists the new project ids:
+
+```sh
+curl -sS -X POST "$BASE/api/proposals/$PROPOSAL/apply"
+```
+
+Or discard it, and send a new request or message:
+
+```sh
+curl -sS -X POST "$BASE/api/proposals/$PROPOSAL/discard" -d '{"reason":"Not what I meant."}'
+```
+
+### 7. Follow projects and units
+
+List the projects, and set `PROJECT` to a `project.id`:
+
+```sh
+curl -sS "$BASE/api/projects"
+```
+
+Read one project. `units` lists its units of work; it fills in once a planning round has run. Set `SEQ` to the `seq` of a unit whose `type` is `work`:
+
+```sh
+curl -sS "$BASE/api/projects/$PROJECT"
+```
+
+A unit's `state` goes `waiting`, `building`, `judging`, `ready`, then `merged`. It can also become `stuck` or `dropped`. A project is finished when `project.state` is `closed`. Read one unit's account of itself:
+
+```sh
+curl -sS "$BASE/api/projects/$PROJECT/units/$SEQ/story"
+```
+
+Read what happened since event id `SINCE`. Pass the largest `id` you have seen to get only newer events:
+
+```sh
+curl -sS "$BASE/api/projects/$PROJECT/events?since=${SINCE:-0}"
+```
+
+Or keep a connection open and receive events as they happen. This command stops after 5 seconds; leave out `--max-time` and the `||` part to follow for good:
+
+```sh
+curl -sSN --max-time 5 "$BASE/api/stream?project=$PROJECT" || [ $? -eq 28 ]
+```
+
+### 8. Answer gates
+
+A gate is a question that waits for you, such as whether to merge a unit. Work behind it does not move until you answer. Check for open gates as you follow progress:
+
+```sh
+curl -sS "$BASE/api/gates?state=open"
+```
+
+Set `GATE` to a gate's `id` and `ANSWER` to one of its `options`. A gate with no `options` takes any text.
+
+```sh
+curl -sS -X POST "$BASE/api/gates/$GATE/answer" -d "{\"answer\":\"$ANSWER\"}"
+```
+
+Or clear a gate without answering it:
+
+```sh
+curl -sS -X POST "$BASE/api/gates/$GATE/dismiss"
+```
 
 ## Streaming endpoints
 

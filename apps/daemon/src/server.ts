@@ -204,6 +204,7 @@ import {
   resolvedGates,
   unitView,
 } from "./views.js";
+import { serveDocs } from "./docs.js";
 
 export interface ServerOptions {
   db: Db;
@@ -1222,6 +1223,8 @@ export function createApp(opts: ServerOptions): Hono {
       }
     }),
   );
+
+  serveDocs(app);
 
   if (opts.webDir) {
     const webDir = opts.webDir;
