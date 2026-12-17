@@ -23,7 +23,9 @@
   },
   "devDependencies": {
     "@types/node": "^22.13.10",
+    "fast-xml-parser": "^5.12.1",
     "typescript": "^5.8.2",
-    "vitest": "^3.0.9"
+    "vitest": "^3.0.9",
+    "xmllint-wasm": "^5.3.0"
   }
 }
