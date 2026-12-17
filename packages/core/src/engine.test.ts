@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeProject, type RunContext } from "./agent.js";
 import { setSetting, type Bootstrap } from "./config.js";
 import type { EnvironmentId, ProjectId, RepoId } from "./domain.js";
+import { scopePending } from "./store.js";
 import { writeSpec } from "./spec.js";
 import { recordDisagreement } from "./disagreements.js";
 import { Engine } from "./engine.js";
@@ -24,6 +25,10 @@ import {
   getProject,
   getRepo,
   getUnit,
+  listGates,
+  addGate,
+  answerGate,
+  listScopeChanges,
   setAndon,
   listAttempts,
   listUnits,
@@ -332,6 +337,50 @@ describe("Engine", () => {
         .filter((u) => u.seq !== 2)
         .flatMap((u) => listAttempts(db, u.id).map((x) => x.role)),
     ).not.toContain("lead");
+  }, 60_000);
+
+  it("takes a unit from the lead's proposal to narrow it, through the developer's yes and the planner's cover, to a merge", async () => {
+    const id = addUnit(db, {
+      projectId: project,
+      type: "work",
+      repoId: "testbed" as RepoId,
+      goal: "write wide",
+      acceptance: ["the first outcome", "the second outcome"],
+      timeboxSeconds: 60,
+      maxAttempts: 4,
+    }).id;
+    process.env.FAKE_WORKER_STUCK = "U1";
+    process.env.FAKE_LEAD = "rescope";
+    await new Engine(ctx, { projectId: project, tickMs: 50 }).runUntilIdle();
+    const gate = listGates(db, project, "open").find((g) => g.unitId === id)!;
+    expect(gate.kind).toBe("lead");
+    expect(listAttempts(db, id).map((a) => a.role)).toEqual(["worker", "lead"]);
+    expect(getUnit(db, id).state).toBe("stuck");
+    expect(scopePending(db, id)).toBe(false);
+
+    delete process.env.FAKE_LEAD;
+    delete process.env.FAKE_WORKER_STUCK;
+    answerGate(db, gate.id, "agree");
+    expect(getUnit(db, id).acceptance).toEqual(["the first outcome"]);
+    expect(scopePending(db, id)).toBe(true);
+    await new Engine(ctx, { projectId: project, tickMs: 50 }).runUntilIdle();
+
+    expect(scopePending(db, id)).toBe(false);
+    expect(listScopeChanges(db, { unitId: id }).map((c) => c.state)).toEqual(["applied"]);
+    const tail = workUnits().find((u) => u.goal === "write scope-tail")!;
+    expect(tail.state).toBe("merged");
+    expect(getUnit(db, id).state).toBe("merged");
+  }, 90_000);
+
+  it("starts no worker or judge on a building or judging unit while the unit lead's question waits for the developer", async () => {
+    const make = (goal: string) =>
+      addUnit(db, { projectId: project, type: "work", repoId: "testbed" as RepoId, goal, acceptance: ["a"], timeboxSeconds: 60, maxAttempts: 4 }).id;
+    const building = make("write held-build");
+    transitionUnit(db, building, "building");
+    addGate(db, { projectId: project, unitId: building, kind: "lead", question: "Narrow it?", options: ["agree", "disagree"] });
+    await new Engine(ctx, { projectId: project, tickMs: 50 }).runUntilIdle();
+    expect(listAttempts(db, building)).toEqual([]);
+    expect(getUnit(db, building).state).toBe("building");
   }, 60_000);
 
   it("sticks a unit that crashes before it starts instead of starting it again every tick", async () => {

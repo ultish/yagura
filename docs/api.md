@@ -416,7 +416,7 @@ Purpose: tell the unit's agents something.
 
 Purpose: write to the unit's lead, which decides what the worker and judge are told. It wakes the lead in any state once no agent is working on the unit.
 
-- Body: `{ note, narrow? }`, `note` not empty. With `narrow: true` the lead is asked to propose a smaller acceptance, which you approve before anything changes.
+- Body: `{ note, narrow?, urgent? }`, `note` not empty. With `narrow: true` the lead is asked to propose a smaller acceptance, which you approve before anything changes. With `urgent: true` a running worker or judge is stopped so the lead reads the message at once.
 - Response: `{ note: { id, unitId, body, createdAt, delivery: { kind, text } }, unit: UnitView }`.
 
 ### `POST /api/projects/:id/units/:seq/wake`

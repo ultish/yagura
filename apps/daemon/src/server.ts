@@ -102,6 +102,7 @@ import {
   setAndon,
   setSetting,
   stopAttempt,
+  listAttempts,
   addSteer,
   listSteers,
   SteerRefused,
@@ -483,9 +484,14 @@ export function createApp(opts: ServerOptions): Hono {
 
   app.post("/api/projects/:id/units/:seq/tell", async (c) => {
     const unit = getUnitBySeq(db, c.req.param("id") as ProjectId, Number(c.req.param("seq")));
-    const b = (await c.req.json().catch(() => ({}))) as { note?: unknown; narrow?: unknown };
+    const b = (await c.req.json().catch(() => ({}))) as { note?: unknown; narrow?: unknown; urgent?: unknown };
     try {
-      return c.json({ note: tellLead(db, unit, String(b.note ?? ""), b.narrow === true), unit: unitView(db, getUnit(db, unit.id)) });
+      const note = tellLead(db, unit, String(b.note ?? ""), b.narrow === true);
+      if (b.urgent === true) {
+        const running = listAttempts(db, unit.id).find((a) => a.state === "running" && (a.role === "worker" || a.role === "judge"));
+        if (running) stopAttempt(db, running.id, "The developer sent the unit lead an urgent message.");
+      }
+      return c.json({ note, unit: unitView(db, getUnit(db, unit.id)) });
     } catch (e) {
       if (e instanceof NoteRefused) return c.json({ error: e.message }, 409);
       throw e;

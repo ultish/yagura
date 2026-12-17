@@ -652,7 +652,9 @@ export class Engine {
       return !listUnits(this.db, p.id).some(
         (u) =>
           !u.heldAt &&
-          (u.state === "building" || u.state === "judging" || (u.state === "ready" && !waitsForYou(u)) || (u.state === "stuck" && pendingWake(this.db, u))),
+          (((u.state === "building" || u.state === "judging") && !openLeadGate(this.db, u.id)) ||
+            (u.state === "ready" && !waitsForYou(u)) ||
+            (u.state === "stuck" && pendingWake(this.db, u))),
       );
     });
   }
