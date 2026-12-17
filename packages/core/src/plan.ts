@@ -3,6 +3,7 @@ import { z } from "zod";
 import { resolveSetting } from "./config.js";
 import { listDisagreements, markPlanned } from "./disagreements.js";
 import { TERMINAL_STATES, type ProjectId, type RepoId, type Unit, type UnitId } from "./domain.js";
+import { coverageProblem, finishScopeChanges } from "./scope.js";
 import { normalizeAcceptance } from "./verify-guide.js";
 import {
   addDep,
@@ -16,6 +17,7 @@ import {
   getUnitBySeq,
   listAttempts,
   listAllDeps,
+  openLeadGate,
   projectRepos,
   recordEvent,
   resolveUnitRef,
@@ -82,6 +84,17 @@ export const PlanDelta = z
     retry: z.array(z.object({ unit: UnitRef, note: z.string().min(1) }).strict()).default([]),
     cancel: z.array(z.object({ unit: UnitRef, reason: z.string().min(1) }).strict()).default([]),
     gates: z.array(z.object({ question: z.string().min(1), options: z.array(z.string()).min(2), default: z.string() }).strict()).default([]),
+    // For each scope change the developer agreed to: who owns every outcome the unit dropped.
+    scope: z
+      .array(
+        z
+          .object({
+            change: z.number().int().positive(),
+            covers: z.array(z.object({ outcome: z.number().int().positive(), by: z.string().min(1), why: z.string().optional() }).strict()),
+          })
+          .strict(),
+      )
+      .default([]),
     done: z.boolean().default(false),
     summary: z.string().default(""),
   })
@@ -216,6 +229,8 @@ export function applyDelta(
     for (const r of delta.retry) {
       const u = unitRef(r.unit, "retry");
       if (u.state !== "stuck") throw new PlanRejected(`retry: ${r.unit} is ${u.state}; only stuck units can be retried`);
+      if (openLeadGate(db, u.id))
+        throw new PlanRejected(`retry: ${r.unit}'s unit lead has a question open for the developer; leave the unit until it is answered`);
       addUnitNote(db, u.id, `Planner: ${r.note}`);
       bumpMaxAttempts(db, u.id, listAttempts(db, u.id).length + 1);
       transitionUnit(db, u.id, "waiting", { by: "planner", drain: drainId });
@@ -229,6 +244,10 @@ export function applyDelta(
     }
 
     for (const g of delta.gates) addGate(db, { projectId, question: g.question, options: g.options, defaultOption: g.default, kind: "planner" });
+
+    const problem = coverageProblem(db, projectId, delta.scope, keys);
+    if (problem) throw new PlanRejected(problem);
+    finishScopeChanges(db, projectId, delta.scope, (by) => (created.has(by) ? `U${created.get(by)!.seq}` : by));
 
     recordEvent(db, "plan.applied", { projectId }, { drain: drainId, added: [...created.values()].map((u) => `U${u.seq}`), warnings, done: delta.done });
     return { added: [...created.values()], warnings };

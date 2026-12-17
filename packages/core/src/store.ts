@@ -2,7 +2,7 @@ import { TITLE_MAX, titleFromGoal } from "./title.js";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { Database, isBusy } from "./sqlite.js";
-import { canTransition, emptyAnswers, IllegalTransition, type Answers, type Role } from "./domain.js";
+import { canTransition, emptyAnswers, IllegalTransition, type Answers, type Role, type ScopeState } from "./domain.js";
 import { LATEST_VERSION, MIGRATIONS } from "./migrations.js";
 import { repoPath } from "./paths.js";
 import type {
@@ -134,8 +134,138 @@ export function cancelOpenGates(db: Db, unitId: UnitId, kinds: string[] | "all",
   }[];
   for (const g of open.filter((g) => kinds === "all" || kinds.includes(g.kind))) {
     db.prepare("UPDATE gates SET state = 'cancelled', resolved_at = ? WHERE id = ?").run(now(), g.id);
-    recordEvent(db, "gate.cancelled", { projectId: g.project_id, unitId }, { gate: g.id, reason });
+    recordEvent(db, "gate.cancelled", { projectId: g.project_id, unitId }, { gate: g.id, kind: g.kind, reason });
+    withdrawScopeChange(db, g.id);
   }
+}
+
+export interface ScopeChange {
+  id: number;
+  projectId: ProjectId;
+  unitId: UnitId;
+  gateId: number | null;
+  reason: string;
+  old: string[];
+  // Each outcome the unit keeps: where it stood in the old acceptance, and the words it has now.
+  next: { from: number; text: string }[];
+  dropped: { n: number; outcome: string }[];
+  state: ScopeState;
+  coverage: { outcome: number; by: string; why: string }[] | null;
+  createdAt: IsoTime;
+  resolvedAt: IsoTime | null;
+}
+
+function toScopeChange(r: Record<string, unknown>): ScopeChange {
+  return {
+    id: r.id as number,
+    projectId: r.project_id as ProjectId,
+    unitId: r.unit_id as UnitId,
+    gateId: (r.gate_id as number | null) ?? null,
+    reason: r.reason as string,
+    old: JSON.parse(r.old_json as string),
+    next: JSON.parse(r.new_json as string),
+    dropped: JSON.parse(r.dropped_json as string),
+    state: r.state as ScopeState,
+    coverage: r.coverage_json ? JSON.parse(r.coverage_json as string) : null,
+    createdAt: r.created_at as IsoTime,
+    resolvedAt: (r.resolved_at as IsoTime | null) ?? null,
+  };
+}
+
+export function addScopeChange(
+  db: Db,
+  c: { projectId: ProjectId; unitId: UnitId; gateId: number; reason: string; old: string[]; next: ScopeChange["next"]; dropped: ScopeChange["dropped"] },
+): ScopeChange {
+  const id = Number(
+    db
+      .prepare("INSERT INTO scope_changes (project_id, unit_id, gate_id, reason, old_json, new_json, dropped_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(c.projectId, c.unitId, c.gateId, c.reason, JSON.stringify(c.old), JSON.stringify(c.next), JSON.stringify(c.dropped), now()).lastInsertRowid,
+  );
+  recordEvent(db, "scope.proposed", { projectId: c.projectId, unitId: c.unitId }, { change: id, gate: c.gateId, reason: c.reason });
+  return getScopeChange(db, id);
+}
+
+export function getScopeChange(db: Db, id: number): ScopeChange {
+  const row = db.prepare("SELECT * FROM scope_changes WHERE id = ?").get(id) as Record<string, unknown> | undefined;
+  if (!row) throw new Error(`scope change ${id} not found`);
+  return toScopeChange(row);
+}
+
+export function scopeChangeOfGate(db: Db, gateId: number): ScopeChange | null {
+  const row = db.prepare("SELECT * FROM scope_changes WHERE gate_id = ?").get(gateId) as Record<string, unknown> | undefined;
+  return row ? toScopeChange(row) : null;
+}
+
+export function listScopeChanges(db: Db, f: { projectId?: ProjectId; unitId?: UnitId; state?: ScopeState }): ScopeChange[] {
+  const rows = db
+    .prepare("SELECT * FROM scope_changes WHERE (? IS NULL OR project_id = ?) AND (? IS NULL OR unit_id = ?) AND (? IS NULL OR state = ?) ORDER BY id")
+    .all(f.projectId ?? null, f.projectId ?? null, f.unitId ?? null, f.unitId ?? null, f.state ?? null, f.state ?? null) as Record<string, unknown>[];
+  return rows.map(toScopeChange);
+}
+
+export function setScopeState(db: Db, id: number, state: ScopeState, coverage?: ScopeChange["coverage"]): void {
+  db.prepare("UPDATE scope_changes SET state = ?, coverage_json = COALESCE(?, coverage_json), resolved_at = ? WHERE id = ?").run(
+    state,
+    coverage ? JSON.stringify(coverage) : null,
+    state === "proposed" || state === "agreed" ? null : now(),
+    id,
+  );
+}
+
+function withdrawScopeChange(db: Db, gateId: number): void {
+  const change = scopeChangeOfGate(db, gateId);
+  if (change?.state !== "proposed") return;
+  setScopeState(db, change.id, "withdrawn");
+  recordEvent(db, "scope.withdrawn", { projectId: change.projectId, unitId: change.unitId }, { change: change.id });
+}
+
+// The developer's answer to a proposal: agreeing writes the narrower acceptance onto the unit, and nothing else moves until the
+// planner has given every dropped outcome an owner; refusing leaves the unit as it was.
+function answerScopeChange(db: Db, change: ScopeChange, agree: boolean): void {
+  const ref = { projectId: change.projectId, unitId: change.unitId };
+  if (!agree) {
+    setScopeState(db, change.id, "refused");
+    recordEvent(db, "scope.refused", ref, { change: change.id });
+    return;
+  }
+  const unit = getUnit(db, change.unitId);
+  const before = unit.acceptance;
+  amendUnit(db, unit.id, { acceptance: change.next.map((k) => k.text), proof: change.next.map((k) => unit.proof[k.from - 1] ?? null) });
+  setScopeState(db, change.id, "agreed");
+  recordEvent(db, "unit.rescoped", ref, {
+    change: change.id,
+    from: before,
+    to: change.next.map((k) => k.text),
+    dropped: change.dropped,
+    approvedBy: "developer",
+  });
+  // Rewording drops nothing, so there is nothing for the planner to give an owner.
+  if (!change.dropped.length) {
+    setScopeState(db, change.id, "applied");
+    recordEvent(db, "scope.applied", ref, { change: change.id, covers: [] });
+    sendOn(db, change);
+    return;
+  }
+  recordEvent(db, "scope.agreed", ref, { change: change.id });
+}
+
+// A stuck unit whose scope is settled goes to the judge when it has work to judge, and back to its lead when it has none.
+export function sendOn(db: Db, change: ScopeChange): void {
+  const unit = getUnit(db, change.unitId);
+  if (unit.state !== "stuck") return;
+  const judgeable = listAttempts(db, unit.id).some((a) => a.role === "worker" && a.handoffStatus === "done" && a.headSha);
+  if (judgeable)
+    transitionUnit(db, unit.id, "judging", {
+      reason: "the developer narrowed the scope and nothing it cut is left without an owner; the judge checks the new acceptance",
+      by: "scope",
+    });
+  else
+    recordEvent(
+      db,
+      "lead.wake",
+      { projectId: unit.projectId, unitId: unit.id },
+      { note: "The developer agreed to the narrower scope. Decide what the unit does next." },
+    );
 }
 
 // The move that put the unit in its current state, with the data it carried (a worker round, a reason).
@@ -813,6 +943,13 @@ export function listGates(db: Db, projectId: ProjectId | null, state?: Gate["sta
   return rows.map(toGate);
 }
 
+// A question from the unit's lead to the developer that nobody has answered yet; nothing may start on the unit while it is open.
+export function openLeadGate(db: Db, unitId: UnitId): Gate | null {
+  const row = db.prepare("SELECT * FROM gates WHERE unit_id = ? AND kind = 'lead' AND state = 'open' ORDER BY id LIMIT 1").get(unitId) as
+    Record<string, unknown> | undefined;
+  return row ? toGate(row) : null;
+}
+
 export function getGate(db: Db, id: number): Gate {
   const row = db.prepare("SELECT * FROM gates WHERE id = ?").get(id) as Record<string, unknown> | undefined;
   if (!row) throw new Error(`gate ${id} not found`);
@@ -825,8 +962,12 @@ export function answerGate(db: Db, id: number, answer: string): Gate {
   const gate = toGate(row);
   if (gate.state !== "open") throw new Error(`gate ${id} is ${gate.state}`);
   if (gate.options.length && !gate.options.includes(answer)) throw new Error(`answer must be one of: ${gate.options.join(", ")}`);
-  db.prepare("UPDATE gates SET state = 'answered', answer = ?, resolved_at = ? WHERE id = ?").run(answer, now(), id);
-  recordEvent(db, "gate.answered", { projectId: gate.projectId, unitId: gate.unitId }, { gate: id, kind: gate.kind, answer });
+  db.transaction(() => {
+    db.prepare("UPDATE gates SET state = 'answered', answer = ?, resolved_at = ? WHERE id = ?").run(answer, now(), id);
+    recordEvent(db, "gate.answered", { projectId: gate.projectId, unitId: gate.unitId }, { gate: id, kind: gate.kind, answer });
+    const change = scopeChangeOfGate(db, id);
+    if (change?.state === "proposed") answerScopeChange(db, change, answer === "agree");
+  })();
   return { ...gate, state: "answered", answer };
 }
 
@@ -841,6 +982,7 @@ export function dismissGate(db: Db, id: number): Gate {
     { projectId: gate.projectId, unitId: gate.unitId },
     { gate: id, kind: gate.kind, by: "developer", reason: "the developer dismissed it" },
   );
+  withdrawScopeChange(db, id);
   return { ...gate, state: "cancelled" };
 }
 

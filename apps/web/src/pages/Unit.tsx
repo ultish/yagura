@@ -399,7 +399,7 @@ function GateAnswer({ gate, labels, reload }: { gate: UnitStory["gates"][number]
   );
 }
 
-function NoteBox({ story, reload }: { story: UnitStory; reload: () => void }) {
+function NoteBox({ story, reload, answering }: { story: UnitStory; reload: () => void; answering: boolean }) {
   const [text, setText] = useState("");
   const [said, setSaid] = useState<string | null>(null);
   const action = useAction();
@@ -422,33 +422,36 @@ function NoteBox({ story, reload }: { story: UnitStory; reload: () => void }) {
     });
   return (
     <div className="unit-notes">
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (text.trim()) void add();
-        }}
-      >
-        <label htmlFor="unit-note">Add a note</label>
-        <textarea
-          id="unit-note"
-          rows={3}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Correct what the unit was told, for example: the command is `pnpm run codegen`, not generate. Every agent that works on the unit reads it, and it overrides the goal, acceptance and context."
-        />
-        <div className="unit-notes-actions">
-          <button className="btn sm lamp" type="submit" disabled={action.busy || !text.trim()}>
-            Add a note
-          </button>
-          {canRetry && (
-            <button className="btn sm" type="button" disabled={action.busy} onClick={() => void retry()}>
-              Retry{text.trim() ? " with this note" : ""}
+      {/* The lead's open question has its own answer box above; a second box for the same unit would leave it unclear who a message goes to. */}
+      {!answering && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (text.trim()) void add();
+          }}
+        >
+          <label htmlFor="unit-note">Add a note</label>
+          <textarea
+            id="unit-note"
+            rows={3}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Correct what the unit was told, for example: the command is `pnpm run codegen`, not generate. Every agent that works on the unit reads it, and it overrides the goal, acceptance and context."
+          />
+          <div className="unit-notes-actions">
+            <button className="btn sm lamp" type="submit" disabled={action.busy || !text.trim()}>
+              Add a note
             </button>
-          )}
-        </div>
-        {action.error && <p className="s-bell">{action.error}</p>}
-        {said && !action.error && <p role="status">{said}</p>}
-      </form>
+            {canRetry && (
+              <button className="btn sm" type="button" disabled={action.busy} onClick={() => void retry()}>
+                Retry{text.trim() ? " with this note" : ""}
+              </button>
+            )}
+          </div>
+          {action.error && <p className="s-bell">{action.error}</p>}
+          {said && !action.error && <p role="status">{said}</p>}
+        </form>
+      )}
       {story.notes.length > 0 && (
         <ul className="unit-notes-list" aria-label="Notes on this unit">
           {story.notes.map((n) => (
@@ -531,8 +534,8 @@ export function StatusCard({ story, tone, reload }: { story: UnitStory; tone: st
       )}
       {(form === "hold" || form === "release") && (
         <NoteForm
-          label={form === "hold" ? "Hold" : "Release"}
-          placeholder={form === "hold" ? "Why hold it? (optional)" : "Note for the next worker (optional)"}
+          label={form === "hold" ? "Pause" : "Resume"}
+          placeholder={form === "hold" ? "Why pause it? (optional)" : "Note for the next worker (optional)"}
           submit={(note) => api(`${base}/${form}`, { body: { note } })}
           onDone={done}
         />
@@ -559,12 +562,12 @@ export function StatusCard({ story, tone, reload }: { story: UnitStory; tone: st
           )}
           {actions.includes("hold") && (
             <button className="btn" type="button" onClick={() => setForm("hold")}>
-              Hold
+              Pause
             </button>
           )}
           {actions.includes("release") && (
             <button className="btn" type="button" onClick={() => setForm("release")}>
-              Release
+              Resume
             </button>
           )}
           {actions.includes("drop") && (
@@ -582,7 +585,7 @@ export function StatusCard({ story, tone, reload }: { story: UnitStory; tone: st
           ))}
         </ul>
       )}
-      {story.takesNotes && <NoteBox story={story} reload={reload} />}
+      {story.takesNotes && <NoteBox story={story} reload={reload} answering={story.gates.some((g) => g.kind === "lead" && g.options.length === 0)} />}
     </section>
   );
 }

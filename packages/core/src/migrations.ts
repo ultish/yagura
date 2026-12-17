@@ -167,6 +167,27 @@ CREATE TABLE branch_revert_scans (
   },
   // The developer's auto-merge on one unit: when they switched it on, and what it waits on now.
   { version: 18, sql: "ALTER TABLE units ADD COLUMN auto_merge_at TEXT; ALTER TABLE units ADD COLUMN auto_merge_waiting TEXT;" },
+  // A unit lead's proposal to narrow what a unit must do. The developer agrees or refuses; once agreed, the planner must give each dropped
+  // outcome an owner before the unit goes on, so a narrowing never loses work.
+  {
+    version: 19,
+    sql: `CREATE TABLE scope_changes (
+  id INTEGER PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects (id),
+  unit_id INTEGER NOT NULL REFERENCES units (id),
+  gate_id INTEGER REFERENCES gates (id),
+  reason TEXT NOT NULL,
+  old_json TEXT NOT NULL,
+  new_json TEXT NOT NULL,
+  dropped_json TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'proposed' CHECK (state IN ('proposed', 'agreed', 'applied', 'refused', 'withdrawn')),
+  coverage_json TEXT,
+  created_at TEXT NOT NULL,
+  resolved_at TEXT
+);
+CREATE INDEX scope_changes_unit ON scope_changes (unit_id);
+CREATE INDEX scope_changes_gate ON scope_changes (gate_id);`,
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1)?.version ?? 1;

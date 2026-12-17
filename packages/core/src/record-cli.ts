@@ -32,6 +32,8 @@ const OPTIONS = {
   question: { type: "string" },
   reply: { type: "string" },
   "reply-to": { type: "string", multiple: true },
+  keep: { type: "string", multiple: true },
+  drop: { type: "string", multiple: true },
   file: { type: "string" },
   json: { type: "string" },
   hook: { type: "boolean" },
@@ -74,7 +76,24 @@ function build(db: Db, attemptId: AttemptId, command: Exclude<RecordCommand, "ch
         if (!m) return { problem: `--reply-to takes <comment id>=<your reply>, like 12="Fixed in the next round", not "${r}"` };
         replies.push({ comment: Number(m[1]), text: m[2]! });
       }
-      return { key: "", data: { action: pos[0], reason: v.reason, note: one(v.note), question: v.question ?? null, reply: v.reply ?? null, replies } };
+      const keep: { n: number; text: string | null }[] = [];
+      for (const k of v.keep ?? []) {
+        const m = /^\s*(\d+)\s*(?:=([\s\S]*))?$/.exec(k);
+        if (!m)
+          return {
+            problem: `--keep takes <outcome number> or <outcome number>=<reworded outcome>, like 2 or 2="Topo Map core matches the live page", not "${k}"`,
+          };
+        keep.push({ n: Number(m[1]), text: m[2]?.trim() || null });
+      }
+      const drop: number[] = [];
+      for (const d of v.drop ?? []) {
+        if (!/^\s*\d+\s*$/.test(d)) return { problem: `--drop takes an outcome number, like 3, not "${d}"` };
+        drop.push(Number(d));
+      }
+      return {
+        key: "",
+        data: { action: pos[0], reason: v.reason, note: one(v.note), question: v.question ?? null, reply: v.reply ?? null, replies, keep, drop },
+      };
     }
     case "plan": {
       if (!v.file && !v.json) return { problem: "give the plan delta as a JSON file (--file <path>, or --file - for stdin) or inline (--json '<delta>')" };

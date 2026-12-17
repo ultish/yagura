@@ -136,7 +136,7 @@ describe("unit stages and status", () => {
 
   it("shows a held unit as needing the developer, who can release it or drop it", () => {
     const u = unit({ state: "building", heldAt: "2026-01-01T00:00:00Z" as never, holdReason: "schema not deployed" });
-    expect(statusLine(detail([u]), u, NOW)).toEqual({ text: "Held by you: schema not deployed. Nothing starts until you release it.", tone: "bell" });
+    expect(statusLine(detail([u]), u, NOW)).toEqual({ text: "Paused by you: schema not deployed. Nothing starts until you resume it.", tone: "bell" });
     expect(groupOf(detail([u]), u)).toBe("bell");
     expect(unitActions(u, 0, false)).toEqual(["release", "drop"]);
     expect(unitActions(unit({ state: "waiting" }), 0, false)).toEqual(["hold", "drop"]);

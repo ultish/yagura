@@ -1,6 +1,6 @@
 import { isBuild, spendsAttempt, type Attempt, type FailureMode, type ProjectId, type Unit, type UnitId } from "./domain.js";
 import { needsTestBuild, testBuildOf } from "./publish.js";
-import { getProject, getUnit, listUnits, unitName, type Db } from "./store.js";
+import { getProject, getUnit, listUnits, openLeadGate, unitName, type Db } from "./store.js";
 
 export interface Readiness {
   ready: Unit[];
@@ -23,6 +23,10 @@ export function readiness(db: Db, projectId: ProjectId): Readiness {
   const result: Readiness = { ready: [], waiting: [], stuck: [] };
   for (const u of units) {
     if (u.state !== "waiting" || !isBuild(u)) continue;
+    if (openLeadGate(db, u.id)) {
+      result.waiting.push({ unit: u, reason: "waiting for your answer to the unit lead's question" });
+      continue;
+    }
     const open = u.after.map(find).filter((on) => on.state !== "merged");
     const dropped = open.find((on) => on.state === "dropped");
     if (dropped) result.stuck.push({ unit: u, reason: `comes after ${name(dropped)}, which was dropped` });

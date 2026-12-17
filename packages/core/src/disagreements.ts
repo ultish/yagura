@@ -32,7 +32,7 @@ const toDisagreement = (r: Record<string, unknown>): Disagreement => ({
 
 export class DisagreementInvalid extends Error {}
 
-const HELD = "The unit is held: nothing acts on it until you release it.";
+const HELD = "The unit is paused: nothing acts on it until you resume it.";
 
 function fixOutcome(unit: Unit): string {
   if (unit.heldAt) return HELD;
