@@ -1,0 +1,2197 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<application xmlns="http://wadl.dev.java.net/2009/02" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <doc xml:lang="en" title="Unversioned, no stability promise">The API is unversioned and carries no stability promise. Routes, inputs and response shapes can change or disappear in any commit, with no deprecation period. If a script depends on the API, check it again after you update yagura.</doc>
+  <doc xml:lang="en" title="yagura HTTP API">A description of the HTTP API the yagura daemon serves. The reference page, api.md, has the same routes with the shapes of the JSON bodies and responses named below. By default the daemon listens on http://127.0.0.1:7300; with a certificate and key set it answers HTTPS only. Times are ISO 8601 strings, costs are US dollars, and commit ids are full hexadecimal strings.</doc>
+  <doc xml:lang="en" title="Authentication">A token is required when the daemon listens on any address other than 127.0.0.1, localhost or ::1, unless auth is off. Send it as a Bearer token in the Authorization header, or as the token query parameter for clients that cannot set headers, such as a browser EventSource. When both are sent, a Bearer header wins. A missing or wrong token gives 401 with {"error":"unauthorized"}.</doc>
+  <doc xml:lang="en" title="Streaming">Three routes answer with server-sent events (text/event-stream): /api/stream, /api/attempts/{id}/stream and /api/doctor-runs/{id}/stream. The daemon checks for new data every 500 ms. /api/stream never ends by itself. The other two send an end event and close when the run is over, and for an unknown id answer 200 and close without events.</doc>
+  <doc xml:lang="en" title="Errors">An error response is JSON with an error string. 400: the input is wrong, or any failure that has no other status. 401: the token is missing or wrong. 404: the thing named does not exist. 409: the current state does not allow the change. Some routes answer 400 or 409 even when the message says not found. A path that is not a route answers 404, with a plain text body unless it is a GET to a daemon that serves the dashboard.</doc>
+  <resources base="http://127.0.0.1:7300/">
+    <resource path="api">
+      <resource path="stream">
+        <method name="GET" id="get-stream">
+          <doc xml:lang="en">Follow everything that happens, as it happens.
+- The stream never ends by itself.
+A browser EventSource reconnects to the same URL. With since in the URL, that URL's value is used again, not Last-Event-ID.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+            <param name="Last-Event-ID" style="header" type="xsd:int">
+              <doc xml:lang="en">Works like since. since wins when both are sent.</doc>
+            </param>
+            <param name="since" style="query" type="xsd:string">
+              <doc xml:lang="en">Last event id you have seen, or latest to skip the history.</doc>
+            </param>
+            <param name="project" style="query" type="xsd:string">
+              <doc xml:lang="en">Limits events to one project.</doc>
+            </param>
+          </request>
+          <response status="200">
+            <doc xml:lang="en">Events: event: yagura, id: the event id, data: an Event.</doc>
+            <representation mediaType="text/event-stream"/>
+          </response>
+          <response status="400 401">
+            <representation href="#error"/>
+          </response>
+        </method>
+      </resource>
+      <resource path="attempts">
+        <resource path="{id}">
+          <param name="id" style="template" type="xsd:int" required="true"/>
+          <method name="GET" id="get-attempts-id">
+            <doc xml:lang="en">One attempt in detail.</doc>
+            <request>
+              <param href="#authorization"/>
+              <param href="#token"/>
+            </request>
+            <response status="200">
+              <doc xml:lang="en">{ attempt: Attempt, unit: UnitView, project: { id, state }, timeboxSeconds, contextWindow, brief, handoff, leftovers, runs, waiting, kept, recordedFrom }. brief, handoff and leftovers are text or null. runs is EvidenceRun[], waiting is a string or null, kept is KeptSlot[], and recordedFrom is { id, agentNo, unitSeq } | null.</doc>
+              <representation mediaType="application/json"/>
+            </response>
+            <response status="400 401 404">
+              <representation href="#error"/>
+            </response>
+          </method>
+          <resource path="stream">
+            <method name="GET" id="get-attempts-id-stream">
+              <doc xml:lang="en">Follow one agent's log.
+- To resume, pass from as the last line number plus one. Last-Event-ID is not read.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <param name="from" style="query" type="xsd:int" default="0">
+                  <doc xml:lang="en">First log line to send, counting from 0.</doc>
+                </param>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">Events: event: line, id: the line number, data: a LogLine. When the attempt is neither queued nor running and no lines remain, one event: end with data: {"state": AttemptState}, and the stream closes.</doc>
+                <representation mediaType="text/event-stream"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="log">
+            <method name="GET" id="get-attempts-id-log">
+              <doc xml:lang="en">Read an agent's log without streaming.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <param name="from" style="query" type="xsd:int" default="0">
+                  <doc xml:lang="en">First log line to send, counting from 0.</doc>
+                </param>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ lines: LogLine[], next } (LogLine). Pass next as from to read on.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="diff">
+            <method name="GET" id="get-attempts-id-diff">
+              <doc xml:lang="en">The attempt's diff as one patch.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ base, head, text: string | null, truncated }. text is cut at 2 MB.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="diff-files">
+            <method name="GET" id="get-attempts-id-diff-files">
+              <doc xml:lang="en">Both sides of every file the attempt changed.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">DiffFiles.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="steers">
+            <method name="GET" id="get-attempts-id-steers">
+              <doc xml:lang="en">List messages sent to the agent while it ran.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">Steer[].</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="steer">
+            <method name="POST" id="post-attempts-id-steer">
+              <doc xml:lang="en">Send a message to a running agent.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { message }, not empty.</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">Steer. 400 if the harness cannot take messages, 409 if the agent is not running.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404 409">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="stop">
+            <method name="POST" id="post-attempts-id-stop">
+              <doc xml:lang="en">Stop a running agent.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { note? }.</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ stopped: true }, or 409.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404 409">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+        </resource>
+      </resource>
+      <resource path="doctor-runs">
+        <resource path="{id}">
+          <param name="id" style="template" type="xsd:int" required="true"/>
+          <method name="GET" id="get-doctor-runs-id">
+            <doc xml:lang="en">One doctor run.</doc>
+            <request>
+              <param href="#authorization"/>
+              <param href="#token"/>
+            </request>
+            <response status="200">
+              <doc xml:lang="en">DoctorRun.</doc>
+              <representation mediaType="application/json"/>
+            </response>
+            <response status="400 401 404">
+              <representation href="#error"/>
+            </response>
+          </method>
+          <resource path="stream">
+            <method name="GET" id="get-doctor-runs-id-stream">
+              <doc xml:lang="en">Follow one doctor run's log. Same query and events as the attempt stream. end carries {"state": "done" | "failed" | "stopped"}.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <param name="from" style="query" type="xsd:int" default="0">
+                  <doc xml:lang="en">First log line to send, counting from 0.</doc>
+                </param>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">Same query and events as the attempt stream.</doc>
+                <representation mediaType="text/event-stream"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="log">
+            <method name="GET" id="get-doctor-runs-id-log">
+              <doc xml:lang="en">Read a doctor run's log without streaming.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <param name="from" style="query" type="xsd:int" default="0">
+                  <doc xml:lang="en">First log line to send, counting from 0.</doc>
+                </param>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ lines: LogLine[], next } (LogLine).</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="stop">
+            <method name="POST" id="post-doctor-runs-id-stop">
+              <doc xml:lang="en">Stop a doctor run.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ stopped: true }, or 409.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404 409">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+        </resource>
+      </resource>
+      <resource path="projects">
+        <method name="GET" id="get-projects">
+          <doc xml:lang="en">List all projects.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+          </request>
+          <response status="200">
+            <doc xml:lang="en">ProjectSummary[].</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401">
+            <representation href="#error"/>
+          </response>
+        </method>
+        <method name="POST" id="post-projects">
+          <doc xml:lang="en">Create a project.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+            <representation mediaType="application/json">
+              <doc xml:lang="en">Body: { goal, repos, environment, id?, name?, predicate?, standing?, merge?, references?, issues? }. repos and references are repo ids, environment an environment id, merge is "auto" or "human" (default "human"), issues is a list of strings. id is derived from name or goal when absent. A project with no predicate is standing unless you say otherwise, and standing: false needs a predicate.</doc>
+            </representation>
+          </request>
+          <response status="201">
+            <doc xml:lang="en">201 ProjectSummary. 409 when the id is taken.</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401 409">
+            <representation href="#error"/>
+          </response>
+        </method>
+        <resource path="{id}">
+          <param name="id" style="template" type="xsd:string" required="true">
+            <doc xml:lang="en">The slug of the project.</doc>
+          </param>
+          <method name="GET" id="get-projects-id">
+            <doc xml:lang="en">Everything the project page shows.</doc>
+            <request>
+              <param href="#authorization"/>
+              <param href="#token"/>
+            </request>
+            <response status="200">
+              <doc xml:lang="en">ProjectSummary plus
+  - repos: Repo with target: string | null
+  - units: UnitView[]
+  - threads: thread ids, and originThreadId: number | null
+  - deps: { unitId, dependsOn }[] (unit database ids)
+  - elsewhere: { unitId, name, state }[], dependencies on other projects
+  - gates: Gate[]
+  - waiting: { unitId, reason }[]
+  - skills: { skill, purposes, repos, installed }[]</doc>
+              <representation mediaType="application/json"/>
+            </response>
+            <response status="400 401 404">
+              <representation href="#error"/>
+            </response>
+          </method>
+          <resource path="graph">
+            <method name="GET" id="get-projects-id-graph">
+              <doc xml:lang="en">The dependency graph of the project's work units.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ nodes: { seq, title, state, repoId, group }[], edges: { from, to }[], groups: { key, kind: "proposal" | "round", label, detail, threadId, decisions: { id, text }[] }[] }. An edge means from comes after to; both are unit numbers.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="events">
+            <method name="GET" id="get-projects-id-events">
+              <doc xml:lang="en">Page through the project's history.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <param name="since" style="query" type="xsd:int" default="0">
+                  <doc xml:lang="en">Only events with a larger id.</doc>
+                </param>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">Event[], oldest first, at most 500. An unknown project gives [].</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="andon">
+            <method name="POST" id="post-projects-id-andon">
+              <doc xml:lang="en">Stop all work on a project, or clear the stop.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { reason: string | null }. null clears it.</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">Project.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="options">
+            <method name="POST" id="post-projects-id-options">
+              <doc xml:lang="en">Change a project's own choices.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { merge?, environmentId?, standing?, refs?, targets? }. merge is "auto" or "human", refs is a list of strings, targets maps a repo id to the branch its work lands on (null for the default branch).</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ project: Project }.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="state">
+            <method name="POST" id="post-projects-id-state">
+              <doc xml:lang="en">Close or reopen a project.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { state: "open" | "closed" }.</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ project: Project }.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404 409">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="spec">
+            <method name="GET" id="get-projects-id-spec">
+              <doc xml:lang="en">Read the project's spec document.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ text, updatedBy: string | null, updatedAt: string | null }. Empty text and nulls when there is none.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+            <method name="PUT" id="put-projects-id-spec">
+              <doc xml:lang="en">Replace the spec document.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { text, since? }. since is the updatedAt you read (or null if there was none). If the spec changed after that, the answer is 409. Without since, the text is overwritten.</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ text, updatedBy, updatedAt }.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404 409">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="prompt-reviews">
+            <method name="GET" id="get-projects-id-prompt-reviews">
+              <doc xml:lang="en">List the project's last 5 prompt reviews, newest first.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ id, projectId, state: "queued" | "running" | "done" | "failed" | "stopped", units: number[], summary, error, findings: { cause, units, text }[], suggestions: PromptSuggestion[], startedAt, endedAt }[], where PromptSuggestion is { id, role, kind: "guidance" | "notes", cause, text, why, units, state: "open" | "accepted" | "rejected", before, after, replacesDefault, stale }.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+            <method name="POST" id="post-projects-id-prompt-reviews">
+              <doc xml:lang="en">Ask for a prompt review.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="202">
+                <doc xml:lang="en">202 { id }. 409 when one is already under way.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404 409">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="units">
+            <resource path="{seq}">
+              <param name="seq" style="template" type="xsd:int" required="true">
+                <doc xml:lang="en">A unit's number inside its project (3 for U3).</doc>
+              </param>
+              <method name="GET" id="get-projects-id-units-seq">
+                <doc xml:lang="en">A unit with its project and attempts.</doc>
+                <request>
+                  <param href="#authorization"/>
+                  <param href="#token"/>
+                </request>
+                <response status="200">
+                  <doc xml:lang="en">{ project: Project, unit: Unit, attempts: Attempt[], handoffPaths: string[] } (Project, Unit, Attempt). The paths are files on the daemon's machine.</doc>
+                  <representation mediaType="application/json"/>
+                </response>
+                <response status="400 401 404">
+                  <representation href="#error"/>
+                </response>
+              </method>
+              <resource path="story">
+                <method name="GET" id="get-projects-id-units-seq-story">
+                  <doc xml:lang="en">What happened to a unit and why, as the unit page shows it.</doc>
+                  <request>
+                    <param href="#authorization"/>
+                    <param href="#token"/>
+                  </request>
+                  <response status="200">
+                    <doc xml:lang="en">
+  - unit (Unit), projectId, base, checkout, costUsd, started, ended, takesNotes
+  - pr: { number, url, repo, forge, draft, blocker } | null
+  - autoMerge: { since, waiting } | null
+  - moves: { id, at, from, to }[] (state changes)
+  - rounds: { n, at, text }[]
+  - entries: { id, at, actor, who, attempt, status, body, lines, folded, detail?, state, round }[], the timeline. actor is planner, worker, judge, lead, person or yagura; lines is { ref, kind, text, checks: { ok, text }[], disagreements }[]
+  - agents: { attemptId, role, unitSeq, n, agentNo, model, startedAt, endedAt, costUsd, contextPeak, outcome, tone, counted, shared, note }[]
+  - now: { headline, detail: string[] }, and running: { attemptId, agentNo, role, startedAt } | null
+  - gates: Gate[]
+  - dependencies: { direction: "needs" | "feeds", other: { id, projectId, name, seq, repoId, title, state }, state: { text, tone } }[]
+  - origin: { threadId, title } | null
+  - proof: { page, isNew, lines, status: "pending" | "missing" | "failed" | "held", failsOnBase, runs }[]
+  - notes: { id, unitId, body, createdAt, delivery: { kind, text } }[] | null</doc>
+                    <representation mediaType="application/json"/>
+                  </response>
+                  <response status="400 401 404">
+                    <representation href="#error"/>
+                  </response>
+                </method>
+              </resource>
+              <resource path="code">
+                <method name="GET" id="get-projects-id-units-seq-code">
+                  <doc xml:lang="en">The unit's change, from the merge commit or else from its last handed-off branch.</doc>
+                  <request>
+                    <param href="#authorization"/>
+                    <param href="#token"/>
+                  </request>
+                  <response status="200">
+                    <doc xml:lang="en">{ code: null } when there is nothing yet, or { code } where code is a Change with source: "merged" | "branch" and branch: string | null added.</doc>
+                    <representation mediaType="application/json"/>
+                  </response>
+                  <response status="400 401 404">
+                    <representation href="#error"/>
+                  </response>
+                </method>
+              </resource>
+              <resource path="disagreements">
+                <method name="GET" id="get-projects-id-units-seq-disagreements">
+                  <doc xml:lang="en">What you can do when you disagree with something an agent said about this unit.</doc>
+                  <request>
+                    <param href="#authorization"/>
+                    <param href="#token"/>
+                  </request>
+                  <response status="200">
+                    <doc xml:lang="en">{ choices: ("follow-up" | "fix" | "note")[], fix: string | null }. fix says what a fix would do.</doc>
+                    <representation mediaType="application/json"/>
+                  </response>
+                  <response status="400 401 404">
+                    <representation href="#error"/>
+                  </response>
+                </method>
+                <method name="POST" id="post-projects-id-units-seq-disagreements">
+                  <doc xml:lang="en">Record a disagreement.</doc>
+                  <request>
+                    <param href="#authorization"/>
+                    <param href="#token"/>
+                    <representation mediaType="application/json">
+                      <doc xml:lang="en">Body: { action, ref, about, reason }. action is one of the choices above. ref and about name what you disagree with (the ref and text of a story line). All are required.</doc>
+                    </representation>
+                  </request>
+                  <response status="201">
+                    <doc xml:lang="en">201 { id, projectId, unitId, ref, about, reason, action, state: "open" | "planned" | "noted", followUpUnitId, createdAt, delivery: string | null }.</doc>
+                    <representation mediaType="application/json"/>
+                  </response>
+                  <response status="400 401 404">
+                    <representation href="#error"/>
+                  </response>
+                </method>
+              </resource>
+              <resource path="retry">
+                <method name="POST" id="post-projects-id-units-seq-retry">
+                  <doc xml:lang="en">Retry a stuck unit.</doc>
+                  <request>
+                    <param href="#authorization"/>
+                    <param href="#token"/>
+                    <representation mediaType="application/json">
+                      <doc xml:lang="en">Body: { note? }.</doc>
+                    </representation>
+                  </request>
+                  <response status="200">
+                    <doc xml:lang="en">UnitView.</doc>
+                    <representation mediaType="application/json"/>
+                  </response>
+                  <response status="400 401 404 409">
+                    <representation href="#error"/>
+                  </response>
+                </method>
+              </resource>
+              <resource path="note">
+                <method name="POST" id="post-projects-id-units-seq-note">
+                  <doc xml:lang="en">Tell the unit's agents something.</doc>
+                  <request>
+                    <param href="#authorization"/>
+                    <param href="#token"/>
+                    <representation mediaType="application/json">
+                      <doc xml:lang="en">Body: { note }, not empty.</doc>
+                    </representation>
+                  </request>
+                  <response status="200">
+                    <doc xml:lang="en">{ note: { id, unitId, body, createdAt, delivery: { kind, text } }, unit: UnitView }.</doc>
+                    <representation mediaType="application/json"/>
+                  </response>
+                  <response status="400 401 404 409">
+                    <representation href="#error"/>
+                  </response>
+                </method>
+              </resource>
+              <resource path="wake">
+                <method name="POST" id="post-projects-id-units-seq-wake">
+                  <doc xml:lang="en">Ask the unit lead to look at a stuck or ready unit.</doc>
+                  <request>
+                    <param href="#authorization"/>
+                    <param href="#token"/>
+                    <representation mediaType="application/json">
+                      <doc xml:lang="en">Body: { note? }.</doc>
+                    </representation>
+                  </request>
+                  <response status="200">
+                    <doc xml:lang="en">UnitView.</doc>
+                    <representation mediaType="application/json"/>
+                  </response>
+                  <response status="400 401 404 409">
+                    <representation href="#error"/>
+                  </response>
+                </method>
+              </resource>
+              <resource path="cancel">
+                <method name="POST" id="post-projects-id-units-seq-cancel">
+                  <doc xml:lang="en">Drop an unfinished unit for good.</doc>
+                  <request>
+                    <param href="#authorization"/>
+                    <param href="#token"/>
+                    <representation mediaType="application/json">
+                      <doc xml:lang="en">Body: { reason? }.</doc>
+                    </representation>
+                  </request>
+                  <response status="200">
+                    <doc xml:lang="en">UnitView.</doc>
+                    <representation mediaType="application/json"/>
+                  </response>
+                  <response status="400 401 404 409">
+                    <representation href="#error"/>
+                  </response>
+                </method>
+              </resource>
+              <resource path="hold">
+                <method name="POST" id="post-projects-id-units-seq-hold">
+                  <doc xml:lang="en">Stop agents from starting on a unit until it is released.</doc>
+                  <request>
+                    <param href="#authorization"/>
+                    <param href="#token"/>
+                    <representation mediaType="application/json">
+                      <doc xml:lang="en">Body: { note? }.</doc>
+                    </representation>
+                  </request>
+                  <response status="200">
+                    <doc xml:lang="en">UnitView.</doc>
+                    <representation mediaType="application/json"/>
+                  </response>
+                  <response status="400 401 404 409">
+                    <representation href="#error"/>
+                  </response>
+                </method>
+              </resource>
+              <resource path="release">
+                <method name="POST" id="post-projects-id-units-seq-release">
+                  <doc xml:lang="en">Release a held unit.</doc>
+                  <request>
+                    <param href="#authorization"/>
+                    <param href="#token"/>
+                    <representation mediaType="application/json">
+                      <doc xml:lang="en">Body: { note? }.</doc>
+                    </representation>
+                  </request>
+                  <response status="200">
+                    <doc xml:lang="en">UnitView.</doc>
+                    <representation mediaType="application/json"/>
+                  </response>
+                  <response status="400 401 404 409">
+                    <representation href="#error"/>
+                  </response>
+                </method>
+              </resource>
+              <resource path="auto-merge">
+                <method name="POST" id="post-projects-id-units-seq-auto-merge">
+                  <doc xml:lang="en">Turn auto-merge on or off for one unit.</doc>
+                  <request>
+                    <param href="#authorization"/>
+                    <param href="#token"/>
+                    <representation mediaType="application/json">
+                      <doc xml:lang="en">Body: { enabled: boolean }. Anything other than true turns it off.</doc>
+                    </representation>
+                  </request>
+                  <response status="200">
+                    <doc xml:lang="en">UnitView.</doc>
+                    <representation mediaType="application/json"/>
+                  </response>
+                  <response status="400 401 404 409">
+                    <representation href="#error"/>
+                  </response>
+                </method>
+              </resource>
+              <resource path="title">
+                <method name="POST" id="post-projects-id-units-seq-title">
+                  <doc xml:lang="en">Rename a unit.</doc>
+                  <request>
+                    <param href="#authorization"/>
+                    <param href="#token"/>
+                    <representation mediaType="application/json">
+                      <doc xml:lang="en">Body: { title }, 1 to 100 characters.</doc>
+                    </representation>
+                  </request>
+                  <response status="200">
+                    <doc xml:lang="en">Unit.</doc>
+                    <representation mediaType="application/json"/>
+                  </response>
+                  <response status="400 401 404">
+                    <representation href="#error"/>
+                  </response>
+                </method>
+              </resource>
+              <resource path="tag">
+                <method name="POST" id="post-projects-id-units-seq-tag">
+                  <doc xml:lang="en">Set the tag yagura pushes when the unit merges, or remove it.</doc>
+                  <request>
+                    <param href="#authorization"/>
+                    <param href="#token"/>
+                    <representation mediaType="application/json">
+                      <doc xml:lang="en">Body: { tag: string | null }.</doc>
+                    </representation>
+                  </request>
+                  <response status="200">
+                    <doc xml:lang="en">Unit.</doc>
+                    <representation mediaType="application/json"/>
+                  </response>
+                  <response status="400 401 404">
+                    <representation href="#error"/>
+                  </response>
+                </method>
+              </resource>
+            </resource>
+          </resource>
+        </resource>
+      </resource>
+      <resource path="prompt-reviews">
+        <resource path="{id}">
+          <param name="id" style="template" type="xsd:int" required="true"/>
+          <resource path="stop">
+            <method name="POST" id="post-prompt-reviews-id-stop">
+              <doc xml:lang="en">Stop a prompt review.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ stopped: true }, or 409.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404 409">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+        </resource>
+      </resource>
+      <resource path="prompt-suggestions">
+        <resource path="{id}">
+          <param name="id" style="template" type="xsd:int" required="true"/>
+          <resource path="{decision}">
+            <param name="decision" style="template" type="xsd:string" required="true">
+              <option value="accept"/>
+              <option value="reject"/>
+            </param>
+            <method name="POST" id="post-prompt-suggestions-id-decision">
+              <doc xml:lang="en">Accept or reject a suggestion. :decision is accept or reject.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body (accept only): { text?, before? }. text replaces the suggested text.</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ decided: true }.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404 409">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+        </resource>
+      </resource>
+      <resource path="trace">
+        <resource path="{target}">
+          <param name="target" style="template" type="xsd:string" required="true">
+            <doc xml:lang="en">A commit id (7 to 40 hex characters) or a reference such as gitlab#7, URL-encoded.</doc>
+          </param>
+          <method name="GET" id="get-trace-target">
+            <doc xml:lang="en">Find the units behind a commit or an issue reference. :target is a commit id (7 to 40 hex characters) or a reference such as gitlab#7, URL-encoded.</doc>
+            <request>
+              <param href="#authorization"/>
+              <param href="#token"/>
+            </request>
+            <response status="200">
+              <doc xml:lang="en">{ projects: Project[], units: Trace[] }. A Trace is the response of GET /api/projects/:id/units/:seq. projects is filled only for reference matches.</doc>
+              <representation mediaType="application/json"/>
+            </response>
+            <response status="400 401 404">
+              <representation href="#error"/>
+            </response>
+          </method>
+        </resource>
+      </resource>
+      <resource path="agents">
+        <method name="GET" id="get-agents">
+          <doc xml:lang="en">Running agents and recent ones.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+            <param name="recent" style="query" type="xsd:int" default="50">
+              <doc xml:lang="en">How many recent attempts to include besides the running ones.</doc>
+            </param>
+          </request>
+          <response status="200">
+            <doc xml:lang="en">{ attempts, watchman, caps: { maxParallelAgents, running } }. attempts are Attempt plus unit: { id, seq, type, title, goal, projectId, state }. watchman is the last 20 watchman turns (and any running): { id, threadId, threadTitle, messageId, pid, state, model, contextPeak, costUsd, sessionId, logPath, startedAt, endedAt }[].</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401">
+            <representation href="#error"/>
+          </response>
+        </method>
+      </resource>
+      <resource path="evidence">
+        <resource path="{id}">
+          <param name="id" style="template" type="xsd:int" required="true"/>
+          <method name="GET" id="get-evidence-id">
+            <doc xml:lang="en">One recorded run and its files.</doc>
+            <request>
+              <param href="#authorization"/>
+              <param href="#token"/>
+            </request>
+            <response status="200">
+              <doc xml:lang="en">{ run: EvidenceRun, artifacts: { id, kind, name, bytes, contentType }[] } (EvidenceRun).</doc>
+              <representation mediaType="application/json"/>
+            </response>
+            <response status="400 401 404">
+              <representation href="#error"/>
+            </response>
+          </method>
+        </resource>
+      </resource>
+      <resource path="artifacts">
+        <resource path="{id}">
+          <param name="id" style="template" type="xsd:int" required="true"/>
+          <method name="GET" id="get-artifacts-id">
+            <doc xml:lang="en">Download a file a run recorded, such as its output.</doc>
+            <request>
+              <param href="#authorization"/>
+              <param href="#token"/>
+              <param name="download" style="query" type="xsd:string">
+                <doc xml:lang="en">Any non-empty value asks for Content-Disposition: attachment.</doc>
+              </param>
+            </request>
+            <response status="200">
+              <doc xml:lang="en">the file's bytes, not JSON, with its own Content-Type.</doc>
+              <representation mediaType="*/*"/>
+            </response>
+            <response status="400 401 404">
+              <representation href="#error"/>
+            </response>
+          </method>
+        </resource>
+      </resource>
+      <resource path="bell">
+        <method name="GET" id="get-bell">
+          <doc xml:lang="en">What is waiting for you.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+          </request>
+          <response status="200">
+            <doc xml:lang="en">BellItem[].</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401">
+            <representation href="#error"/>
+          </response>
+        </method>
+      </resource>
+      <resource path="inbox">
+        <method name="GET" id="get-inbox">
+          <doc xml:lang="en">What is waiting, and what was recently resolved.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+          </request>
+          <response status="200">
+            <doc xml:lang="en">{ waiting: BellItem[], resolved }. resolved is Gate[], each with unit: { seq, title } | null.</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401">
+            <representation href="#error"/>
+          </response>
+        </method>
+      </resource>
+      <resource path="gates">
+        <method name="GET" id="get-gates">
+          <doc xml:lang="en">List gates (questions for you).</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+            <param name="state" style="query" type="xsd:string">
+              <doc xml:lang="en">Without it, all gates.</doc>
+              <option value="open"/>
+              <option value="answered"/>
+              <option value="defaulted"/>
+              <option value="cancelled"/>
+            </param>
+          </request>
+          <response status="200">
+            <doc xml:lang="en">Gate[].</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401">
+            <representation href="#error"/>
+          </response>
+        </method>
+        <resource path="{id}">
+          <param name="id" style="template" type="xsd:int" required="true"/>
+          <resource path="answer">
+            <method name="POST" id="post-gates-id-answer">
+              <doc xml:lang="en">Answer an open gate.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { answer }. When the gate has options, it must be one of them.</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">Gate.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="dismiss">
+            <method name="POST" id="post-gates-id-dismiss">
+              <doc xml:lang="en">Clear an open gate without answering.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">Gate.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+        </resource>
+      </resource>
+      <resource path="threads">
+        <method name="GET" id="get-threads">
+          <doc xml:lang="en">List conversations, most recently updated first.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+          </request>
+          <response status="200">
+            <doc xml:lang="en">Thread[], each with busy: boolean.</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401">
+            <representation href="#error"/>
+          </response>
+        </method>
+        <method name="POST" id="post-threads">
+          <doc xml:lang="en">Start a conversation with a first message.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+            <representation mediaType="application/json">
+              <doc xml:lang="en">Body: { message?, images?, autonomy? }. Give a message, images, or both. images is at most 4 of { type: "image/png" | "image/jpeg" | "image/gif" | "image/webp", data: &lt;base64&gt; }, 5 MB each. autonomy is "propose" (default) or "go".</doc>
+            </representation>
+          </request>
+          <response status="202">
+            <doc xml:lang="en">202 ThreadView. The reply arrives later.</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401">
+            <representation href="#error"/>
+          </response>
+        </method>
+        <resource path="search">
+          <method name="GET" id="get-threads-search">
+            <doc xml:lang="en">Search conversation messages.</doc>
+            <request>
+              <param href="#authorization"/>
+              <param href="#token"/>
+              <param name="q" style="query" type="xsd:string">
+                <doc xml:lang="en">The words to find. Empty gives [].</doc>
+              </param>
+              <param name="thread" style="query" type="xsd:int">
+                <doc xml:lang="en">Limits the search to one conversation.</doc>
+              </param>
+            </request>
+            <response status="200">
+              <doc xml:lang="en">{ id, threadId, role, body, turnLog, createdAt, snippet }[]. Empty q gives [].</doc>
+              <representation mediaType="application/json"/>
+            </response>
+            <response status="400 401">
+              <representation href="#error"/>
+            </response>
+          </method>
+        </resource>
+        <resource path="{id}">
+          <param name="id" style="template" type="xsd:int" required="true"/>
+          <method name="GET" id="get-threads-id">
+            <doc xml:lang="en">One conversation.</doc>
+            <request>
+              <param href="#authorization"/>
+              <param href="#token"/>
+            </request>
+            <response status="200">
+              <doc xml:lang="en">ThreadView.</doc>
+              <representation mediaType="application/json"/>
+            </response>
+            <response status="400 401 404">
+              <representation href="#error"/>
+            </response>
+          </method>
+          <resource path="messages">
+            <method name="POST" id="post-threads-id-messages">
+              <doc xml:lang="en">Send a message.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { message?, images? }, as for POST /api/threads. The message /clear starts a new watchman session instead.</doc>
+                </representation>
+              </request>
+              <response status="200 202">
+                <doc xml:lang="en">ThreadView, 202. While the watchman is busy the message is queued. /clear answers 200, or 409 while busy.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404 409">
+                <representation href="#error"/>
+              </response>
+            </method>
+            <resource path="{messageId}">
+              <param name="messageId" style="template" type="xsd:int" required="true"/>
+              <method name="DELETE" id="delete-threads-id-messages-messageId">
+                <doc xml:lang="en">Cancel a queued message.</doc>
+                <request>
+                  <param href="#authorization"/>
+                  <param href="#token"/>
+                </request>
+                <response status="200">
+                  <doc xml:lang="en">ThreadView. 409 when the message is not queued.</doc>
+                  <representation mediaType="application/json"/>
+                </response>
+                <response status="400 401 404 409">
+                  <representation href="#error"/>
+                </response>
+              </method>
+            </resource>
+          </resource>
+          <resource path="live-calls">
+            <method name="GET" id="get-threads-id-live-calls">
+              <doc xml:lang="en">The tool calls of the watchman turn that is running.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ calls, running }, where calls is { name, arg, outcome: "ok" | "error" | "refused", why, output, atMs }[]. { calls: [], running: false } when idle.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="clear">
+            <method name="POST" id="post-threads-id-clear">
+              <doc xml:lang="en">Start a new watchman session.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">ThreadView, or 409 while busy.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404 409">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="state">
+            <method name="POST" id="post-threads-id-state">
+              <doc xml:lang="en">Close or reopen a conversation. Closing stops a running turn.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { state: "open" | "closed" }.</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">Thread.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="autonomy">
+            <method name="POST" id="post-threads-id-autonomy">
+              <doc xml:lang="en">Choose whether the watchman proposes changes or applies them.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { autonomy: "propose" | "go" }.</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">Thread.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+        </resource>
+      </resource>
+      <resource path="messages">
+        <resource path="{id}">
+          <param name="id" style="template" type="xsd:int" required="true"/>
+          <resource path="calls">
+            <method name="GET" id="get-messages-id-calls">
+              <doc xml:lang="en">The tool calls behind a finished watchman reply.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">as for live-calls, with running: false.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+        </resource>
+      </resource>
+      <resource path="watchman-turns">
+        <resource path="{id}">
+          <param name="id" style="template" type="xsd:int" required="true"/>
+          <resource path="stop">
+            <method name="POST" id="post-watchman-turns-id-stop">
+              <doc xml:lang="en">Stop a running watchman turn.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ stopped: true }, or 409.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404 409">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="withdraw">
+            <method name="POST" id="post-watchman-turns-id-withdraw">
+              <doc xml:lang="en">Stop a turn and take back the messages it was answering.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ texts: string[] }, or 409 when it is too late.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404 409">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+        </resource>
+      </resource>
+      <resource path="proposals">
+        <resource path="{id}">
+          <param name="id" style="template" type="xsd:int" required="true"/>
+          <resource path="apply">
+            <method name="POST" id="post-proposals-id-apply">
+              <doc xml:lang="en">Apply a proposal (Go).</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ proposal: Proposal, result: { repos: string[], environments: string[], projects: string[], units: { [project]: string[] } } } (Proposal).</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="discard">
+            <method name="POST" id="post-proposals-id-discard">
+              <doc xml:lang="en">Discard a proposal.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { reason? }.</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">Proposal.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+        </resource>
+      </resource>
+      <resource path="mentions">
+        <method name="GET" id="get-mentions">
+          <doc xml:lang="en">Suggest @ mentions.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+            <param name="q" style="query" type="xsd:string">
+              <doc xml:lang="en">The typed text.</doc>
+            </param>
+          </request>
+          <response status="200">
+            <doc xml:lang="en">{ token, kind: "project" | "unit" | "attempt" | "thread" | "repo", label }[].</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401">
+            <representation href="#error"/>
+          </response>
+        </method>
+        <resource path="{token}">
+          <param name="token" style="template" type="xsd:string" required="true">
+            <doc xml:lang="en">A mention, URL-encoded, for example orders%2FU3.</doc>
+          </param>
+          <resource path="messages">
+            <method name="GET" id="get-mentions-token-messages">
+              <doc xml:lang="en">Messages that mention something. :token is URL-encoded, for example orders%2FU3.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ threadId, messageId, role, createdAt, body }[], at most 100, newest first.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+        </resource>
+      </resource>
+      <resource path="find">
+        <method name="GET" id="get-find">
+          <doc xml:lang="en">The dashboard's header search.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+            <param name="q" style="query" type="xsd:string">
+              <doc xml:lang="en">The words.</doc>
+            </param>
+            <param name="per" style="query" type="xsd:int">
+              <doc xml:lang="en">At most this many hits of each kind.</doc>
+            </param>
+          </request>
+          <response status="200">
+            <doc xml:lang="en">{ query, total, counts: { [kind]: number }, hits: { kind, ref, href, title, meta, text }[] }.</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401">
+            <representation href="#error"/>
+          </response>
+        </method>
+      </resource>
+      <resource path="search">
+        <method name="GET" id="get-search">
+          <doc xml:lang="en">Full-text search over messages and handoffs.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+            <param name="q" style="query" type="xsd:string">
+              <doc xml:lang="en">The words. Empty gives [].</doc>
+            </param>
+          </request>
+          <response status="200">
+            <doc xml:lang="en">at most 50 of { kind, projectId, snippet }, each with messageId when kind is "message" and attemptId otherwise. Matches in the snippet are wrapped in [ ]. Empty q gives [].</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401">
+            <representation href="#error"/>
+          </response>
+        </method>
+      </resource>
+      <resource path="repos">
+        <method name="GET" id="get-repos">
+          <doc xml:lang="en">List registered repos.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+          </request>
+          <response status="200">
+            <doc xml:lang="en">RepoView[].</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401">
+            <representation href="#error"/>
+          </response>
+        </method>
+        <method name="POST" id="post-repos">
+          <doc xml:lang="en">Register a repo. The daemon clones it.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+            <representation mediaType="application/json">
+              <doc xml:lang="en">Body: { source, id?, forge?, land? }. source is a git URL, or the path of a bare repo on the daemon's machine. A working copy is refused. forge is "gh" or "glab". land: "push" lands by pushing to the default branch.</doc>
+            </representation>
+          </request>
+          <response status="201">
+            <doc xml:lang="en">201 RepoView. 400 with needsRoute: true when you must choose forge or land. 409 when already registered.</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401 409">
+            <representation href="#error"/>
+          </response>
+        </method>
+        <resource path="suggest-id">
+          <method name="GET" id="get-repos-suggest-id">
+            <doc xml:lang="en">The id a source would get.</doc>
+            <request>
+              <param href="#authorization"/>
+              <param href="#token"/>
+              <param name="source" style="query" type="xsd:string" required="true">
+                <doc xml:lang="en">A git URL or the path of a bare repo.</doc>
+              </param>
+            </request>
+            <response status="200">
+              <doc xml:lang="en">{ id }.</doc>
+              <representation mediaType="application/json"/>
+            </response>
+            <response status="400 401">
+              <representation href="#error"/>
+            </response>
+          </method>
+        </resource>
+        <resource path="{id}">
+          <param name="id" style="template" type="xsd:string" required="true">
+            <doc xml:lang="en">The slug of the repo.</doc>
+          </param>
+          <resource path="tree">
+            <method name="GET" id="get-repos-id-tree">
+              <doc xml:lang="en">List the files at a ref.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <param name="ref" style="query" type="xsd:string">
+                  <doc xml:lang="en">Default the trunk.</doc>
+                </param>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ head, branch, files: string[] }.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="file">
+            <method name="GET" id="get-repos-id-file">
+              <doc xml:lang="en">A file with per-line blame.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <param name="path" style="query" type="xsd:string" required="true"/>
+                <param name="ref" style="query" type="xsd:string"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ path, text: string | null, binary, tooLarge, blame: string[], commits: { [sha]: Commit } } (Commit). blame has one commit id per line.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="history">
+            <method name="GET" id="get-repos-id-history">
+              <doc xml:lang="en">The trunk's commits.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <param name="path" style="query" type="xsd:string">
+                  <doc xml:lang="en">Limits the history to one file.</doc>
+                </param>
+                <param name="limit" style="query" type="xsd:int" default="100"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">Commit[].</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="change">
+            <resource path="{sha}">
+              <param name="sha" style="template" type="xsd:string" required="true"/>
+              <method name="GET" id="get-repos-id-change-sha">
+                <doc xml:lang="en">What one commit changed.</doc>
+                <request>
+                  <param href="#authorization"/>
+                  <param href="#token"/>
+                  <param name="base" style="query" type="xsd:string">
+                    <doc xml:lang="en">Compare against this commit instead of the first parent.</doc>
+                  </param>
+                </request>
+                <response status="200">
+                  <doc xml:lang="en">Change.</doc>
+                  <representation mediaType="application/json"/>
+                </response>
+                <response status="400 401 404">
+                  <representation href="#error"/>
+                </response>
+              </method>
+            </resource>
+          </resource>
+          <resource path="diff-files">
+            <method name="GET" id="get-repos-id-diff-files">
+              <doc xml:lang="en">Both sides of every file changed between two commits.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <param name="base" style="query" type="xsd:string" required="true">
+                  <doc xml:lang="en">Full 40-character commit id.</doc>
+                </param>
+                <param name="head" style="query" type="xsd:string" required="true">
+                  <doc xml:lang="en">Full 40-character commit id.</doc>
+                </param>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">DiffFiles.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="move-check">
+            <method name="POST" id="post-repos-id-move-check">
+              <doc xml:lang="en">Show what changing a repo's address would do. Changes nothing.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { url }.</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ from, to, branch, remote: "empty" | "same" | "behind" | "ahead" | "diverged" | "unreachable", commits, branches, blockers: string[] }.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="options">
+            <method name="POST" id="post-repos-id-options">
+              <doc xml:lang="en">Change a repo's address or how its work lands. A new address can be pushed to.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { url?, route? }. route is "gh", "glab" or "push".</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ repo: Repo } (Repo). 409 with plan when the move is blocked.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404 409">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="guide">
+            <method name="GET" id="get-repos-id-guide">
+              <doc xml:lang="en">Whether the repo has a verification guide.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ hasGuide: boolean, creating: { projectId, seq, state } | null }.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+            <method name="POST" id="post-repos-id-guide">
+              <doc xml:lang="en">Add a unit that writes the guide.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { projectId, note? }. projectId is required.</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ projectId, seq }, or 409.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404 409">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="upkeep">
+            <method name="POST" id="post-repos-id-upkeep">
+              <doc xml:lang="en">Ask for the guide to be checked against the app.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { note? }.</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ asked, hasGuide, project: string | null }. asked is false when the repo has no guide.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+        </resource>
+      </resource>
+      <resource path="environments">
+        <method name="GET" id="get-environments">
+          <doc xml:lang="en">List environments.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+          </request>
+          <response status="200">
+            <doc xml:lang="en">EnvironmentView[].</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401">
+            <representation href="#error"/>
+          </response>
+        </method>
+        <method name="POST" id="post-environments">
+          <doc xml:lang="en">Create an environment.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+            <representation mediaType="application/json">
+              <doc xml:lang="en">Body: { id, provider, capacity, name?, providerConfig? }. provider is local-process, docker-compose, kube-namespace or ios-sim, as far as this daemon implements it. capacity is a whole number, 0 or more.</doc>
+            </representation>
+          </request>
+          <response status="201">
+            <doc xml:lang="en">201 EnvironmentView. 409 when the id is taken.</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401 409">
+            <representation href="#error"/>
+          </response>
+        </method>
+        <resource path="{id}">
+          <param name="id" style="template" type="xsd:string" required="true">
+            <doc xml:lang="en">The slug of the environment.</doc>
+          </param>
+          <method name="GET" id="get-environments-id">
+            <doc xml:lang="en">One environment with its values.</doc>
+            <request>
+              <param href="#authorization"/>
+              <param href="#token"/>
+            </request>
+            <response status="200">
+              <doc xml:lang="en">EnvironmentView plus values: { name, value, note, source }[], keep: { policy: { value, source }, hours: { value, source }, keeps: "deployed" | "directory" | null } and presets: { id, label, values }[] (the value presets you can apply).</doc>
+              <representation mediaType="application/json"/>
+            </response>
+            <response status="400 401 404">
+              <representation href="#error"/>
+            </response>
+          </method>
+          <method name="POST" id="post-environments-id">
+            <doc xml:lang="en">Change an environment.</doc>
+            <request>
+              <param href="#authorization"/>
+              <param href="#token"/>
+              <representation mediaType="application/json">
+                <doc xml:lang="en">Body: { name?, capacity?, providerConfig? }.</doc>
+              </representation>
+            </request>
+            <response status="200">
+              <doc xml:lang="en">EnvironmentView.</doc>
+              <representation mediaType="application/json"/>
+            </response>
+            <response status="400 401 404">
+              <representation href="#error"/>
+            </response>
+          </method>
+          <resource path="delete">
+            <method name="POST" id="post-environments-id-delete">
+              <doc xml:lang="en">Delete an environment.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ deleted: true }.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="values">
+            <method name="POST" id="post-environments-id-values">
+              <doc xml:lang="en">Add or change a machine fact.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { name, value, note?, replaces?, source? }. replaces is the old name when renaming.</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ name, value, note, source }.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+            <resource path="{name}">
+              <param name="name" style="template" type="xsd:string" required="true"/>
+              <resource path="delete">
+                <method name="POST" id="post-environments-id-values-name-delete">
+                  <doc xml:lang="en">Delete a value.</doc>
+                  <request>
+                    <param href="#authorization"/>
+                    <param href="#token"/>
+                  </request>
+                  <response status="200">
+                    <doc xml:lang="en">{ deleted: boolean }.</doc>
+                    <representation mediaType="application/json"/>
+                  </response>
+                  <response status="400 401 404">
+                    <representation href="#error"/>
+                  </response>
+                </method>
+              </resource>
+            </resource>
+          </resource>
+          <resource path="presets">
+            <resource path="{preset}">
+              <param name="preset" style="template" type="xsd:string" required="true"/>
+              <method name="POST" id="post-environments-id-presets-preset">
+                <doc xml:lang="en">Add a preset's values, leaving existing names alone.</doc>
+                <request>
+                  <param href="#authorization"/>
+                  <param href="#token"/>
+                </request>
+                <response status="200">
+                  <doc xml:lang="en">{ added: string[], skipped: string[] }. 404 for an unknown preset.</doc>
+                  <representation mediaType="application/json"/>
+                </response>
+                <response status="400 401 404">
+                  <representation href="#error"/>
+                </response>
+              </method>
+            </resource>
+          </resource>
+          <resource path="answers">
+            <method name="POST" id="post-environments-id-answers">
+              <doc xml:lang="en">Save your answers about how the environment works.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { answers: { tests?, publish?, images?, run?, never?, other? } }. Questions you leave out keep their answer.</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">all six answers.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="actions">
+            <method name="GET" id="get-environments-id-actions">
+              <doc xml:lang="en">List the environment's actions (commands agents may run).</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">Action[], each with runs: its last 5 ActionRun entries.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+            <method name="POST" id="post-environments-id-actions">
+              <doc xml:lang="en">Add an action, or change one.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { name, use, command, repoId?, id? }. With id, that action is changed. No repoId means every repo.</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">Action.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="doctor">
+            <method name="GET" id="get-environments-id-doctor">
+              <doc xml:lang="en">List the last 20 doctor runs.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">DoctorRun[].</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+            <method name="POST" id="post-environments-id-doctor">
+              <doc xml:lang="en">Ask the doctor to check the environment.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { note? }.</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ asked: true, repos: string[] }.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="template">
+            <method name="POST" id="post-environments-id-template">
+              <doc xml:lang="en">Save an environment as a template.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { name, description?, ask? }. ask lists value names to ask for on each use.</doc>
+                </representation>
+              </request>
+              <response status="201">
+                <doc xml:lang="en">201 { template: Template }.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+        </resource>
+      </resource>
+      <resource path="actions">
+        <resource path="{id}">
+          <param name="id" style="template" type="xsd:int" required="true"/>
+          <resource path="run">
+            <method name="POST" id="post-actions-id-run">
+              <doc xml:lang="en">Run an action on a repo's trunk. The command runs on the daemon's machine.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { repoId? }, required when the action applies to every repo.</doc>
+                </representation>
+              </request>
+              <response status="202">
+                <doc xml:lang="en">202 { started: true }. The result appears in the action's runs.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="delete">
+            <method name="POST" id="post-actions-id-delete">
+              <doc xml:lang="en">Delete an action.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ deleted: true }.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="suggestion">
+            <method name="POST" id="post-actions-id-suggestion">
+              <doc xml:lang="en">Accept or reject a suggested new command.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { accept: boolean }.</doc>
+                </representation>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">Action.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+        </resource>
+      </resource>
+      <resource path="leases">
+        <resource path="{id}">
+          <param name="id" style="template" type="xsd:int" required="true"/>
+          <resource path="delete-kept">
+            <method name="POST" id="post-leases-id-delete-kept">
+              <doc xml:lang="en">Tear down a slot a verification left running.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">{ deleted: boolean }.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+        </resource>
+      </resource>
+      <resource path="templates">
+        <method name="GET" id="get-templates">
+          <doc xml:lang="en">List environment templates.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+          </request>
+          <response status="200">
+            <doc xml:lang="en">{ name, template: Template | null, error: string | null }[]. A Template is { name, description, provider, providerConfig, capacity, answers?, notes?, keep?, settings, values: { name, value, note, ask }[] }.</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401">
+            <representation href="#error"/>
+          </response>
+        </method>
+        <resource path="{name}">
+          <param name="name" style="template" type="xsd:string" required="true"/>
+          <resource path="export">
+            <method name="GET" id="get-templates-name-export">
+              <doc xml:lang="en">Export a template.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">YAML text (text/yaml), not JSON.</doc>
+                <representation mediaType="text/yaml"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="apply">
+            <method name="POST" id="post-templates-name-apply">
+              <doc xml:lang="en">Create an environment from a template.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+                <representation mediaType="application/json">
+                  <doc xml:lang="en">Body: { id, name?, answers? }. answers maps the asked value names to values.</doc>
+                </representation>
+              </request>
+              <response status="201">
+                <doc xml:lang="en">201 { environmentId, view: EnvironmentView }.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+          <resource path="delete">
+            <method name="POST" id="post-templates-name-delete">
+              <doc xml:lang="en">Delete a template.</doc>
+              <request>
+                <param href="#authorization"/>
+                <param href="#token"/>
+              </request>
+              <response status="200">
+                <doc xml:lang="en">the remaining templates, as for GET /api/templates.</doc>
+                <representation mediaType="application/json"/>
+              </response>
+              <response status="400 401 404">
+                <representation href="#error"/>
+              </response>
+            </method>
+          </resource>
+        </resource>
+        <resource path="import">
+          <method name="POST" id="post-templates-import">
+            <doc xml:lang="en">Import a template.</doc>
+            <request>
+              <param href="#authorization"/>
+              <param href="#token"/>
+              <representation mediaType="application/json">
+                <doc xml:lang="en">Body: { yaml }, the YAML as a string.</doc>
+              </representation>
+            </request>
+            <response status="201">
+              <doc xml:lang="en">201 Template.</doc>
+              <representation mediaType="application/json"/>
+            </response>
+            <response status="400 401">
+              <representation href="#error"/>
+            </response>
+          </method>
+        </resource>
+      </resource>
+      <resource path="settings">
+        <method name="GET" id="get-settings">
+          <doc xml:lang="en">The value of every setting in a context.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+            <param name="project" style="query" type="xsd:string"/>
+            <param name="repo" style="query" type="xsd:string"/>
+          </request>
+          <response status="200">
+            <doc xml:lang="en">{ [key]: { value, source } }, where source is default, global, environment, repo or project.</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401">
+            <representation href="#error"/>
+          </response>
+        </method>
+        <method name="POST" id="post-settings">
+          <doc xml:lang="en">Set a setting.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+            <representation mediaType="application/json">
+              <doc xml:lang="en">Body: { scope, key, value, id? }. id is needed unless scope is global.</doc>
+            </representation>
+          </request>
+          <response status="200">
+            <doc xml:lang="en">{ ok: true }.</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401">
+            <representation href="#error"/>
+          </response>
+        </method>
+        <resource path="overview">
+          <method name="GET" id="get-settings-overview">
+            <doc xml:lang="en">Settings with their documentation, and the parallelism caps.</doc>
+            <request>
+              <param href="#authorization"/>
+              <param href="#token"/>
+              <param name="scope" style="query" type="xsd:string" default="global">
+                <option value="global"/>
+                <option value="environment"/>
+                <option value="repo"/>
+                <option value="project"/>
+              </param>
+              <param name="id" style="query" type="xsd:string">
+                <doc xml:lang="en">Names the environment, repo or project.</doc>
+              </param>
+            </request>
+            <response status="200">
+              <doc xml:lang="en">{ settings, caps }. settings is { key, value, source, default, description, layers, group, title, help, example?, emptyMeans?, inherited?, advanced?, lines?, options? }[]. caps is { max_parallel_agents: { running, limit }, max_parallel_per_harness: { limit, byHarness }, "project.max_in_flight": { id, running, limit }[] }.</doc>
+              <representation mediaType="application/json"/>
+            </response>
+            <response status="400 401">
+              <representation href="#error"/>
+            </response>
+          </method>
+        </resource>
+        <resource path="clear">
+          <method name="POST" id="post-settings-clear">
+            <doc xml:lang="en">Remove a setting's override.</doc>
+            <request>
+              <param href="#authorization"/>
+              <param href="#token"/>
+              <representation mediaType="application/json">
+                <doc xml:lang="en">Body: { scope, key, id? }.</doc>
+              </representation>
+            </request>
+            <response status="200">
+              <doc xml:lang="en">{ cleared: boolean }.</doc>
+              <representation mediaType="application/json"/>
+            </response>
+            <response status="400 401">
+              <representation href="#error"/>
+            </response>
+          </method>
+        </resource>
+        <resource path="export">
+          <method name="GET" id="get-settings-export">
+            <doc xml:lang="en">Export all overrides.</doc>
+            <request>
+              <param href="#authorization"/>
+              <param href="#token"/>
+            </request>
+            <response status="200">
+              <doc xml:lang="en">a YAML attachment, not JSON.</doc>
+              <representation mediaType="text/yaml"/>
+            </response>
+            <response status="400 401">
+              <representation href="#error"/>
+            </response>
+          </method>
+        </resource>
+        <resource path="import">
+          <method name="POST" id="post-settings-import">
+            <doc xml:lang="en">Apply exported settings.</doc>
+            <request>
+              <param href="#authorization"/>
+              <param href="#token"/>
+              <representation mediaType="application/json">
+                <doc xml:lang="en">Body: { yaml }, the YAML as a string.</doc>
+              </representation>
+            </request>
+            <response status="200">
+              <doc xml:lang="en">{ applied: number }.</doc>
+              <representation mediaType="application/json"/>
+            </response>
+            <response status="400 401">
+              <representation href="#error"/>
+            </response>
+          </method>
+        </resource>
+      </resource>
+      <resource path="prompts">
+        <method name="GET" id="get-prompts">
+          <doc xml:lang="en">The guidance and notes each role's agents get.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+            <param name="project" style="query" type="xsd:string"/>
+          </request>
+          <response status="200">
+            <doc xml:lang="en">PromptsView.</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401 404">
+            <representation href="#error"/>
+          </response>
+        </method>
+        <method name="PUT" id="put-prompts">
+          <doc xml:lang="en">Change guidance or notes.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+            <representation mediaType="application/json">
+              <doc xml:lang="en">Body: { scope: "global" | "project", role, kind: "guidance" | "notes", projectId?, text? }. role is planner, worker, judge, lead, watchman, doctor or all. projectId goes with scope: "project". text: null or no text removes it.</doc>
+            </representation>
+          </request>
+          <response status="200">
+            <doc xml:lang="en">PromptsView.</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401 404">
+            <representation href="#error"/>
+          </response>
+        </method>
+        <resource path="history">
+          <method name="GET" id="get-prompts-history">
+            <doc xml:lang="en">How each version of a role's prompts performed.</doc>
+            <request>
+              <param href="#authorization"/>
+              <param href="#token"/>
+              <param name="project" style="query" type="xsd:string" required="true"/>
+              <param name="role" style="query" type="xsd:string" required="true">
+                <option value="planner"/>
+                <option value="worker"/>
+                <option value="judge"/>
+                <option value="lead"/>
+              </param>
+            </request>
+            <response status="200">
+              <doc xml:lang="en">{ guidance: Version[], notes: Version[] }, where Version is { sha, text, current, units, sentBack, rounds, disagreements, reverted }.</doc>
+              <representation mediaType="application/json"/>
+            </response>
+            <response status="400 401 404">
+              <representation href="#error"/>
+            </response>
+          </method>
+        </resource>
+      </resource>
+      <resource path="cost">
+        <method name="GET" id="get-cost">
+          <doc xml:lang="en">What has been spent.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+          </request>
+          <response status="200">
+            <doc xml:lang="en">{ total, today, week, agents, watchman, doctor, reviews }.</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401">
+            <representation href="#error"/>
+          </response>
+        </method>
+      </resource>
+      <resource path="health">
+        <method name="GET" id="get-health">
+          <doc xml:lang="en">Check that the daemon answers.</doc>
+          <request>
+            <param href="#authorization"/>
+            <param href="#token"/>
+          </request>
+          <response status="200">
+            <doc xml:lang="en">{ ok: true, home }, where home is the daemon's state directory.</doc>
+            <representation mediaType="application/json"/>
+          </response>
+          <response status="400 401">
+            <representation href="#error"/>
+          </response>
+        </method>
+      </resource>
+    </resource>
+  </resources>
+  <representation id="error" mediaType="application/json">
+    <doc xml:lang="en">{ "error": string }. POST /api/repos can add needsRoute: true, and POST /api/repos/:id/options can add plan.</doc>
+    <param name="error" style="plain" type="xsd:string" required="true" path="$.error"/>
+  </representation>
+  <param id="authorization" name="Authorization" style="header" type="xsd:string">
+    <doc xml:lang="en">Bearer &lt;token&gt;. The token is in $YAGURA_HOME/token.</doc>
+  </param>
+  <param id="token" name="token" style="query" type="xsd:string">
+    <doc xml:lang="en">The same token, for clients that cannot set headers.</doc>
+  </param>
+</application>

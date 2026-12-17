@@ -2,6 +2,8 @@
 
 The daemon serves a JSON API. The dashboard uses it, and your scripts can too.
 
+The same routes are described for tools in [a WADL file](api.wadl). A test keeps both files in step with the daemon's routes.
+
 **The API is unversioned and carries no stability promise.** Routes, inputs and response shapes can change or disappear in any commit, with no deprecation period. If a script depends on the API, check it again after you update yagura.
 
 ## Base address
