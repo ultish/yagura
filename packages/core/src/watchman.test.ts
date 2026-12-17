@@ -293,9 +293,9 @@ describe("watchman turns", () => {
       const gone = propose(t.id, "gone");
       discardProposal(db, gone.id, "not wanted");
 
-      expect(() => propose(t.id, "a", [mine.id, 999])).toThrow("proposal 999 does not exist");
-      expect(() => propose(t.id, "b", [mine.id, theirs.id])).toThrow(`proposal ${theirs.id} belongs to another thread`);
-      expect(() => propose(t.id, "c", [mine.id, gone.id])).toThrow(`proposal ${gone.id} is discarded, so it cannot be replaced`);
+      expect(() => propose(t.id, "aa", [mine.id, 999])).toThrow("proposal 999 does not exist");
+      expect(() => propose(t.id, "bb", [mine.id, theirs.id])).toThrow(`proposal ${theirs.id} belongs to another thread`);
+      expect(() => propose(t.id, "cc", [mine.id, gone.id])).toThrow(`proposal ${gone.id} is discarded, so it cannot be replaced`);
       expect(states(t.id)).toEqual([
         [mine.id, "pending"],
         [gone.id, "discarded"],

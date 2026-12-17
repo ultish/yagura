@@ -103,6 +103,7 @@ describe("forge issues (§30, fake gh)", () => {
   });
 
   it("replaces the proposal a comment on the issue changes, and yes starts only the new one", async () => {
+    await cycle();
     open(1, "stranger", "please build a thing");
     await cycle();
     comment(1, "stranger", "build it another way instead");

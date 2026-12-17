@@ -87,6 +87,8 @@ export const ProposalBody = z
       .default([]),
     amend: z.array(z.object({ project: z.string(), units: z.array(PlanUnit).min(1), reopen: z.boolean().default(true) }).strict()).default([]),
     spec: z.array(SpecEdit).default([]),
+    // Pending proposals of the same thread that this one revises; yagura discards them when it stores this one.
+    replaces: z.array(z.number().int().positive()).default([]),
   })
   .strict()
   .refine((p) => p.repos.length + p.environments.length + p.projects.length + p.amend.length > 0, "a proposal must create or change something");

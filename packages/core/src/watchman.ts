@@ -55,12 +55,14 @@ import {
   unindexMessage,
   UNTITLED,
   getDecision,
+  getProposal,
   getQuestion,
   getThread,
   listDecisions,
   listMessages,
   listProposals,
   listQuestions,
+  resolveProposal,
   resolveQuestion,
   type Proposal,
   type ThreadMessage,
@@ -259,7 +261,7 @@ ${b.message.body}
 Load the yagura-watchman skill first and follow it.
 
 ## REPORT
-Reply to the developer in plain prose. Then end your final message with exactly one fenced \`yagura\` block holding this turn's records (omit any key you do not need; \`{}\` is valid). Put \`spec\` edits in only when the developer asked you to change an existing project's spec or accepted your offer to; the detail of a task you propose goes in the unit's goal and context. Spec edits beside a \`proposal\` wait for Go with it:
+Reply to the developer in plain prose. Then end your final message with exactly one fenced \`yagura\` block holding this turn's records (omit any key you do not need; \`{}\` is valid). Put \`spec\` edits in only when the developer asked you to change an existing project's spec or accepted your offer to; the detail of a task you propose goes in the unit's goal and context. Spec edits beside a \`proposal\` wait for Go with it. When a proposal revises a pending one (the developer writes "About proposal N: …", asks for a change, or a comment on the issue changes it), name it in the new proposal's \`replaces\` as [N] and restate everything that should still happen: yagura discards the named one. A pending proposal you do not name keeps waiting.
 
 \`\`\`yagura
 {
@@ -270,6 +272,7 @@ Reply to the developer in plain prose. Then end your final message with exactly 
   "spec": [{ "project": "kafka-diff", "section": "Ignored fields", "body": "markdown, or null to delete the section" }],
   "proposal": {
     "summary": "what applying this starts and why",
+    "replaces": [],
     "repos": [
       { "id": "kafka-diff", "description": "one line" },
       { "id": "billing", "existing": "git@gitlab.internal:team/billing.git", "forge": "glab" }
@@ -618,6 +621,19 @@ export function storeTurn(
     }
   }
 
+  const replaces = [...new Set(proposalBody?.replaces)];
+  for (const id of replaces) {
+    const old = (() => {
+      try {
+        return getProposal(db, id);
+      } catch {
+        throw new RecordsRejected(`proposal ${id} does not exist`);
+      }
+    })();
+    if (old.threadId !== threadId) throw new RecordsRejected(`proposal ${id} belongs to another thread`);
+    if (old.state !== "pending") throw new RecordsRejected(`proposal ${id} is ${old.state}, so it cannot be replaced`);
+  }
+
   const specs = new Map<string, Spec>();
   for (const s of proposalBody ? [] : records.spec) {
     const current = specs.get(s.project) ?? readSpec(db, s.project) ?? { preamble: `# ${s.project}`, sections: [] };
@@ -636,6 +652,7 @@ export function storeTurn(
       recordEvent(db, "project.spec_changed", { projectId: p as ProjectId }, { thread: threadId, message: message.id });
     }
     const proposal = proposalBody ? addProposal(db, { threadId, messageId: message.id, body: proposalBody }) : null;
+    if (proposal) for (const id of replaces) resolveProposal(db, id, "discarded", { reason: `replaced by proposal ${proposal.id}`, replacedBy: proposal.id });
     return { message, proposal };
   })();
   return stored;
