@@ -606,7 +606,7 @@ A browser EventSource reconnects to the same URL. With since in the URL, that UR
                     <param href="#authorization"/>
                     <param href="#token"/>
                     <representation mediaType="application/json">
-                      <doc xml:lang="en">Body: { note, narrow? }, note not empty. With narrow: true the lead is asked to propose a smaller acceptance.</doc>
+                      <doc xml:lang="en">Body: { note, narrow?, urgent? }, note not empty. With narrow: true the lead is asked to propose a smaller acceptance. With urgent: true a running worker or judge is stopped first.</doc>
                     </representation>
                   </request>
                   <response status="200">
