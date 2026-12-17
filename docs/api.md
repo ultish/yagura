@@ -45,7 +45,8 @@ When both are sent, a `Bearer` header wins over the query parameter. A missing o
 ## Requests and responses
 
 - Send request bodies as JSON. The daemon does not check the `Content-Type` header.
-- Where an entry below shows a body, fields marked `?` are optional. Where every field is optional, you can leave the body out.
+- Where an entry below shows a body, fields marked `?` are optional. Where every field is optional, you can leave the body out, except on the routes in the next point.
+- On six routes the body cannot be left out, even though every field is marked `?`. `POST /api/environments/:id`, `POST /api/projects/:id/options` and `POST /api/repos/:id/options` need at least `{}`. `POST /api/threads` and `POST /api/threads/:id/messages` need a `message`, `images`, or both. `POST /api/actions/:id/run` needs a `repoId` when the action applies to every repo.
 - Path parameters: `:id` of a project, repo or environment is its slug. `:seq` is a unit's number inside its project (`3` for U3). Every other `:id` is a number.
 - Times are ISO 8601 strings, costs are US dollars, and commit ids are full hexadecimal strings.
 
