@@ -208,6 +208,7 @@ async function runOnce(
   trace.spawned(child.pid);
   child.stdout.on("data", () => trace.stdout());
   child.on("exit", (code, signal) => trace.exited(code, signal));
+  child.on("close", () => trace.close());
   child.stdin.on("error", () => {});
   let launchError: string | null = null;
   child.on("error", (e) => {
@@ -320,7 +321,6 @@ async function runOnce(
     }
   });
   await reaped;
-  trace.close();
   if (launchError) stderr = `${launchError}\n${stderr}`.slice(0, 4000);
   clearTimeout(timer);
   if (poll) clearInterval(poll);
