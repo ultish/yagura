@@ -57,6 +57,26 @@ function insert(db: Db, unit: Unit, body: string, fields: { route?: NoteRoute; s
   return toNote(db, db.prepare("SELECT * FROM developer_notes WHERE id = ?").get(id) as Row);
 }
 
+// The developer writes to the unit's lead, which decides what the worker and judge are told. `narrow` asks it to propose a smaller scope.
+export function tellLead(db: Db, unit: Unit, body: string, narrow = false): DeveloperNote {
+  if (!body.trim()) throw new NoteRefused("the message is empty");
+  const fresh = getUnit(db, unit.id);
+  if (fresh.type !== "work") throw new NoteRefused(`U${fresh.seq} is a planning round; only a work unit has a unit lead`);
+  if (fresh.state === "merged" || fresh.state === "dropped") throw new NoteRefused(`U${fresh.seq} is ${fresh.state}; its unit lead has nothing left to decide`);
+  const note = insert(db, fresh, body, { route: "lead" });
+  recordEvent(
+    db,
+    "lead.wake",
+    { projectId: fresh.projectId, unitId: fresh.id },
+    {
+      note: narrow
+        ? `The developer asks you to narrow this unit's scope: ${body}\nPropose it with rescope; they approve the exact outcomes before anything changes.`
+        : body,
+    },
+  );
+  return listDeveloperNotes(db, fresh.id).find((n) => n.id === note.id)!;
+}
+
 // The developer corrects a unit: kept verbatim, then delivered by what the unit is doing. `canMessage` says whether a harness takes messages while it runs.
 export function addDeveloperNote(db: Db, unit: Unit, body: string, canMessage: (harness: string) => boolean): DeveloperNote {
   if (!body.trim()) throw new NoteRefused("the note is empty");

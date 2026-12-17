@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ProjectId, RepoId, UnitId } from "./domain.js";
 import { applyDelta, PlanDelta, PlanRejected } from "./plan.js";
+import { pendingWake } from "./lead.js";
+import { tellLead } from "./notes.js";
+import { DecisionRecord, recordProblem } from "./records.js";
 import { checkRescope, proposeRescope } from "./scope.js";
 import { readiness } from "./schedule.js";
 import {
@@ -9,6 +12,7 @@ import {
   answerGate,
   createAttempt,
   dismissGate,
+  getUnit,
   getUnitBySeq,
   listGates,
   listScopeChanges,
@@ -127,5 +131,24 @@ describe("rescope", () => {
 
   it("is rejected as a plan error, not a crash, when the delta names a change that was not agreed", () => {
     expect(() => applyDelta(db, project, delta({ scope: [{ change: 7, covers: [] }] }), null)).not.toThrow(PlanRejected);
+  });
+
+  it("lets the developer write to the lead in any state, and the lead pass it on with tell but not start a worker", () => {
+    applyDelta(db, project, delta({ add: [unit("a")] }), null);
+    const id = getUnitBySeq(db, project, 1).id;
+    transitionUnit(db, id, "building");
+    const worker = createAttempt(db, id, "claude", null);
+    updateAttempt(db, worker.id, { role: "worker", state: "running" });
+    tellLead(db, getUnit(db, id), "cut this down, it is taking too long", true);
+    expect(pendingWake(db, getUnit(db, id))).toBeNull();
+
+    updateAttempt(db, worker.id, { state: "handed_off" });
+    const wake = pendingWake(db, getUnit(db, id));
+    expect(wake).toMatchObject({ trigger: "message" });
+    expect(wake!.detail).toMatch(/narrow this unit's scope: cut this down/);
+
+    const decide = (action: string) => DecisionRecord.parse({ action, reason: "r", note: "n" });
+    expect(recordProblem(db, worker.id, "decision", decide("resume"))).toMatch(/the unit is building.*use tell/);
+    expect(recordProblem(db, worker.id, "decision", decide("tell"))).toBeNull();
   });
 });

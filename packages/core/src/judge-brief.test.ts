@@ -44,6 +44,7 @@ const render = (c: { spec: string | null; decisions: string[] }) =>
     checkout: "/c",
     head: "a".repeat(40) as never,
     diffBase: "b".repeat(40) as never,
+    timeboxMinutes: 20,
     diff: "",
     environment: "",
     worker: [],
@@ -87,5 +88,13 @@ describe("what a judge brief carries from the project's thinking", () => {
     const text = render({ spec: "s", decisions: ["D1: x"] });
     expect(text).toMatch(/conflict/i);
     expect(text).toMatch(/newer/i);
+  });
+});
+
+describe("what a judge brief says about time", () => {
+  it("gives the judge its minutes and tells it to keep its checks small", () => {
+    const brief = render({ spec: null, decisions: [] });
+    expect(brief).toMatch(/You have 20 minutes in all/);
+    expect(brief).toMatch(/Check what the change touches, not every component/);
   });
 });

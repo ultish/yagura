@@ -139,6 +139,11 @@ export function cancelOpenGates(db: Db, unitId: UnitId, kinds: string[] | "all",
   }
 }
 
+// The developer agreed to narrow the unit and the planner has not yet covered what was cut: nothing runs on it meanwhile.
+export function scopePending(db: Db, unitId: UnitId): boolean {
+  return !!db.prepare("SELECT 1 FROM scope_changes WHERE unit_id = ? AND state = 'agreed'").get(unitId);
+}
+
 export interface ScopeChange {
   id: number;
   projectId: ProjectId;
