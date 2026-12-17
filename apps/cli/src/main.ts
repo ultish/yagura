@@ -22,6 +22,8 @@ import {
   listThreads,
   ProposalBody,
   runWatchmanTurn,
+  setDebug,
+  debug,
   closeProject,
   dropUnit,
   holdUnit,
@@ -197,7 +199,7 @@ const USAGE = `yagura — agent orchestration
   yagura project set <id> --standing | --not-standing   a standing project never closes: you add work whenever you like
   yagura project set <id> [--env <env id>] [--merge auto|human] [--issue <ref>...] [--reference <repo id>...]
   yagura project skills <id>                       checks the project's skills.* are installed where agents run
-  yagura talk [--thread <id>] [--go] <message>   talk to the watchman (a new thread unless --thread)
+  yagura talk [--thread <id>] [--go] [--debug] <message>   talk to the watchman (a new thread unless --thread); --debug traces the turn on stderr
   yagura steer <project>/U<n> <message>          tell a unit's running agent something; it reads it after its current step
   yagura thread list | show <id> | search [--thread <id>] <words> | set <id> --autonomy propose|go | clear <id> | close <id> | reopen <id>
   yagura thread mentions <@project | @project/U3 | @project/A7 | @thread:4 | @repo:id>   conversations that mention it
@@ -1174,7 +1176,11 @@ async function main() {
       return;
     }
     case "talk": {
-      const { positionals, values } = args({ thread: { type: "string" }, go: { type: "boolean" } });
+      const { positionals, values } = args({ thread: { type: "string" }, go: { type: "boolean" }, debug: { type: "boolean" } });
+      if (values.debug || process.env.YAGURA_DEBUG) {
+        setDebug((line) => process.stderr.write(`${new Date().toISOString().slice(11, 19)} ${line}\n`));
+        debug(`talk: home ${boot.home}`);
+      }
       const text = positionals.join(" ").trim();
       if (!text) fail(USAGE);
       const thread = values.thread
