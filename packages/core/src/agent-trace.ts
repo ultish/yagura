@@ -4,6 +4,10 @@ import { logCmdPath, logStderrPath } from "./paths.js";
 const SILENCE_MS = 5_000;
 const STDERR_LINE = 200;
 const SECRET_NAME = /TOKEN|KEY|SECRET|PASSWORD/i;
+const CREDENTIAL_NAME = /HEADERS|AUTH/i;
+const URL_USERINFO = /[a-z][\w+.-]*:\/\/([^/\s]+)@[^\s]*/gi;
+// Masking anything shorter would blank ordinary text such as a flag set to "1".
+const SECRET_MIN = 4;
 // Shorter stderr lines are too likely to be in the prompt by chance to count as an echo of it.
 const ECHO_MIN = 24;
 
@@ -19,10 +23,35 @@ export interface AgentTrace {
   close(): void;
 }
 
+// Every value the session adds, and the parts of the daemon's own environment that carry credentials. A harness may print a part
+// of a value alone (a header's value, a URL's password), so those are listed too. Longest first, so no part breaks up a whole.
+function hiddenValues(session: Record<string, string>, inherited: Record<string, string | undefined>): string[] {
+  const hidden = Object.values(session).flatMap((v) => v.split("\n"));
+  for (const [name, value] of Object.entries(inherited)) {
+    if (!value) continue;
+    for (const line of value.split("\n")) {
+      if (SECRET_NAME.test(name)) hidden.push(line);
+      if (CREDENTIAL_NAME.test(name)) hidden.push(line, line.slice(line.indexOf(":") + 1), line.split(/\s+/).at(-1)!);
+      for (const [url, userinfo] of line.matchAll(URL_USERINFO)) {
+        const colon = userinfo!.indexOf(":");
+        hidden.push(url, userinfo!, colon < 0 ? "" : userinfo!.slice(colon + 1));
+      }
+    }
+  }
+  return [...new Set(hidden.map((v) => v.trim()).filter((v) => v.length >= SECRET_MIN))].sort((a, b) => b.length - a.length);
+}
+
 // What one harness process does, as debug lines. It never quotes the prompt: stderr is the harness's own words, so lines that
-// repeat the prompt or hold a secret from the environment are blanked before they are clipped.
-export function agentTrace(t: { who: string; logPath: string; prompt: string; stdin: string; env: Record<string, string | undefined> }): AgentTrace {
-  const secrets = Object.entries(t.env).flatMap(([k, v]) => (v && v.length >= 6 && SECRET_NAME.test(k) ? [v] : []));
+// repeat the prompt are blanked and hidden environment values are masked before they are clipped.
+export function agentTrace(t: {
+  who: string;
+  logPath: string;
+  prompt: string;
+  stdin: string;
+  session: Record<string, string>;
+  inherited: Record<string, string | undefined>;
+}): AgentTrace {
+  const secrets = hiddenValues(t.session, t.inherited);
   const say = (line: string) => debug(() => `${t.who}: ${line}`);
   const clean = (text: string) => {
     const line = text.trim();

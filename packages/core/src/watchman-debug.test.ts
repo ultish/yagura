@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { RunContext } from "./agent.js";
+import { runAgentSession, type RunContext } from "./agent.js";
 import { setSetting } from "./config.js";
 import { setDebug } from "./debug.js";
 import { claudeAdapter } from "./harness/claude.js";
@@ -120,5 +120,71 @@ describe("a watchman turn under debug logging", () => {
     const turn = beginTurn(db, thread, first.id, "/logs/turn.jsonl");
     await expect(runWatchmanTurn(ctx, thread, "hi")).rejects.toThrow("already waiting");
     expect(all()).toContain(`not started: turn ${turn} (message ${first.id}`);
+  });
+
+  const replies = (block: string) => {
+    const file = join(root, "reply.jsonl");
+    const result = "the reply\n```yagura\n" + block + "\n```";
+    writeFileSync(
+      file,
+      `${JSON.stringify({ type: "system", subtype: "init", session_id: "s1", model: "m", plugins: [] })}\n${JSON.stringify({ type: "result", is_error: false, result })}\n`,
+    );
+    harness(`cat "${file}"`);
+  };
+
+  it.each([
+    [
+      "a long block that is not JSON",
+      `{"questions": ["${"zebrasecret ".repeat(20)}", zebrasecret], "title": "${"zebrasecret ".repeat(20)}"}`,
+      /not valid JSON/,
+    ],
+    ["a short block that is not JSON", "zebrasecret", /not valid JSON/],
+    ["an unknown key", `{"zebrasecret": 1}`, /does not match the schema/],
+    ["a bad value", `{"decisions": [{"text": "a", "supersedes": "zebrasecret"}]}`, /does not match the schema \(decisions: /],
+  ])("says why records were rejected without quoting the reply: %s", async (_name, block, why) => {
+    replies(block);
+    const out = await runWatchmanTurn(ctx, thread, "hi");
+    expect(out.problem).not.toBeNull();
+    expect(all()).toMatch(new RegExp(`records rejected: the yagura block .*retrying`));
+    expect(all()).toMatch(why);
+    expect(all()).toMatch(/records rejected again/);
+    expect(all()).not.toMatch(/zebra|stions/);
+  });
+
+  it("masks environment values the harness repeats on stderr, whatever their names", async () => {
+    const inherited = {
+      DATABASE_URL: "postgres://app:hunter2pass@db.internal/yagura",
+      ANTHROPIC_CUSTOM_HEADERS: "x-gateway: gw-header-value-123",
+      PROXY_AUTH: "Basic dXNlcjpwYXNz",
+    };
+    const before = { ...process.env };
+    Object.assign(process.env, inherited);
+    try {
+      const bin = harness(
+        [
+          'echo "db $DATABASE_URL" >&2',
+          'echo "password hunter2pass rejected" >&2',
+          'echo "sent $ANTHROPIC_CUSTOM_HEADERS" >&2',
+          'echo "header gw-header-value-123" >&2',
+          'echo "auth dXNlcjpwYXNz" >&2',
+          'echo "session $SESSION_THING adapter $ADAPTER_THING" >&2',
+          "exit 3",
+        ].join("\n"),
+      );
+      await runAgentSession(ctx, {
+        recorder: { env: { YAGURA_ROLE: "worker", YAGURA_ATTEMPT: "7" }, started() {}, session() {}, usage() {}, cost() {}, finished: () => [] },
+        adapter: { ...claudeAdapter, env: { ADAPTER_THING: "from-the-adapter" } },
+        run: { prompt: "p", bin, model: "", permissionMode: "dontAsk", pluginDirs: [], addDirs: [], extraArgs: [] },
+        cwd: root,
+        env: { SESSION_THING: "from-the-session" },
+        timeboxSeconds: 30,
+        logPath: join(root, "worker.jsonl"),
+      });
+    } finally {
+      for (const k of Object.keys(inherited)) if (before[k] === undefined) delete process.env[k];
+    }
+    expect(all()).toContain("stderr: db ***");
+    expect(all()).toContain("stderr: session *** adapter ***");
+    for (const secret of ["hunter2pass", "gw-header-value-123", "dXNlcjpwYXNz", "from-the-session", "from-the-adapter"]) expect(all()).not.toContain(secret);
   });
 });

@@ -201,7 +201,14 @@ async function runOnce(
   const env = { ...SESSION_ENV_DEFAULTS, ...process.env, ...s.adapter.env, ...s.env, ...added };
   const { YAGURA_ROLE: role = "agent", YAGURA_THREAD: thread, YAGURA_ATTEMPT: attempt } = s.recorder.env;
   const who = thread ? `${role} thread ${thread}` : `${role} attempt ${attempt ?? "?"}`;
-  const trace = agentTrace({ who, logPath: s.logPath, prompt: run.prompt, stdin, env });
+  const trace = agentTrace({
+    who,
+    logPath: s.logPath,
+    prompt: run.prompt,
+    stdin,
+    session: { ...s.adapter.env, ...s.env },
+    inherited: { ...process.env, ...added },
+  });
   trace.starting(cmd, run.resume);
   const child = spawn(cmd, args, { cwd: s.cwd, detached: true, stdio: ["pipe", "pipe", "pipe"], env });
   s.recorder.started(child.pid ?? null);

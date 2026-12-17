@@ -81,7 +81,8 @@ export const TurnRecords = z
   .strict();
 export type TurnRecords = z.output<typeof TurnRecords>;
 
-export type ParsedReply = { body: string; records: TurnRecords; error: null } | { body: string; records: null; error: string };
+// `summary` is the error without anything quoted from the reply, which can repeat the developer's words: it is all that debug lines may say.
+export type ParsedReply = { body: string; records: TurnRecords; error: null } | { body: string; records: null; error: string; summary: string };
 
 const EMPTY_RECORDS = TurnRecords.parse({});
 
@@ -94,7 +95,9 @@ export function parseReply(text: string): ParsedReply {
   try {
     json = JSON.parse(last[1]!);
   } catch (e) {
-    return { body, records: null, error: `the yagura block is not valid JSON: ${e instanceof Error ? e.message : String(e)}` };
+    const message = e instanceof Error ? e.message : String(e);
+    const at = /at position \d+( \(line \d+ column \d+\))?/.exec(message)?.[0];
+    return { body, records: null, error: `the yagura block is not valid JSON: ${message}`, summary: `the yagura block is not valid JSON${at ? ` ${at}` : ""}` };
   }
   const parsed = TurnRecords.safeParse(json);
   if (!parsed.success)
@@ -102,6 +105,8 @@ export function parseReply(text: string): ParsedReply {
       body,
       records: null,
       error: `the yagura block does not match the schema: ${parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ")}`,
+      // Only the first path segment is certain to be a name from the schema and not from the reply.
+      summary: `the yagura block does not match the schema (${parsed.error.issues.map((i) => `${String(i.path[0] ?? "(root)")}: ${i.code}`).join("; ")})`,
     };
   return { body, records: parsed.data, error: null };
 }
@@ -865,9 +870,12 @@ async function watchmanTurn(ctx: RunContext, threadId: number, text: string, exi
           : `the watchman ended without a reply (exit ${result.exitCode ?? result.signal})${result.stderrTail.startsWith("could not run") ? `: ${result.stderrTail.split("\n")[0]}` : ""}`,
     };
   };
-  const attemptStore = async (text: string, log: string): Promise<{ stored: ReturnType<typeof storeTurn> | null; body: string; problem: string | null }> => {
+  const attemptStore = async (
+    text: string,
+    log: string,
+  ): Promise<{ stored: ReturnType<typeof storeTurn> | null; body: string; problem: string | null; summary?: string }> => {
     const parsed = parseReply(text);
-    if (!parsed.records) return { stored: null, body: parsed.body, problem: parsed.error };
+    if (!parsed.records) return { stored: null, body: parsed.body, problem: parsed.error, summary: parsed.summary };
     try {
       if (parsed.records.proposal) {
         await inspectProposalRepos(parsed.records.proposal);
@@ -876,9 +884,9 @@ async function watchmanTurn(ctx: RunContext, threadId: number, text: string, exi
       if (withdrawn()) return { stored: null, body: parsed.body, problem: WITHDRAWN };
       return { stored: storeTurn(ctx, threadId, { body: parsed.body, records: parsed.records, turnLog: log }), body: parsed.body, problem: null };
     } catch (e) {
-      if (e instanceof ProposalInvalid) return { stored: null, body: parsed.body, problem: `proposal: ${e.message}` };
+      if (e instanceof ProposalInvalid) return { stored: null, body: parsed.body, problem: `proposal: ${e.message}`, summary: "the proposal was refused" };
       if (!(e instanceof RecordsRejected)) throw e;
-      return { stored: null, body: parsed.body, problem: e.message };
+      return { stored: null, body: parsed.body, problem: e.message, summary: "a record was refused" };
     }
   };
 
@@ -905,20 +913,19 @@ async function watchmanTurn(ctx: RunContext, threadId: number, text: string, exi
   const live = adapter.canResume ? getTurn(db, turnId).sessionId : null;
   const harnessSession = live ? currentSession<Seen>(db, threadId)?.harnessSessionId : undefined;
   let log = logPath;
-  // A JSON parse error quotes the reply it could not read, which can repeat the developer's words.
-  const reason = (problem: string | null) => clip((problem ?? "unknown").replace(/, "[\s\S]*" is not valid JSON/, "").replace(/\s+/g, " "), 300);
+  const why = (r: { problem: string | null; summary?: string }) => clip(r.summary ?? r.problem ?? "unknown", 300);
   let result = await attemptStore(first.text, log);
   if (withdrawn()) return discard();
   if (!result.stored) {
     recordEvent(db, "watchman.records_rejected", {}, { thread: threadId, message: human.id, reason: result.problem });
     const retryLog = paths.turnLog(threadId, human.id).replace(/\.jsonl$/, ".retry.jsonl");
-    trace(`records rejected: ${reason(result.problem)}; retrying; log ${retryLog}`);
+    trace(`records rejected: ${why(result)}; retrying; log ${retryLog}`);
     const retry = harnessSession
       ? await ask(renderRetryInSession(result.problem!), retryLog, harnessSession)
       : await ask(renderRetry(brief.text, first.text, result.problem!), retryLog);
     if (retry.text) [result, log] = [await attemptStore(retry.text, retryLog), retryLog];
     else trace(`turn failed: the retry gave no reply: ${retry.problem}; log ${retryLog}`);
-    if (retry.text && !result.stored) trace(`records rejected again: ${reason(result.problem)}; nothing stored; log ${retryLog}`);
+    if (retry.text && !result.stored) trace(`records rejected again: ${why(result)}; nothing stored; log ${retryLog}`);
   }
   if (withdrawn()) return discard();
   if (result.stored) {
@@ -938,7 +945,7 @@ async function watchmanTurn(ctx: RunContext, threadId: number, text: string, exi
       addMessage(db, { threadId, role: "system", body: `Applied proposal ${out.proposal.id} (autonomy go): ${JSON.stringify(out.applied)}` });
     } catch (e) {
       out.problem = `proposal ${out.proposal.id} could not be applied: ${e instanceof Error ? e.message : String(e)}`;
-      trace(reason(out.problem));
+      trace(`proposal ${out.proposal.id} could not be applied; the reason is in the thread`);
       addMessage(db, { threadId, role: "system", body: out.problem });
     }
   }
