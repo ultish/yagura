@@ -1,3 +1,4 @@
+import { clip, debug } from "./debug.js";
 import { getPromptText, promptPlugin } from "./prompts.js";
 import { watchmanGuardSettings } from "./watchman-guard.js";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -12,8 +13,10 @@ import {
   markSeen,
   runningTurn,
   stopTurn,
+  TurnBusy,
   turnRecorder,
   turnWithdrawn,
+  type WatchmanTurn,
 } from "./turns.js";
 import { z } from "zod";
 import { runAgentSession, write, type RunContext, type SessionRecorder } from "./agent.js";
@@ -732,8 +735,14 @@ export function withdrawTurn(db: Db, turnId: number): string[] {
   return taken.map((m) => m.body);
 }
 
+const describeTurn = (t: WatchmanTurn) =>
+  `turn ${t.id} (message ${t.messageId}, ${t.pid ? `pid ${t.pid}` : "no process yet"}, since ${t.startedAt}, log ${t.logPath})`;
+
 export function queueMessage(db: Db, threadId: number, text: string): ThreadMessage {
-  return addMessage(db, { threadId, role: "human", body: text });
+  const message = addMessage(db, { threadId, role: "human", body: text });
+  const running = runningTurn(db, threadId);
+  if (running) debug(() => `watchman thread ${threadId}: message ${message.id} queued: ${describeTurn(running)} is still running`);
+  return message;
 }
 
 // Everything sent while a turn ran is answered by one turn, the watchman reading them in order.
@@ -741,12 +750,24 @@ export async function runQueuedTurns(ctx: RunContext, threadId: number): Promise
   for (;;) {
     const queued = queuedMessages(ctx.db, threadId);
     if (queued.length === 0 || runningTurn(ctx.db, threadId)) return;
+    debug(() => `watchman thread ${threadId}: starting a turn for ${queued.length} queued message(s)`);
     const result = await runWatchmanTurn(ctx, threadId, queued.at(-1)!.body, queued.at(-1)!);
     if (!result.reply) return;
   }
 }
 
 export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: string, existing?: ThreadMessage): Promise<TurnResult> {
+  try {
+    return await watchmanTurn(ctx, threadId, text, existing);
+  } catch (e) {
+    const running = e instanceof TurnBusy ? runningTurn(ctx.db, threadId) : null;
+    const why = e instanceof Error ? e.message.split("\n")[0]! : String(e);
+    debug(() => `watchman thread ${threadId}: ${running ? `not started: ${describeTurn(running)} is still running` : `turn failed: ${clip(why, 300)}`}`);
+    throw e;
+  }
+}
+
+async function watchmanTurn(ctx: RunContext, threadId: number, text: string, existing?: ThreadMessage): Promise<TurnResult> {
   const { db, boot } = ctx;
   const paths = layout(boot);
   assertThreadFree(db, threadId);
@@ -767,6 +788,11 @@ export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: s
     session = null;
   }
   const human = existing ?? addMessage(db, { threadId, role: "human", body: text });
+  const began = Date.now();
+  const trace = (line: string) => debug(() => `watchman thread ${threadId}: ${line}`);
+  trace(
+    `message ${human.id} starting: harness ${harnessId}, binary ${(harnessId === "claude" && setting("harness.claude.bin")) || harnessId}, model ${setting("role.watchman.model") || "default"}, ${session ? `resumes session ${session.harnessSessionId}` : "new session"}; brief ${paths.turnBrief(threadId, human.id)}, log ${paths.turnLog(threadId, human.id)}`,
+  );
   const fresh = () => buildWatchmanBrief(ctx, threadId, human);
   let brief = session?.seen ? buildWatchmanUpdate(ctx, threadId, human, session.seen) : fresh();
   write(paths.turnBrief(threadId, human.id), brief.text);
@@ -861,6 +887,7 @@ export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: s
   const discard = () => ({ ...out, problem: WITHDRAWN });
   let first = await ask(brief.text, logPath, session?.harnessSessionId);
   if (first.lost) {
+    trace(`the session could not be resumed; retrying with a new one; log ${logPath}`);
     endSession(db, threadId, "lost");
     addMessage(db, { threadId, role: "system", body: "The watchman's session could not be resumed, so this message starts a new one from yagura's records." });
     brief = fresh();
@@ -869,6 +896,7 @@ export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: s
   }
   if (withdrawn()) return discard();
   if (!first.text) {
+    trace(`turn failed: ${first.problem}; log ${logPath}`);
     out.problem = first.problem;
     addMessage(db, { threadId, role: "system", body: first.problem!, turnLog: logPath });
     endTurn(db, turnId, "failed");
@@ -877,15 +905,20 @@ export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: s
   const live = adapter.canResume ? getTurn(db, turnId).sessionId : null;
   const harnessSession = live ? currentSession<Seen>(db, threadId)?.harnessSessionId : undefined;
   let log = logPath;
+  // A JSON parse error quotes the reply it could not read, which can repeat the developer's words.
+  const reason = (problem: string | null) => clip((problem ?? "unknown").replace(/, "[\s\S]*" is not valid JSON/, "").replace(/\s+/g, " "), 300);
   let result = await attemptStore(first.text, log);
   if (withdrawn()) return discard();
   if (!result.stored) {
     recordEvent(db, "watchman.records_rejected", {}, { thread: threadId, message: human.id, reason: result.problem });
     const retryLog = paths.turnLog(threadId, human.id).replace(/\.jsonl$/, ".retry.jsonl");
+    trace(`records rejected: ${reason(result.problem)}; retrying; log ${retryLog}`);
     const retry = harnessSession
       ? await ask(renderRetryInSession(result.problem!), retryLog, harnessSession)
       : await ask(renderRetry(brief.text, first.text, result.problem!), retryLog);
     if (retry.text) [result, log] = [await attemptStore(retry.text, retryLog), retryLog];
+    else trace(`turn failed: the retry gave no reply: ${retry.problem}; log ${retryLog}`);
+    if (retry.text && !result.stored) trace(`records rejected again: ${reason(result.problem)}; nothing stored; log ${retryLog}`);
   }
   if (withdrawn()) return discard();
   if (result.stored) {
@@ -905,9 +938,11 @@ export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: s
       addMessage(db, { threadId, role: "system", body: `Applied proposal ${out.proposal.id} (autonomy go): ${JSON.stringify(out.applied)}` });
     } catch (e) {
       out.problem = `proposal ${out.proposal.id} could not be applied: ${e instanceof Error ? e.message : String(e)}`;
+      trace(reason(out.problem));
       addMessage(db, { threadId, role: "system", body: out.problem });
     }
   }
   endTurn(db, turnId, out.reply ? "done" : "failed");
+  trace(`turn ${turnId} finished after ${Math.round((Date.now() - began) / 1000)} s; log ${log}`);
   return out;
 }

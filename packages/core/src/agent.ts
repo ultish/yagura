@@ -1,8 +1,8 @@
-import { debug } from "./debug.js";
+import { agentTrace, type AgentTrace } from "./agent-trace.js";
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { appendFileSync, chmodSync, mkdirSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { stopProcessGroup } from "./cleanup.js";
 import type { Bootstrap } from "./config.js";
@@ -144,6 +144,8 @@ export async function runAgentSession(ctx: RunContext, s: SessionSpec): Promise<
   let run = s.run;
   for (;;) {
     const once = await runOnce(ctx, s, run, usage, skills);
+    if (once.refused && !s.recorder.limited)
+      once.trace.say(`usage limit refused this session (resets ${once.refused.resetsAt ?? "at an unknown time"}); it does not wait for the reset`);
     if (!once.refused || !s.recorder.limited) {
       const missing = s.recorder.finished(skills);
       return { ...once.result, skills, missingSkills: missing };
@@ -151,8 +153,10 @@ export async function runAgentSession(ctx: RunContext, s: SessionSpec): Promise<
     const until = limitUntil(once.refused.resetsAt);
     holdHarness(ctx.db, s.adapter.id, until, once.result.final?.text || "the account's usage limit");
     s.recorder.limited(until);
+    once.trace.say(`waiting on the account's usage limit until ${until}; log ${s.logPath}`);
     const resumed = await waitOutHold(ctx.db, s.adapter.id, () => s.recorder.stopRequested?.() ?? false);
     s.recorder.limited(null);
+    once.trace.say(resumed ? "the usage limit wait is over" : "stopped while waiting on the usage limit");
     if (!resumed || s.recorder.stopRequested?.()) {
       const missing = s.recorder.finished(skills);
       return { ...once.result, skills, missingSkills: missing };
@@ -179,7 +183,12 @@ async function runOnce(
   run: HarnessRun,
   usage: { contextPeak: number; tokensOut: number },
   skills: string[],
-): Promise<{ result: Omit<SessionResult, "skills" | "missingSkills">; sessionId: string | null; refused: { resetsAt: string | null } | null }> {
+): Promise<{
+  result: Omit<SessionResult, "skills" | "missingSkills">;
+  sessionId: string | null;
+  refused: { resetsAt: string | null } | null;
+  trace: AgentTrace;
+}> {
   const bin = ctx.cli.length ? installCliShim(ctx) : null;
   const { argv, stdin } = s.adapter.command(run);
   const [cmd, ...args] = argv as [string, ...string[]];
@@ -189,20 +198,21 @@ async function runOnce(
     ...(bin ? { YAGURA_CLI: join(bin, "yagura"), PATH: `${bin}:${process.env.PATH ?? ""}` } : {}),
   };
   recordCommand(s, argv, stdin, added);
-  const child = spawn(cmd, args, {
-    cwd: s.cwd,
-    detached: true,
-    stdio: ["pipe", "pipe", "pipe"],
-    env: { ...SESSION_ENV_DEFAULTS, ...process.env, ...s.adapter.env, ...s.env, ...added },
-  });
+  const env = { ...SESSION_ENV_DEFAULTS, ...process.env, ...s.adapter.env, ...s.env, ...added };
+  const { YAGURA_ROLE: role = "agent", YAGURA_THREAD: thread, YAGURA_ATTEMPT: attempt } = s.recorder.env;
+  const who = thread ? `${role} thread ${thread}` : `${role} attempt ${attempt ?? "?"}`;
+  const trace = agentTrace({ who, logPath: s.logPath, prompt: run.prompt, stdin, env });
+  trace.starting(cmd, run.resume);
+  const child = spawn(cmd, args, { cwd: s.cwd, detached: true, stdio: ["pipe", "pipe", "pipe"], env });
   s.recorder.started(child.pid ?? null);
-  const began = Date.now();
-  debug(() => `agent started: ${s.recorder.env.YAGURA_ROLE ?? "agent"}, attempt ${s.recorder.env.YAGURA_ATTEMPT ?? "?"}, ${basename(cmd)} (pid ${child.pid})`);
-  child.on("close", (code) => debug(() => `agent pid ${child.pid} exited ${code} after ${Math.round((Date.now() - began) / 1000)} s`));
+  trace.spawned(child.pid);
+  child.stdout.on("data", () => trace.stdout());
+  child.on("exit", (code, signal) => trace.exited(code, signal));
   child.stdin.on("error", () => {});
   let launchError: string | null = null;
   child.on("error", (e) => {
     launchError = `could not run ${cmd}: ${e.message}`;
+    trace.say(`${launchError}; command ${logCmdPath(s.logPath)}`);
   });
   // A harness that reads messages from stdin stays alive after its result until stdin closes. Input closes on the result even with a message unread:
   // answering it would start a new response whose text replaces the handoff.
@@ -236,6 +246,7 @@ async function runOnce(
   child.stderr.on("data", (d: Buffer) => {
     appendFileSync(logStderrPath(s.logPath), d);
     stderr = (stderr + d.toString()).slice(-4000);
+    trace.stderr(d.toString());
   });
 
   let timedOut = false;
@@ -248,8 +259,12 @@ async function runOnce(
   };
   const timer = setTimeout(() => {
     timedOut = true;
+    trace.say(`timed out after ${s.timeboxSeconds} s (its timebox); sending SIGTERM to pid ${child.pid}; log ${s.logPath}`);
     killGroup("SIGTERM");
-    setTimeout(() => killGroup("SIGKILL"), KILL_GRACE_MS).unref();
+    setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) trace.say(`pid ${child.pid} is still running; sending SIGKILL`);
+      killGroup("SIGKILL");
+    }, KILL_GRACE_MS).unref();
   }, s.timeboxSeconds * 1000);
 
   let reaped = Promise.resolve();
@@ -268,6 +283,8 @@ async function runOnce(
     appendFileSync(s.logPath, `${line}\n`);
     appendFileSync(logTimesPath(s.logPath), `${Date.now()}\n`);
     for (const e of events) {
+      trace.event(e.kind === "ignored" ? e.type : e.kind);
+      if (e.kind === "final" && e.isError) trace.say(`agent returned an error result: ${trace.clean(e.text.split("\n")[0]!)}`);
       if (e.kind === "session") {
         sessionId = e.sessionId;
         s.recorder.session(e);
@@ -303,13 +320,19 @@ async function runOnce(
     }
   });
   await reaped;
+  trace.close();
   if (launchError) stderr = `${launchError}\n${stderr}`.slice(0, 4000);
   clearTimeout(timer);
   if (poll) clearInterval(poll);
   for (const m of inFlight) s.recorder.steers?.undelivered(m.id, "the agent finished before reading it");
   for (const m of s.recorder.steers?.pending() ?? []) s.recorder.steers?.undelivered(m.id, "the agent had already finished");
 
-  return { result: { final, exitCode: exit.code, signal: exit.signal, timedOut, stderrTail: withoutShellNoise(stderr), lastActivity }, sessionId, refused };
+  return {
+    result: { final, exitCode: exit.code, signal: exit.signal, timedOut, stderrTail: withoutShellNoise(stderr), lastActivity },
+    sessionId,
+    refused,
+    trace,
+  };
 }
 
 // An interactive shell with no terminal (the bash -ic wrapper setup.sh writes) prints these on every start; they hide the real error in a tail.

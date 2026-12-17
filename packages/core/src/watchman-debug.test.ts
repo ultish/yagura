@@ -1,0 +1,124 @@
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { RunContext } from "./agent.js";
+import { setSetting } from "./config.js";
+import { setDebug } from "./debug.js";
+import { claudeAdapter } from "./harness/claude.js";
+import { layout } from "./paths.js";
+import { openStore, type Db } from "./store.js";
+import { addMessage, createThread } from "./threads.js";
+import { beginTurn } from "./turns.js";
+import { queueMessage, runWatchmanTurn } from "./watchman.js";
+
+let root: string;
+let db: Db;
+let ctx: RunContext;
+let lines: string[];
+let thread: number;
+const API_KEY = "sk-test-0123456789";
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "yagura-debug-"));
+  const boot = { home: join(root, "home"), skillsDir: join(root, "skills"), bind: "", port: 0, tokenFile: "", auth: true };
+  db = openStore(layout(boot).db);
+  ctx = { db, boot, adapters: { claude: claudeAdapter }, cli: [] };
+  thread = createThread(db, { title: "t", autonomy: "propose" }).id;
+  lines = [];
+  setDebug((l) => lines.push(l));
+  process.env.ANTHROPIC_API_KEY = API_KEY;
+});
+afterEach(() => {
+  setDebug(null);
+  delete process.env.ANTHROPIC_API_KEY;
+});
+
+function harness(script: string): string {
+  const bin = join(root, "claude");
+  writeFileSync(bin, `#!/bin/sh\n${script}\n`);
+  chmodSync(bin, 0o755);
+  setSetting(db, "global", "", "harness.claude.bin", bin);
+  return bin;
+}
+const all = () => lines.join("\n");
+
+describe("a watchman turn under debug logging", () => {
+  it("traces a harness that writes to stderr and exits non-zero, without the message, brief or secrets", async () => {
+    const bin = harness(
+      `head -n1 >&2\necho "connect ECONNREFUSED 10.0.0.1:443" >&2\necho "key $ANTHROPIC_API_KEY" >&2\nprintf 'y%.0s' $(seq 600) >&2\necho >&2\nexit 3`,
+    );
+    const out = await runWatchmanTurn(ctx, thread, "zebra-secret-message");
+
+    expect(out.problem).toContain("exit 3");
+    const log = layout(ctx.boot).turnLog(thread, out.human.id);
+    expect(all()).toContain(`watchman thread ${thread}: message ${out.human.id} starting: harness claude, binary ${bin}`);
+    expect(all()).toContain("new session");
+    expect(all()).toMatch(new RegExp(`agent process started, pid \\d+; log ${log}`));
+    expect(all()).toContain("stderr: connect ECONNREFUSED 10.0.0.1:443");
+    expect(all()).toMatch(/exited with code 3 after/);
+    expect(all()).toMatch(new RegExp(`turn failed.*exit 3.*log ${log}`));
+    expect(all()).not.toContain("zebra-secret-message");
+    expect(all()).not.toContain("yagura watchman brief");
+    expect(all()).not.toContain(API_KEY);
+    expect(Math.max(...lines.map((l) => l.length))).toBeLessThan(600);
+    expect(all()).not.toContain("y".repeat(300));
+  });
+
+  it("names a harness binary that is not there", async () => {
+    setSetting(db, "global", "", "harness.claude.bin", join(root, "no-such-claude"));
+    await runWatchmanTurn(ctx, thread, "hi");
+    expect(all()).toMatch(/could not run .*no-such-claude.*ENOENT/);
+    expect(all()).not.toMatch(/process started/);
+  });
+
+  it("says a turn timed out, and which signal ended it", async () => {
+    harness("exec sleep 30");
+    setSetting(db, "global", "", "timebox.watchman_seconds", 1);
+    await runWatchmanTurn(ctx, thread, "hi");
+    expect(all()).toMatch(/timed out after 1 s.*SIGTERM/);
+    expect(all()).toMatch(/killed by signal SIGTERM/);
+    expect(all()).toMatch(/turn failed.*ran out of time/);
+  });
+
+  it("says when the first output came and what an error result said", async () => {
+    harness(
+      `echo '{"type":"system","subtype":"init","session_id":"s1","model":"m","plugins":[]}'\necho '{"type":"result","is_error":true,"result":"API Error: Connection error."}'`,
+    );
+    await runWatchmanTurn(ctx, thread, "hi");
+    expect(all()).toMatch(/first output after/);
+    expect(all()).toContain("error result: API Error: Connection error.");
+  });
+
+  it("says a usage limit refused the session", async () => {
+    harness(`echo '{"type":"assistant","error":"rate_limit","message":{"content":[]},"api_error_params":{"rate_limit_info":{"resetsAt":1900000000}}}'\nexit 1`);
+    await runWatchmanTurn(ctx, thread, "hi");
+    expect(all()).toMatch(/usage limit refused.*2030-03-17T17:46:40/);
+  });
+
+  it("logs rejected records, the retry, and the second rejection", async () => {
+    const fake = fileURLToPath(new URL("./harness/fixtures/fake-agent.mjs", import.meta.url));
+    harness(`exec "${process.execPath}" "${fake}" "$@"`);
+    const out = await runWatchmanTurn(ctx, thread, "typo twice");
+    expect(out.problem).not.toBeNull();
+    expect(all()).toMatch(/records rejected.*retrying; log .*\.retry\.jsonl/);
+    expect(all()).toMatch(/records rejected again/);
+  });
+
+  it("logs a message queued behind a running turn, naming the turn", () => {
+    const first = addMessage(db, { threadId: thread, role: "human", body: "first" });
+    const turn = beginTurn(db, thread, first.id, "/logs/turn.jsonl");
+    const m = queueMessage(db, thread, "zebra-secret-message");
+    expect(all()).toContain(`message ${m.id} queued: turn ${turn} (message ${first.id}`);
+    expect(all()).toContain("/logs/turn.jsonl");
+    expect(all()).not.toContain("zebra-secret-message");
+  });
+
+  it("says why a turn did not start on a busy thread", async () => {
+    const first = addMessage(db, { threadId: thread, role: "human", body: "first" });
+    const turn = beginTurn(db, thread, first.id, "/logs/turn.jsonl");
+    await expect(runWatchmanTurn(ctx, thread, "hi")).rejects.toThrow("already waiting");
+    expect(all()).toContain(`not started: turn ${turn} (message ${first.id}`);
+  });
+});

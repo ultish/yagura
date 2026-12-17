@@ -13,7 +13,7 @@ export function debug(line: string | (() => string)): void {
   if (sink) sink(`· ${typeof line === "string" ? line : line()}`);
 }
 
-const clip = (s: string, n = 110) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+export const clip = (s: string, n = 110) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 export const shellLine = (bin: string, args: string[]): string => clip(`${bin} ${args.join(" ")}`.replace(/\s+/g, " "));
 

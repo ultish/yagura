@@ -21,6 +21,9 @@ import {
   listMessages,
   openStore,
   putArtifact,
+  setDebug,
+  setSetting,
+  claudeAdapter,
   parseClaudeLine,
   saveMergeRequest,
   transitionUnit,
@@ -853,6 +856,30 @@ describe("find API", () => {
 describe("watchman API", () => {
   const fakeAgent = new URL("../../../packages/core/src/harness/fixtures/fake-agent.mjs", import.meta.url).pathname;
   const auth = { authorization: "Bearer secret", "content-type": "application/json" };
+
+  it("traces a dashboard turn to the debug log, and a message queued behind it", async () => {
+    const lines: string[] = [];
+    const bin = join(boot.home, "silent-claude");
+    writeFileSync(bin, "#!/bin/sh\nexec sleep 60\n", { mode: 0o755 });
+    setSetting(db, "global", "", "harness.claude.bin", bin);
+    setSetting(db, "global", "", "timebox.watchman_seconds", 2);
+    const talkApp = createApp({ db, boot, token: "secret", adapters: { claude: claudeAdapter } });
+    setDebug((l) => lines.push(l));
+    try {
+      const started = await talkApp.request("/api/threads", { method: "POST", headers: auth, body: JSON.stringify({ message: "zebra-one" }) });
+      const { thread } = (await started.json()) as { thread: { id: number } };
+      await talkApp.request(`/api/threads/${thread.id}/messages`, { method: "POST", headers: auth, body: JSON.stringify({ message: "zebra-two" }) });
+      await expect.poll(() => lines.join("\n"), { timeout: 10_000 }).toMatch(/turn failed/);
+      const all = lines.join("\n");
+      expect(all).toMatch(new RegExp(`watchman thread ${thread.id}: message 1 starting: harness claude`));
+      expect(all).toMatch(/agent process started, pid \d+; log /);
+      expect(all).toMatch(/message 2 queued: turn \d+ \(message 1, pid \d+/);
+      expect(all).toMatch(/timed out after 2 s/);
+      expect(all).not.toContain("zebra");
+    } finally {
+      setDebug(null);
+    }
+  }, 20_000);
 
   it("starts a thread, answers it through the watchman, and applies the proposal on Go", async () => {
     process.env.FAKE_MODE = "engine";
