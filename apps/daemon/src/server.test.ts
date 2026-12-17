@@ -1141,8 +1141,8 @@ describe("watchman API", () => {
 });
 
 describe("renaming a project", () => {
-  const rename = (name: unknown) => app.request(`/api/projects/${project}/options`, { method: "POST", body: JSON.stringify({ name }) });
-  const stored = async () => ((await (await app.request(`/api/projects/${project}`)).json()) as { project: { id: string; name: string } }).project;
+  const rename = (name: unknown) => post(`/api/projects/${project}/options`, { name });
+  const stored = async () => ((await (await get(`/api/projects/${project}`)).json()) as { project: { id: string; name: string } }).project;
 
   it("saves the trimmed name and leaves the id alone", async () => {
     expect((await rename("  Order desk  ")).status).toBe(200);
@@ -1151,7 +1151,7 @@ describe("renaming a project", () => {
 
   it("refuses an empty, blank, overlong or non-text name, changing nothing else in the same request", async () => {
     for (const name of ["", "  \t ", "x".repeat(101), 7, null]) {
-      const res = await app.request(`/api/projects/${project}/options`, { method: "POST", body: JSON.stringify({ name, merge: "auto" }) });
+      const res = await post(`/api/projects/${project}/options`, { name, merge: "auto" });
       expect([name, res.status]).toEqual([name, 400]);
     }
     expect(await stored()).toMatchObject({ name: "Orders", mergePolicy: "human" });
@@ -1159,7 +1159,7 @@ describe("renaming a project", () => {
 
   it("names the project in a mention suggestion while the token stays the id", async () => {
     await rename("Order desk");
-    const found = (await (await app.request("/api/mentions?q=desk")).json()) as { token: string; label: string }[];
+    const found = (await (await get("/api/mentions?q=desk")).json()) as { token: string; label: string }[];
     expect(found.find((s) => s.token === "orders")?.label).toBe("project · Order desk · framing · ship it");
   });
 });
