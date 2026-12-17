@@ -15,6 +15,7 @@ import { briefStanding, promptPlugin } from "./prompts.js";
 import { describeRecords, getRecord, pullComments } from "./records.js";
 import { recordInstructions } from "./record-usage.js";
 import type { WorkerRound } from "./resume.js";
+import { proposeRescope } from "./scope.js";
 import { LEAD_ACTION_TEXT } from "./story.js";
 import {
   addGate,
@@ -35,6 +36,7 @@ import {
   type Db,
   projectRepos,
   unitBase,
+  scopeChangeOfGate,
 } from "./store.js";
 
 // What wakes a unit's lead, each with the heading its brief opens on. A unit right the first time wakes none of them.
@@ -143,9 +145,15 @@ export function pendingWake(db: Db, unit: Unit): LeadWake | null {
 // What other than a comment wakes the lead.
 function wakeReason(db: Db, unit: Unit, since: string, notesAfter = ""): LeadWake | null {
   const notes = eventsSince(db, unit.id, "lead.wake", since).map((d) => String(d.note));
+  // A proposal to narrow the scope is answered by agreeing, which the planner acts on before the unit goes on, or refusing, which is the lead's to act on.
+  const scoped = (d: { gate?: unknown }) => scopeChangeOfGate(db, Number(d.gate));
   const answers = eventsSince(db, unit.id, "gate.answered", since)
-    .filter((d) => d.kind === "lead")
-    .map((d) => `The developer answered your question: ${String(d.answer)}`);
+    .filter((d) => d.kind === "lead" && scoped(d)?.state !== "agreed" && scoped(d)?.state !== "applied")
+    .map((d) =>
+      scoped(d)
+        ? "The developer refused your proposal to narrow the unit's scope. The acceptance stands as it was; decide how the unit goes on without it."
+        : `The developer answered your question: ${String(d.answer)}`,
+    );
   answers.push(
     ...eventsSince(db, unit.id, "gate.cancelled", since)
       .filter((d) => d.kind === "lead" && d.by === "developer")
@@ -228,6 +236,8 @@ const ACTIONS: Record<(typeof LEAD_ACTIONS)[number], string> = {
   reply: "reply: only post --reply on the pull request; the unit stays as it is.",
   ask: "ask: put a --question to the developer; you are woken with the answer.",
   replan: "replan: ask the project lead to change the plan (split this unit, reorder, add one); the unit waits.",
+  rescope:
+    "rescope: propose narrowing what the unit must do. Name every acceptance outcome once: --keep <n> (as it is), --keep <n>=<reworded outcome>, or --drop <n>. The developer agrees or refuses; if they agree, the planner gives each dropped outcome an owner and the judge then checks the narrower acceptance. You cannot add outcomes: more work is a replan.",
   drop: "drop: give the unit up; its pull request is closed.",
 };
 
@@ -236,7 +246,7 @@ export const LEAD_REPORT = recordInstructions(
   [
     '- One decision per wake. Add --reply-to "<comment id>=<your answer>" to any action to answer a pull request comment; it is signed as the unit lead and posted in that comment\'s thread.',
     "- Each comment in your brief starts with [comment N]. Answer every comment you answer with its own --reply-to, keyed by that N, and put only that comment's answer in it; never merge answers. --reply is only for a post that answers no particular comment.",
-    "- A change to what the unit must do (its acceptance) needs the developer: use ask.",
+    "- A change to what the unit must do (its acceptance) needs the developer. To narrow it (drop or reword outcomes) use rescope, never ask or a note to the worker: the judge only reads the acceptance, so a scope agreed anywhere else does not bind it. To add work, use replan.",
     "- When the unit cannot continue until something only the developer can do by hand (deploy schemas, run a migration, change infrastructure, flip a setting) is done, use ask with that step as the --question, never resume, answer or fresh: they start a worker. Telling the developer in your final message does not make the unit wait.",
   ],
 );
@@ -423,6 +433,9 @@ export async function applyDecision(ctx: RunContext, unit: Unit, attempt: Attemp
       return;
     case "replan":
       recordEvent(db, "lead.replan", refs, { reason: d.reason, note: d.note });
+      return;
+    case "rescope":
+      proposeRescope(db, unit, { keep: d.keep, drop: d.drop, reason: d.reason });
       return;
     case "drop":
       transitionUnit(db, unit.id, "dropped", { reason: `${LEAD_ACTION_TEXT.drop}: ${d.reason}`, by: "lead" });

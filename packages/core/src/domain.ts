@@ -87,8 +87,13 @@ export type PublicationState = (typeof PUBLICATION_STATES)[number];
 // What a unit lead may decide: send the worker back with a note (`resume`) or start a fresh one (`fresh`), answer the judge's
 // question (`answer`), reply on the pull request with no change (`reply`), ask the developer (`ask`), ask the project lead to change
 // the plan (`replan`), or give the unit up (`drop`).
-export const LEAD_ACTIONS = ["resume", "fresh", "answer", "reply", "ask", "replan", "drop"] as const;
+// `rescope` proposes narrowing the unit's acceptance, for the developer to agree to.
+export const LEAD_ACTIONS = ["resume", "fresh", "answer", "reply", "ask", "replan", "rescope", "drop"] as const;
 export type LeadAction = (typeof LEAD_ACTIONS)[number];
+
+// A scope change: proposed by the unit lead, agreed or refused by the developer, applied once the planner has given each dropped outcome an owner.
+export const SCOPE_STATES = ["proposed", "agreed", "applied", "refused", "withdrawn"] as const;
+export type ScopeState = (typeof SCOPE_STATES)[number];
 
 export const ATTEMPT_STATES = ["queued", "running", "handed_off", "failed", "stopped"] as const;
 export type AttemptState = (typeof ATTEMPT_STATES)[number];

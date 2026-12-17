@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { ProjectId, RepoId } from "./domain.js";
 import { applyDelta, PlanDelta, PlanRejected } from "./plan.js";
 import { setSetting } from "./config.js";
-import { addProject, addRepo, getUnitBySeq, listDeps, listGates, listUnits, openStore, transitionUnit, type Db } from "./store.js";
+import { readiness } from "./schedule.js";
+import { addGate, addProject, addRepo, cancelOpenGates, getUnitBySeq, listDeps, listGates, listUnits, openStore, transitionUnit, type Db } from "./store.js";
 
 let db: Db;
 const project = "p" as ProjectId;
@@ -47,6 +48,7 @@ describe("PlanDelta", () => {
       retry: [],
       cancel: [],
       gates: [],
+      scope: [],
       done: true,
       summary: "all merged",
     });
@@ -162,6 +164,21 @@ describe("applyDelta", () => {
     expect(() => applyDelta(db, project, delta({ retry: [{ unit: "U1", note: "x" }] }), null)).toThrow(/only stuck units can be retried/);
     transitionUnit(db, getUnitBySeq(db, project, 1).id, "building");
     expect(() => applyDelta(db, project, delta({ amend: [{ unit: "U1", goal: "x" }] }), null)).toThrow(/already started \(building\)/);
+  });
+
+  it("refuses to retry a stuck unit whose lead has a question open for the developer, and starts nothing on it either", () => {
+    applyDelta(db, project, delta({ add: [unit("a")] }), null);
+    const u = getUnitBySeq(db, project, 1);
+    transitionUnit(db, u.id, "stuck");
+    addGate(db, { projectId: project, unitId: u.id, kind: "lead", question: "narrow it?", options: [] });
+    expect(() => applyDelta(db, project, delta({ retry: [{ unit: "U1", note: "go on" }] }), null)).toThrow(/question open for the developer/);
+    expect(getUnitBySeq(db, project, 1).state).toBe("stuck");
+
+    cancelOpenGates(db, u.id, "all", "test");
+    transitionUnit(db, u.id, "waiting");
+    expect(readiness(db, project).ready.map((x) => x.seq)).toEqual([1]);
+    addGate(db, { projectId: project, unitId: u.id, kind: "lead", question: "narrow it?", options: [] });
+    expect(readiness(db, project)).toMatchObject({ ready: [], waiting: [{ reason: "waiting for your answer to the unit lead's question" }] });
   });
 
   it("rewires a unit that has not started by amending its after, and refuses a cycle", () => {

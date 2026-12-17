@@ -13,11 +13,14 @@ import { commitAll, git } from "./git.js";
 import type { HarnessAdapter } from "./harness/adapter.js";
 import { parseClaudeLine } from "./harness/claude.js";
 import { layout } from "./paths.js";
+import { proposeRescope } from "./scope.js";
 import { unitStory } from "./story.js";
 import {
   addEnvironment,
   addGate,
   addProject,
+  addUnitNote,
+  answerGate,
   addRepo,
   addUnit,
   getUnit,
@@ -142,6 +145,29 @@ describe("unitStory", () => {
     const now = unitStory(db, boot, getUnit(db, unit.id)).now;
     expect(now.headline).toBe("Approved, but held by an open question to you.");
     expect(now.detail).toContain("Its unit lead asks you: U1's unit lead asks: which Nexus?");
+  });
+
+  it("shows a withdrawn question, a planner retry and a narrowed scope on the timeline", () => {
+    const unit = addUnit(db, {
+      projectId: project,
+      type: "work",
+      repoId: "testbed" as RepoId,
+      goal: "g",
+      acceptance: ["one", "two"],
+      timeboxSeconds: 60,
+      maxAttempts: 3,
+    });
+    for (const to of ["building", "judging", "stuck"] as const) transitionUnit(db, unit.id, to);
+    addGate(db, { projectId: project, unitId: unit.id, kind: "lead", question: "narrow it?", options: [] });
+    addUnitNote(db, unit.id, "Planner: carry on");
+    transitionUnit(db, unit.id, "waiting", { by: "planner", drain: null });
+    transitionUnit(db, unit.id, "stuck");
+    const change = proposeRescope(db, getUnit(db, unit.id), { keep: [{ n: 1, text: null }], drop: [2], reason: "too big" });
+    answerGate(db, change.gateId!, "agree");
+    const said = unitStory(db, boot, getUnit(db, unit.id)).entries.map((e) => `${e.status?.text}: ${e.body}`);
+    expect(said).toContain("planner retried: Planner: carry on");
+    expect(said).toContain("question withdrawn: Your unit lead's question was withdrawn without an answer: the unit went waiting.");
+    expect(said).toContain("scope narrowed: You agreed. Dropped from this unit: 2. two.");
   });
 
   it("links the branch and the pull request in the line that says it opened one", () => {

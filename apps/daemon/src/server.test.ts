@@ -211,13 +211,13 @@ describe("daemon API", () => {
 
     const again = await post("/api/projects/orders/units/1/hold", {});
     expect(again.status).toBe(409);
-    expect(await again.json()).toEqual({ error: "U1 is already held" });
+    expect(await again.json()).toEqual({ error: "U1 is already paused" });
 
     const released = await post("/api/projects/orders/units/1/release", { note: "deployed" });
     expect(await released.json()).toMatchObject({
       heldAt: null,
       holdReason: null,
-      notes: ["Held by the developer: schema not deployed", "Released by the developer: deployed"],
+      notes: ["Paused by the developer: schema not deployed", "Resumed by the developer: deployed"],
     });
     expect((await post("/api/projects/orders/units/1/release", {})).status).toBe(409);
   });

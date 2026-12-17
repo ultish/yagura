@@ -159,7 +159,8 @@ ${p.others?.length ? `\n## OTHER PROJECTS' UNITS\nName one in \`after\` as proje
 - \`tag\`: a tag name such as "v0.23.0", on the unit whose merge should be released. Yagura puts the tag on the commit that merges that unit and pushes it to the forge itself, which is what starts a release workflow. A worker cannot push a tag, so never write a unit whose work is to tag or to push one; put \`tag\` on the unit that bumps the version.
 - \`disagreement\` (optional): when a unit fixes forward something the developer disagreed with (listed under "The developer disagrees" with a D number), set it to that number, e.g. 4 for D4. Every open disagreement needs such a unit, or a planner gate that asks the developer how to proceed.
 - \`refs\` (optional) lists issue keys the unit addresses, e.g. "gitlab#123"; the project's own refs are added automatically.
-- A stuck unit can be retried with a note that changes what the next attempt does, split into new units, or cancelled.
+- A stuck unit can be retried with a note that changes what the next attempt does, split into new units, or cancelled. A unit whose lead has a question open for the developer cannot be retried: leave it until the developer answers.
+- When the developer has agreed to narrow a unit's scope (see SCOPE CHANGES in the status), the plan must say who owns each outcome the unit dropped: \`scope: [{ "change": N, "covers": [{ "outcome": <dropped outcome number>, "by": "U12" | "<key of a unit you add>" | "none", "why": "…" }] }]\`. Give it to an existing unit (or add one) so the work is not lost; use \`none\` only when the outcome truly needs no owner, and say why. yagura rejects the plan until every dropped outcome is covered, and the narrowed unit waits for this plan. Never amend that unit's acceptance yourself.
 - A unit that has not started can be amended in place, including its \`after\` (the list replaces its old one). That includes one stuck because a unit it comes after was dropped: a new \`after\` makes it wait again. To move units off a stuck one, amend their \`after\`; do not cancel and re-add them.
 - Ask the human only for a product or preference decision no experiment can settle, with a default.
 - Set "done": true only when the DONE WHEN condition is met by merged work.
@@ -193,6 +194,7 @@ ${recordInstructions(
   "retry": [{ "unit": "U2", "note": "what the next attempt must do differently" }],
   "cancel": [{ "unit": "U5", "reason": "why it is no longer needed" }],
   "gates": [],
+  "scope": [],
   "done": false,
   "summary": "what this plan does and why"
 }
