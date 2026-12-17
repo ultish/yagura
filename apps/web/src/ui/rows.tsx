@@ -1,3 +1,4 @@
+import { useProjectName } from "../lib/project-names";
 import { DropButton } from "./DropButton";
 import { useId, useState, type ReactNode } from "react";
 import { api, useNow, type BellItem } from "../api";
@@ -164,10 +165,11 @@ export function DismissGate({ id, onDone }: { id: number | number[]; onDone?: ()
 const threadOf = (question: string) => /thread (\d+)/.exec(question)?.[1] ?? null;
 
 export function BellRow({ item, showProject }: { item: BellItem; showProject: boolean }) {
+  const projectName = useProjectName();
   const action = useAction();
   const now = useNow(30_000);
   const [retrying, setRetrying] = useState(false);
-  const where = (projectId: string, seq?: number) => (showProject ? `${projectId}${seq ? ` · U${seq}` : ""}` : seq ? `U${seq}` : "");
+  const where = (projectId: string, seq?: number) => (showProject ? `${projectName(projectId)}${seq ? ` · U${seq}` : ""}` : seq ? `U${seq}` : "");
   const answer = (id: number, a: string) => action.run(() => api(`/api/gates/${id}/answer`, { body: { answer: a } }));
   const error = action.error ? (
     <span className="s-bell" style={{ fontSize: 13 }}>
@@ -243,7 +245,7 @@ export function BellRow({ item, showProject }: { item: BellItem; showProject: bo
   const seq = item.unit ? (
     <Link to={`/p/${item.projectId}/u/${item.unit.seq}`}>{where(item.projectId, item.unit.seq)}</Link>
   ) : (
-    <Link to={`/p/${item.projectId}`}>{showProject ? item.projectId : "project"}</Link>
+    <Link to={`/p/${item.projectId}`}>{showProject ? projectName(item.projectId) : "project"}</Link>
   );
   const thread = g.kind === "report" ? threadOf(g.question) : null;
   const unanswered = ifUnanswered(g, now);

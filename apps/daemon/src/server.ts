@@ -162,6 +162,8 @@ import {
   setProjectRefs,
   setProjectStanding,
   setProjectEnvironment,
+  checkProjectName,
+  renameProject,
   setMergePolicy,
   setValue,
   artifactContentType,
@@ -815,10 +817,11 @@ export function createApp(opts: ServerOptions): Hono {
     }
     return c.json({ repo: getRepo(db, id) });
   });
-  // The project's own choices that are not tunable settings: how it merges, where it runs, whether it ever closes, and the issues it answers.
+  // The project's own choices that are not tunable settings: its name, how it merges, where it runs, whether it ever closes, and the issues it answers.
   app.post("/api/projects/:id/options", async (c) => {
     const id = c.req.param("id") as ProjectId;
     const b = (await c.req.json()) as {
+      name?: unknown;
       merge?: string;
       environmentId?: string | null;
       standing?: boolean;
@@ -828,7 +831,9 @@ export function createApp(opts: ServerOptions): Hono {
     getProject(db, id);
     if (b.merge !== undefined && b.merge !== "auto" && b.merge !== "human") return c.json({ error: "merge must be auto or human" }, 400);
     try {
+      const name = b.name === undefined ? undefined : checkProjectName(b.name);
       await changeTargets(db, id, b.targets ?? {});
+      if (name !== undefined) renameProject(db, id, name);
       if (b.merge !== undefined) setMergePolicy(db, id, b.merge);
       if (b.environmentId !== undefined) setProjectEnvironment(db, id, (b.environmentId || null) as EnvironmentId | null);
       if (b.standing !== undefined) setProjectStanding(db, id, b.standing);

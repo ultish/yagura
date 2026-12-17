@@ -1,3 +1,4 @@
+import { useProjectName } from "../lib/project-names";
 import { useMemo } from "react";
 import type { DoctorRun as Run } from "@yagura/core";
 import { api, useApi, useNow } from "../api";
@@ -37,6 +38,7 @@ export function DoctorReportList({ report }: { report: NonNullable<Run["report"]
 
 // One doctor run: why it was woken, what it reported, and every step of its session.
 export function DoctorRun({ id }: { id: number }) {
+  const projectName = useProjectName();
   const { data: run, error, reload } = useApi<Run>(`/api/doctor-runs/${id}`);
   const live = run?.state === "running";
   const lines = useLog(run ? `/api/doctor-runs/${id}` : null, !!live);
@@ -87,7 +89,7 @@ export function DoctorRun({ id }: { id: number }) {
           <div>
             <dt>Set up by</dt>
             <dd>
-              <Link to={`/p/${run.projectId}`}>{run.projectId}</Link>
+              <Link to={`/p/${run.projectId}`}>{projectName(run.projectId)}</Link>
             </dd>
           </div>
         )}

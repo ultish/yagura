@@ -1,3 +1,4 @@
+import { useRefName } from "../lib/project-names";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, navigate, usePath, useQuery } from "../api";
 import { groupHits, highlight, type FindResult } from "../lib/search";
@@ -11,6 +12,7 @@ const PER_KIND = 3;
 
 // Results drop down while the box has focus; a result opens its page, "all results" opens the results page.
 export function SearchBox() {
+  const refName = useRefName();
   const path = usePath();
   const urlQ = useQuery().get("q") ?? "";
   const [q, setQ] = useState(path === "/search" ? urlQ : "");
@@ -117,7 +119,7 @@ export function SearchBox() {
                     onMouseEnter={() => setSel(i)}
                     onClick={() => setOpen(false)}
                   >
-                    <span className="search-ref mono">{h.ref}</span>
+                    <span className="search-ref mono">{h.kind === "repo" ? h.ref : refName(h.ref)}</span>
                     <span className="search-text">
                       <Marked text={h.kind === "handoff" || h.kind === "message" || h.kind === "review" ? h.text : h.title} query={q} />
                     </span>

@@ -1,5 +1,6 @@
 import { Menu, Search as SearchIcon } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ProjectNames } from "./lib/project-names";
 import { LiveContext, useApi, useLiveVersion, useNeedsToken, usePath, type BellItem } from "./api";
 import { Agent, AgentByNo, UnitAgent } from "./pages/Agent";
 import { Prompts } from "./pages/Prompts";
@@ -318,8 +319,10 @@ export function App() {
   if (useNeedsToken()) return <TokenGate />;
   return (
     <LiveContext.Provider value={live}>
-      <Header />
-      <Routes />
+      <ProjectNames>
+        <Header />
+        <Routes />
+      </ProjectNames>
     </LiveContext.Provider>
   );
 }

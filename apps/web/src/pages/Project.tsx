@@ -1,3 +1,5 @@
+import { ProjectTitle } from "../ui/ProjectTitle";
+import { useProjectName } from "../lib/project-names";
 import { answerLabels, answerMeans, numberedAnswers } from "../lib/gates";
 import { Fragment, useState } from "react";
 import { api, useApi, useNow, type ProjectDetail, type UnitView } from "../api";
@@ -254,6 +256,7 @@ function Conversations({ threads }: { threads: number[] }) {
 }
 
 export function Project({ id }: { id: string }) {
+  const projectName = useProjectName();
   const now = useNow(1000);
   const { data: d, error, reload } = useApi<ProjectDetail>(`/api/projects/${id}`);
   const action = useAction();
@@ -286,7 +289,7 @@ export function Project({ id }: { id: string }) {
     `${d.maxInFlight} agent slots`,
     spend(d.costUsd, d.budgetUsd),
     ...p.refs,
-    p.after.length ? `after ${p.after.join(", ")}` : "",
+    p.after.length ? `after ${p.after.map(projectName).join(", ")}` : "",
     p.state !== "active" ? p.state : "",
   ].filter(Boolean);
   return (
@@ -316,9 +319,7 @@ export function Project({ id }: { id: string }) {
           </a>
         </div>
         <div style={{ display: "flex", alignItems: "flex-end", gap: 20, flexWrap: "wrap" }}>
-          <h1 className="serif" style={{ margin: 0, fontSize: 42, fontWeight: 600 }}>
-            {p.id}
-          </h1>
+          <ProjectTitle key={p.id} project={p} onSaved={reload} />
           <div style={{ marginLeft: "auto", display: "flex", gap: 10 }}>
             {p.andonReason ? (
               <button
@@ -389,7 +390,7 @@ export function Project({ id }: { id: string }) {
             {d.planning
               ? "The project lead is thinking about the first units."
               : p.state === "framing"
-                ? `Dark until ${p.after.join(", ")} closes.`
+                ? `Dark until ${p.after.map(projectName).join(", ")} closes.`
                 : "No units yet."}
           </div>
         )}

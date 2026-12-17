@@ -47,10 +47,10 @@ export function waitingReason(d: ProjectDetail, u: UnitView): string | null {
 }
 
 // A unit of another project has no row here to draw a line to, so it is named under the unit that comes after it.
-export function elsewhereAfter(d: ProjectDetail, u: UnitView): string | null {
+export function elsewhereAfter(d: ProjectDetail, u: UnitView, refName: (ref: string) => string = (ref) => ref): string | null {
   const named = (d.elsewhere ?? [])
     .filter((e) => e.unitId === u.id)
-    .map((e) => (e.state === "merged" || e.state === "dropped" ? `${e.name} (${e.state})` : e.name));
+    .map((e) => (e.state === "merged" || e.state === "dropped" ? `${refName(e.name)} (${e.state})` : refName(e.name)));
   return named.length ? `after ${named.join(", ")}` : null;
 }
 

@@ -31,7 +31,7 @@ export function CloseProject({ d, onDone }: { d: ProjectDetail; onDone: () => vo
       </button>
       <ConfirmDialog
         open={asking}
-        title={`Close ${p.id}?`}
+        title={`Close ${p.name}?`}
         confirmLabel="Close project"
         busy={action.busy}
         error={action.error}

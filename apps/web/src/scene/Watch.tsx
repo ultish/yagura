@@ -31,7 +31,7 @@ const label = { fontFamily: "JetBrains Mono, monospace", fontSize: 11.5 } as con
 export function Watch({ projects, now }: { projects: ProjectSummary[]; now: number }) {
   const { towers, quiet, arcs } = layoutScene(projects, now);
   const aria = towers.length
-    ? `Projects as fire-watch towers: ${towers.map((t) => `${t.s.project.id}, ${t.sub}`).join("; ")}`
+    ? `Projects as fire-watch towers: ${towers.map((t) => `${t.s.project.name}, ${t.sub}`).join("; ")}`
     : "No projects yet: an empty ridge";
   return (
     <svg viewBox="0 0 1440 286" role="img" aria-label={aria} style={{ display: "block", width: "100%", height: "auto", maxHeight: 320, overflow: "visible" }}>
@@ -86,7 +86,7 @@ export function Watch({ projects, now }: { projects: ProjectSummary[]; now: numb
         // Clamped to the tower's share of the scene, so a packed row's click areas never cover a neighbour's.
         const hitWidth = Math.min(100 * t.scale, 1440 / towers.length);
         return (
-          <Link key={t.s.project.id} to={`/p/${t.s.project.id}`} tabIndex={0} aria-label={`${t.s.project.id}: ${t.sub}`} style={{ cursor: "pointer" }}>
+          <Link key={t.s.project.id} to={`/p/${t.s.project.id}`} tabIndex={0} aria-label={`${t.s.project.name}: ${t.sub}`} style={{ cursor: "pointer" }}>
             <rect x={t.x - hitWidth / 2} y={t.y - 262 * t.scale} width={hitWidth} height={262 * t.scale + 44} fill="transparent" />
             <Tower x={t.x} y={t.y} scale={t.scale} slots={t.s.maxInFlight} lit={t.s.running} ringing={t.ringing} planner={t.s.planning} dim={t.dim} />
             <text
@@ -95,7 +95,7 @@ export function Watch({ projects, now }: { projects: ProjectSummary[]; now: numb
               textAnchor="middle"
               style={{ fill: t.dim ? "var(--label-dim)" : "var(--text)", fontFamily: "Shippori Mincho, serif", fontSize: t.dim ? 15 : 18, fontWeight: 600 }}
             >
-              {t.s.project.id}
+              {t.s.project.name}
             </text>
             <text
               x={t.x}
@@ -175,7 +175,7 @@ export function WatchStrip({ projects, now }: { projects: ProjectSummary[]; now:
               ))}
             </span>
             <span className="serif" style={{ fontSize: 14, fontWeight: 600 }}>
-              {t.s.project.id}
+              {t.s.project.name}
             </span>
           </Link>
         );

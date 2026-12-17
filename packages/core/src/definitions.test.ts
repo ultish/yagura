@@ -11,7 +11,7 @@ import { commitAll, git } from "./git.js";
 import { layout } from "./paths.js";
 import { getSpec, writeSpec } from "./spec.js";
 import { RouteNeeded } from "./route.js";
-import { addProject, getProject, getRepo, listProjects, openStore, projectRepos, type Db } from "./store.js";
+import { addProject, getProject, getRepo, listProjects, openStore, projectRepos, renameProject, type Db } from "./store.js";
 
 const author = { name: "yagura", email: "yagura@localhost" };
 let root: string;
@@ -58,6 +58,14 @@ async function seeded() {
 }
 
 describe("export and import of settings, repos and projects", () => {
+  it("keeps a renamed project's name through export and import", async () => {
+    const { src } = await seeded();
+    renameProject(src.db, "web" as ProjectId, "Public site");
+    const dst = home("dst-renamed");
+    await importDefinitions(dst, exportDefinitions(src.db));
+    expect(getProject(dst.db, "web" as ProjectId)).toMatchObject({ id: "web", name: "Public site" });
+  });
+
   it("exports the three parts and nothing about history", async () => {
     const { src, url } = await seeded();
     const doc = parseYaml(exportDefinitions(src.db)) as Record<string, any>;
