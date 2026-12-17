@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RunContext } from "./agent.js";
 import { setSetting, type Bootstrap } from "./config.js";
 import { recordDisagreement } from "./disagreements.js";
+import { Engine } from "./engine.js";
 import type { ProjectId, RepoId, UnitId } from "./domain.js";
 import { saveMergeRequest } from "./forge.js";
 import { commitAll, git } from "./git.js";
@@ -16,6 +17,7 @@ import { askLead, pendingWake, runLeadRound, type LeadTrigger } from "./lead.js"
 import { addDeveloperNote, notesForBrief, unreadNotes } from "./notes.js";
 import { layout } from "./paths.js";
 import { getRecord } from "./records.js";
+import { unitStory } from "./story.js";
 import {
   addProject,
   addRepo,
@@ -28,6 +30,7 @@ import {
   listGates,
   openStore,
   recordEvent,
+  setProjectState,
   setRepoForge,
   transitionUnit,
   type Db,
@@ -337,5 +340,93 @@ describe("the unit lead", () => {
     const fine = unit();
     for (const to of ["building", "judging", "ready"] as const) transitionUnit(db, fine, to);
     expect(pendingWake(db, getUnit(db, fine))).toBeNull();
+  });
+
+  it("writes its brief with an earlier decision that was stored without replies", async () => {
+    process.env.FAKE_LEAD = "reply";
+    const id = stuck(["building"], { reason: "stuck", trigger: "worker-stuck" });
+    const old = createAttempt(db, id, "claude", null);
+    db.prepare("UPDATE attempts SET role = 'lead', state = 'handed_off', started_at = ? WHERE id = ?").run("2000-01-01T00:00:00.000Z", old.id);
+    db.prepare("INSERT INTO agent_records (attempt_id, kind, key, data_json, created_at) VALUES (?, 'decision', '', ?, 't')").run(
+      old.id,
+      JSON.stringify({ action: "resume", reason: "the old reason", note: "the old note", question: null, reply: null }),
+    );
+    askLead(db, getUnit(db, id), "look again");
+    await runLeadRound(ctx, id, pendingWake(db, getUnit(db, id))!);
+    const lead = listAttempts(db, id).at(-1)!;
+    expect(readFileSync(layout(ctx.boot).brief(project, getUnit(db, id).seq, lead.n), "utf8")).toContain(
+      "Decision: resume: the old reason (note: the old note)",
+    );
+    expect(decided(id)).toBe("reply");
+  });
+
+  const leadsOf = (id: UnitId) => listAttempts(db, id).filter((a) => a.role === "lead");
+  async function passes(engine: Engine, n = 5): Promise<void> {
+    for (let i = 0; i < n; i++) {
+      await engine.tick();
+      while (engine.busy) await new Promise((r) => setTimeout(r, 10));
+    }
+  }
+
+  const breakages: { name: string; error: RegExp; path: ("building" | "judging" | "ready")[]; break: (id: UnitId) => () => void }[] = [
+    {
+      name: "its harness has no adapter",
+      error: /no adapter for harness missing-harness/,
+      path: ["building"],
+      break: () => {
+        setSetting(db, "project", project, "role.lead.harness", "missing-harness");
+        return () => setSetting(db, "project", project, "role.lead.harness", "claude");
+      },
+    },
+    {
+      name: "its brief cannot be written",
+      error: /EISDIR/,
+      path: ["building"],
+      break: (id) => {
+        const briefs = [1, 2, 3, 4, 5, 6, 7].map((n) => layout(ctx.boot).brief(project, getUnit(db, id).seq, n));
+        for (const b of briefs) mkdirSync(b, { recursive: true });
+        return () => briefs.forEach((b) => rmSync(b, { recursive: true }));
+      },
+    },
+  ];
+
+  for (const b of breakages)
+    it(`is woken once for a developer note when ${b.name}, shows why on the unit, and is woken again by a new note`, async () => {
+      process.env.FAKE_LEAD = "reply";
+      const id = stuck(b.path, { reason: "engine error: boom", trigger: "engine" });
+      const repair = b.break(id);
+      askLead(db, getUnit(db, id), "try the other approach");
+      setProjectState(db, project, "active");
+      const engine = new Engine(ctx, { projectId: project });
+      await passes(engine);
+      expect(leadsOf(id).map((a) => a.state)).toEqual(["failed"]);
+      const errors = db.prepare("SELECT data_json FROM events WHERE unit_id = ? AND type = 'engine.error'").all(id) as { data_json: string }[];
+      expect(errors.map((e) => e.data_json)).toEqual([expect.stringMatching(b.error)]);
+      const shown = unitStory(db, ctx.boot, getUnit(db, id)).entries.filter((e) => b.error.test(e.body ?? ""));
+      expect(shown.map((e) => e.status)).toEqual([{ text: "unit lead failed", tone: "bell" }]);
+
+      repair();
+      addDeveloperNote(db, getUnit(db, id), "it is fixed now", () => true);
+      await passes(engine, 1);
+      expect(leadsOf(id).map((a) => a.state)).toEqual(["failed", "handed_off"]);
+    });
+
+  it("does not start again for comments or late notes on a ready unit after a round that threw, until there is a new one, nor count that round against the limit", async () => {
+    process.env.FAKE_LEAD = "reply";
+    const id = unit();
+    for (const to of ["building", "judging", "ready"] as const) transitionUnit(db, id, to);
+    const comment = (body: string) =>
+      recordEvent(db, "pr.comment", { projectId: project, unitId: id }, { thread: "IC_1", kind: "comment", author: "ultish", path: null, line: null, body });
+    comment("first");
+    addDeveloperNote(db, getUnit(db, id), "late note", () => true);
+    db.prepare("DELETE FROM events WHERE type = 'lead.wake'").run();
+    setSetting(db, "project", project, "lead.max_decisions_per_unit", 1);
+    const broken: RunContext = { ...ctx, adapters: {} };
+    await expect(runLeadRound(broken, id, pendingWake(db, getUnit(db, id))!)).rejects.toThrow(/no adapter/);
+    db.prepare("UPDATE attempts SET state = 'failed' WHERE unit_id = ?").run(id);
+    expect(pendingWake(db, getUnit(db, id))).toBeNull();
+    await new Promise((r) => setTimeout(r, 5));
+    comment("second");
+    expect(pendingWake(db, getUnit(db, id))!.detail).toMatch(/late note[\s\S]*first[\s\S]*second/);
   });
 });

@@ -12,6 +12,7 @@ import {
   type Role,
 } from "./domain.js";
 import { applyDelta, PlanDelta, PlanRejected } from "./plan.js";
+import { readStored } from "./read-stored.js";
 import { getAttempt, getUnit, now, recordEvent, type Db } from "./store.js";
 
 // What an agent records through its yagura commands. Each command's input is one of these schemas, checked when the agent
@@ -109,7 +110,7 @@ export function listRecords<K extends LiveRecordKind>(db: Db, attemptId: Attempt
       key: string;
       data_json: string;
     }[]
-  ).map((r) => ({ key: r.key, data: JSON.parse(r.data_json) as RecordData<K> }));
+  ).map((r) => ({ key: r.key, data: readStored(RECORD_SCHEMAS[kind], JSON.parse(r.data_json)) as RecordData<K> }));
 }
 
 export const getRecord = <K extends LiveRecordKind>(db: Db, attemptId: AttemptId, kind: K, key = ""): RecordData<K> | null =>

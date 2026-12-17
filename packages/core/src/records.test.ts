@@ -7,7 +7,8 @@ import { attemptRecorder } from "./agent.js";
 import { RECORD_KINDS, type ProjectId, type RepoId, type Role, type Unit } from "./domain.js";
 import { layout } from "./paths.js";
 import { recordCli } from "./record-cli.js";
-import { describeRecords, missingRecords, recordedHandoff } from "./records.js";
+import { describeRecords, getRecord, missingRecords, recordedHandoff, type LiveRecordKind } from "./records.js";
+import { latestDelta } from "./planner.js";
 import { addProject, addRepo, addUnit, createAttempt, openStore, type Db } from "./store.js";
 
 let home: string;
@@ -41,6 +42,65 @@ beforeEach(() => {
 });
 
 describe("agent records", () => {
+  const stored = (kind: LiveRecordKind, data: object) => {
+    const s = session(unitOf("work"), "worker");
+    db.prepare("INSERT INTO agent_records (attempt_id, kind, key, data_json, created_at) VALUES (?, ?, '', ?, 't')").run(
+      s.attempt.id,
+      kind,
+      JSON.stringify(data),
+    );
+    return s.attempt.id;
+  };
+  const oldPlan = { add: [{ key: "a", repo: "r", title: "t", goal: "g", acceptance: ["x"] }] };
+  const readPlan = {
+    add: [{ key: "a", repo: "r", title: "t", goal: "g", acceptance: ["x"], context: [], after: [], refs: [], playbook: "feature", scaffold: false }],
+    amend: [],
+    retry: [],
+    cancel: [],
+    gates: [],
+    done: false,
+    summary: "",
+  };
+
+  it("reads a stored record of each kind with the defaults of the fields it was stored without", () => {
+    expect(getRecord(db, stored("handoff", { status: "done" }), "handoff")).toEqual({
+      status: "done",
+      reason: null,
+      did: [],
+      evidence: [],
+      decisions: [],
+      notes: [],
+      followUps: [],
+    });
+    expect(getRecord(db, stored("judge", { verdict: "approve" }), "judge")).toEqual({
+      verdict: "approve",
+      runs: [],
+      findings: [],
+      stalePages: [],
+      question: null,
+    });
+    expect(getRecord(db, stored("decision", { action: "replan", reason: "r" }), "decision")).toEqual({
+      action: "replan",
+      reason: "r",
+      note: null,
+      question: null,
+      reply: null,
+      replies: [],
+    });
+    expect(getRecord(db, stored("plan", oldPlan), "plan")).toEqual(readPlan);
+  });
+
+  it("reads an old record that today's write-time checks refuse, keeping what it holds", () => {
+    const attempt = stored("decision", { action: "reply", reason: "", note: "n", manager: true });
+    expect(getRecord(db, attempt, "decision")).toEqual({ action: "reply", reason: "", note: "n", manager: true, question: null, reply: null, replies: [] });
+    expect(describeRecords(db, attempt)).toBe("Decision: reply:  (note: n)");
+  });
+
+  it("reads an applied plan stored without newer fields with their defaults", () => {
+    db.prepare("INSERT INTO drains (project_id, delta_json, applied, started_at) VALUES (?, ?, 1, 't')").run(project, JSON.stringify(oldPlan));
+    expect(latestDelta(db, project)).toEqual(readPlan);
+  });
+
   it("guards the record kinds with the same CHECK list the TS enum has", () => {
     const s = session(unitOf("work"), "worker");
     const insert = db.prepare("INSERT INTO agent_records (attempt_id, kind, key, data_json, created_at) VALUES (?, ?, ?, '{}', 't')");

@@ -376,7 +376,13 @@ export function unitStory(db: Db, _boot: Bootstrap, unit: Unit): UnitStory {
   const base = unit.repoId ? unitBase(db, unit) : unit.base;
   for (const e of events) {
     const to = e.data.to as UnitState | undefined;
-    if (e.type === "pr.opened")
+    if (e.type === "lead.failed") {
+      const error = String(e.data.error);
+      entries.push({
+        ...yagura(e, "yagura", { text: "unit lead failed", tone: "bell" }, `The unit lead could not run: ${error.split("\n")[0]}`),
+        ...(error.includes("\n") ? { detail: error } : {}),
+      });
+    } else if (e.type === "pr.opened")
       entries.push(
         yagura(
           e,
