@@ -69,8 +69,20 @@ const eventsSince = (db: Db, unitId: UnitId, type: string, since: string) =>
     }[]
   ).map((r) => JSON.parse(r.data_json) as Record<string, unknown>);
 
+// Attempts whose round threw. What woke one was never answered, but must not start it again by itself.
+const threwAttempts = (db: Db, unitId: UnitId) =>
+  new Set(
+    (db.prepare("SELECT attempt_id FROM events WHERE unit_id = ? AND type = 'lead.failed'").all(unitId) as { attempt_id: number }[]).map((r) => r.attempt_id),
+  );
+
+// The rounds that count against the unit's decision limit: one that threw cost no decision.
+function roundsSpent(db: Db, unitId: UnitId): number {
+  const threw = threwAttempts(db, unitId);
+  return leadAttempts(db, unitId).filter((a) => !threw.has(a.id)).length;
+}
+
 // Pull request comments that no unit lead has both been given and decided on.
-function unreadComments(db: Db, unitId: UnitId): { id: number; data: Record<string, unknown> }[] {
+function unreadComments(db: Db, unitId: UnitId): { id: number; ts: string; data: Record<string, unknown> }[] {
   const leads = new Map(leadAttempts(db, unitId).map((a) => [a.id as number, a]));
   const woken = db.prepare("SELECT attempt_id, data_json FROM events WHERE unit_id = ? AND type = 'lead.woken'").all(unitId) as {
     attempt_id: number;
@@ -87,11 +99,14 @@ function unreadComments(db: Db, unitId: UnitId): { id: number; data: Record<stri
     else if (attempt.state === "handed_off") through = Math.max(through, given);
   }
   return (
-    db.prepare("SELECT id, data_json FROM events WHERE unit_id = ? AND type = 'pr.comment' AND id > ? AND ts > ? ORDER BY id").all(unitId, through, before) as {
+    db
+      .prepare("SELECT id, ts, data_json FROM events WHERE unit_id = ? AND type = 'pr.comment' AND id > ? AND ts > ? ORDER BY id")
+      .all(unitId, through, before) as {
       id: number;
+      ts: string;
       data_json: string;
     }[]
-  ).map((r) => ({ id: r.id, data: JSON.parse(r.data_json) as Record<string, unknown> }));
+  ).map((r) => ({ id: r.id, ts: r.ts, data: JSON.parse(r.data_json) as Record<string, unknown> }));
 }
 
 const quoteComment = ({ id, data: c }: { id: number; data: Record<string, unknown> }) =>
@@ -105,23 +120,28 @@ const questionOpen = (db: Db, unit: Unit) => listGates(db, unit.projectId, "open
 // Why the unit's lead must decide now, read from what yagura recorded since its last wake; null when nothing new needs it.
 // Every wake carries the comments still unread, so one that arrived while the lead could not be woken is not passed over.
 export function pendingWake(db: Db, unit: Unit): LeadWake | null {
-  const last = leadAttempts(db, unit.id).at(-1);
+  const leads = leadAttempts(db, unit.id);
+  const last = leads.at(-1);
   if (last && (last.state === "running" || last.state === "queued")) return null;
+  const threw = threwAttempts(db, unit.id);
+  // After a round that threw, only something newer than it wakes the lead, and the wake carries what that round did not answer.
+  const failedAt = last && threw.has(last.id) ? (last.startedAt ?? "") : "";
+  const answered = leads.filter((a) => !threw.has(a.id)).at(-1)?.startedAt ?? "";
   const comments = unreadComments(db, unit.id);
   const quoted = comments.map(quoteComment).join("\n\n");
   const through = comments.at(-1)?.id;
-  const reason = wakeReason(db, unit, last?.startedAt ?? "");
-  if (reason) {
-    if (!comments.length) return reason;
-    return { ...reason, detail: `${reason.detail}\n\nComments on the pull request that no unit lead has answered:\n\n${quoted}`, through };
-  }
-  if (unit.state !== "ready" || !comments.length) return null;
-  if (leadAttempts(db, unit.id).length >= decisionLimit(db, unit) || questionOpen(db, unit)) return null;
-  return { trigger: "comment", detail: quoted, through };
+  const news = wakeReason(db, unit, last?.startedAt ?? "", failedAt);
+  const newComment =
+    unit.state === "ready" && comments.some((c) => c.ts > failedAt) && roundsSpent(db, unit.id) < decisionLimit(db, unit) && !questionOpen(db, unit);
+  if (!news && !newComment) return null;
+  const reason = failedAt ? (wakeReason(db, unit, answered) ?? news) : news;
+  if (!reason) return { trigger: "comment", detail: quoted, through };
+  if (!comments.length) return reason;
+  return { ...reason, detail: `${reason.detail}\n\nComments on the pull request that no unit lead has answered:\n\n${quoted}`, through };
 }
 
 // What other than a comment wakes the lead.
-function wakeReason(db: Db, unit: Unit, since: string): LeadWake | null {
+function wakeReason(db: Db, unit: Unit, since: string, notesAfter = ""): LeadWake | null {
   const notes = eventsSince(db, unit.id, "lead.wake", since).map((d) => String(d.note));
   const answers = eventsSince(db, unit.id, "gate.answered", since)
     .filter((d) => d.kind === "lead")
@@ -132,13 +152,14 @@ function wakeReason(db: Db, unit: Unit, since: string): LeadWake | null {
       .map(() => "The developer dismissed your question without answering it. Decide without it."),
   );
   const unread = unit.state === "ready" ? unreadNotes(db, unit) : [];
-  if ((notes.length || answers.length || unread.length) && (unit.state === "stuck" || unit.state === "ready")) {
+  const newNotes = unread.filter((n) => n.createdAt > notesAfter);
+  if ((notes.length || answers.length || newNotes.length) && (unit.state === "stuck" || unit.state === "ready")) {
     const late = unread
       .filter((n) => !notes.includes(n.body))
       .map((n) => `The developer added a note after the judge approved this head: ${n.body}\nRead it and decide whether the work stands.`);
     return { trigger: "developer", detail: [...answers, ...notes, ...late].join("\n") };
   }
-  if (leadAttempts(db, unit.id).length >= decisionLimit(db, unit) || questionOpen(db, unit) || unit.state !== "stuck") return null;
+  if (roundsSpent(db, unit.id) >= decisionLimit(db, unit) || questionOpen(db, unit) || unit.state !== "stuck") return null;
   const moved = lastTransition(db, unit.id);
   // yagura's own errors go to the developer: no decision of the lead's can fix them.
   if (!moved || moved.ts <= since || moved.data.trigger === "engine") return null;
@@ -153,7 +174,7 @@ function wakeReason(db: Db, unit: Unit, since: string): LeadWake | null {
 // Tells the pull request, once per limit, that its unread comments will not wake the lead because its decisions ran out.
 export async function noteDecisionLimit(db: Db, unit: Unit, forge: ForgeAdapter, number: number): Promise<void> {
   const max = decisionLimit(db, unit);
-  if (!unreadComments(db, unit.id).length || leadAttempts(db, unit.id).length < max || questionOpen(db, unit)) return;
+  if (!unreadComments(db, unit.id).length || roundsSpent(db, unit.id) < max || questionOpen(db, unit)) return;
   const noted = db.prepare("SELECT 1 FROM events WHERE unit_id = ? AND type = 'lead.limit_noted' AND json_extract(data_json, '$.limit') = ?").get(unit.id, max);
   if (noted) return;
   const key = `lead-limit-${unit.id}-${max}`;
@@ -280,8 +301,28 @@ ${standing.trim() || "(none)"}
 
 // One wake of the unit's lead: a session that records one decision, then yagura acts on it.
 export async function runLeadRound(ctx: RunContext, unitId: UnitId, wake: LeadWake): Promise<void> {
-  const { db, boot } = ctx;
+  const { db } = ctx;
   const unit = getUnit(db, unitId);
+  const sctx = { projectId: unit.projectId, repoId: unit.repoId ?? undefined };
+  const attempt = createAttempt(db, unit.id, resolveSetting(db, "role.lead.harness", sctx).value, resolveSetting(db, "role.lead.model", sctx).value);
+  // Set before anything can throw: `pendingWake` reads it to tell what this round was woken for.
+  updateAttempt(db, attempt.id, { role: "lead", state: "running", startedAt: now(), branch: unit.branch });
+  try {
+    await leadRound(ctx, unit, attempt, wake);
+  } catch (e) {
+    if (!isDropped(db, unit.id) && !isHeld(db, unit.id) && getAttempt(db, attempt.id).state === "running")
+      recordEvent(
+        db,
+        "lead.failed",
+        { projectId: unit.projectId, unitId: unit.id, attemptId: attempt.id },
+        { error: e instanceof Error ? e.message : String(e) },
+      );
+    throw e;
+  }
+}
+
+async function leadRound(ctx: RunContext, unit: Unit, attempt: Attempt, wake: LeadWake): Promise<void> {
+  const { db, boot } = ctx;
   const project = getProject(db, unit.projectId);
   const sctx = { projectId: project.id, repoId: unit.repoId ?? undefined };
   const setting = <K extends Parameters<typeof resolveSetting>[1]>(k: K) => resolveSetting(db, k, sctx).value;
@@ -289,7 +330,6 @@ export async function runLeadRound(ctx: RunContext, unitId: UnitId, wake: LeadWa
   const adapter = ctx.adapters[harnessId];
   if (!adapter) throw new Error(`no adapter for harness ${harnessId}`);
   const paths = layout(boot);
-  const attempt = createAttempt(db, unit.id, harnessId, setting("role.lead.model"));
   const brief = renderLeadBrief(
     db,
     unit,
@@ -299,7 +339,6 @@ export async function runLeadRound(ctx: RunContext, unitId: UnitId, wake: LeadWa
     briefStanding(db, project.id, "lead", attempt.id),
   );
   write(paths.brief(project.id, unit.seq, attempt.n), brief);
-  updateAttempt(db, attempt.id, { state: "running", startedAt: now(), branch: unit.branch });
   recordEvent(db, "lead.woken", { projectId: project.id, unitId: unit.id, attemptId: attempt.id }, { trigger: wake.trigger, through: wake.through ?? 0 });
   const cwd = paths.project(project.id);
   mkdirSync(cwd, { recursive: true });

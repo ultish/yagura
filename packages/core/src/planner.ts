@@ -9,7 +9,7 @@ import { resolveSetting } from "./config.js";
 import type { ProjectId } from "./domain.js";
 import { addDetachedWorktree, ensureMirror, removeWorktree, remoteBranch } from "./git.js";
 import { layout } from "./paths.js";
-import { applyDelta, PlanRejected, WORK_PLAYBOOKS, type PlanDelta } from "./plan.js";
+import { applyDelta, PlanRejected, WORK_PLAYBOOKS, PlanDelta } from "./plan.js";
 import { generateStatus, otherProjectsUnits } from "./status.js";
 import {
   addUnit,
@@ -28,6 +28,7 @@ import {
   type Db,
 } from "./store.js";
 import { ensureRecorded, sessionReport } from "./finish.js";
+import { readStored } from "./read-stored.js";
 import { getRecord } from "./records.js";
 
 export interface PlanResult {
@@ -47,7 +48,7 @@ export function lastDrainEventId(db: Db, projectId: ProjectId): number {
 export function latestDelta(db: Db, projectId: ProjectId): PlanDelta | null {
   const row = db.prepare("SELECT delta_json FROM drains WHERE project_id = ? AND applied = 1 ORDER BY id DESC LIMIT 1").get(projectId) as
     { delta_json: string } | undefined;
-  return row ? (JSON.parse(row.delta_json) as PlanDelta) : null;
+  return row ? readStored(PlanDelta, JSON.parse(row.delta_json)) : null;
 }
 
 function consecutiveRejections(db: Db, projectId: ProjectId): number {

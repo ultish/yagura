@@ -5,8 +5,9 @@ import { actionsFor, environmentSection } from "./actions.js";
 import { inCheckout } from "./actionrun.js";
 import { runAgentSession, write, type RunContext, type SessionRecorder } from "./agent.js";
 import { loadBootstrap, resolveSetting } from "./config.js";
-import type { DoctorReport, DoctorRun, DoctorTrigger, EnvironmentId, IsoTime, ProjectId, RepoId } from "./domain.js";
+import type { DoctorRun, DoctorTrigger, EnvironmentId, IsoTime, ProjectId, RepoId } from "./domain.js";
 import { listValues } from "./envvalues.js";
+import { readStored } from "./read-stored.js";
 import { layout } from "./paths.js";
 import { promptPlugin, standingFor } from "./prompts.js";
 import { missingSkills } from "./skills.js";
@@ -38,7 +39,7 @@ const toRun = (r: Record<string, unknown>): DoctorRun => ({
   harness: r.harness as string,
   contextPeak: r.context_peak as number,
   costUsd: r.cost_usd as number,
-  report: r.report_json ? (JSON.parse(r.report_json as string) as DoctorReport) : null,
+  report: r.report_json ? readStored(DoctorReportSchema, JSON.parse(r.report_json as string)) : null,
   logPath: r.log_path as string,
   startedAt: r.started_at as IsoTime,
   endedAt: (r.ended_at as IsoTime | null) ?? null,
