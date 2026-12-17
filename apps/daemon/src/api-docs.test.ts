@@ -120,8 +120,20 @@ async function schemaErrors(xml: string): Promise<string[]> {
   return result.errors.map((e) => e.message);
 }
 
-interface Node {
-  [key: string]: any;
+interface WadlNode {
+  id?: string;
+  href?: string;
+  path?: string;
+  name?: string;
+  style?: string;
+  mediaType?: string;
+  status?: string;
+  param?: WadlNode[];
+  representation?: WadlNode[];
+  request?: WadlNode;
+  response?: WadlNode[];
+  method?: WadlNode[];
+  resource?: WadlNode[];
 }
 
 const REPEATED = ["resource", "method", "param", "representation", "response", "doc", "option"];
@@ -129,9 +141,9 @@ const REPEATED = ["resource", "method", "param", "representation", "response", "
 // Reads the WADL the way a client would: resource paths joined onto their parents, href="#id" followed.
 function wadlRoutes() {
   const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "", isArray: (name) => REPEATED.includes(name) });
-  const app = parser.parse(repoFileText("docs/api.wadl")).application as Node;
-  const shared = new Map<string, Node>([...(app.param ?? []), ...(app.representation ?? [])].map((n: Node) => [`#${n.id}`, n]));
-  const deref = (nodes: Node[] = []): Node[] => nodes.map((n) => (n.href ? shared.get(n.href)! : n));
+  const app = parser.parse(repoFileText("docs/api.wadl")).application as WadlNode & { resources: WadlNode };
+  const shared = new Map<string, WadlNode>([...(app.param ?? []), ...(app.representation ?? [])].map((n) => [`#${n.id}`, n]));
+  const deref = (nodes: WadlNode[] = []): WadlNode[] => nodes.map((n) => (n.href ? shared.get(n.href)! : n));
   const routes: {
     route: string;
     templates: string[];
@@ -140,7 +152,7 @@ function wadlRoutes() {
     body: string[];
     responses: { status: string[]; types: string[] }[];
   }[] = [];
-  const walk = (resource: Node, parent: string, inherited: string[]) => {
+  const walk = (resource: WadlNode, parent: string, inherited: string[]) => {
     const path = `${parent}/${resource.path}`;
     const templates = [
       ...inherited,
@@ -156,7 +168,7 @@ function wadlRoutes() {
         query: params.filter((p) => p.style === "query").map((p) => p.name as string),
         headers: params.filter((p) => p.style === "header").map((p) => p.name as string),
         body: deref(method.request?.representation).map((r) => r.mediaType as string),
-        responses: (method.response ?? []).map((r: Node) => ({
+        responses: (method.response ?? []).map((r) => ({
           status: String(r.status).split(" "),
           types: deref(r.representation).map((x) => x.mediaType as string),
         })),
@@ -164,7 +176,7 @@ function wadlRoutes() {
     }
     for (const child of resource.resource ?? []) walk(child, path, templates);
   };
-  for (const resource of app.resources.resource) walk(resource, "", []);
+  for (const resource of app.resources.resource!) walk(resource, "", []);
   return routes;
 }
 
