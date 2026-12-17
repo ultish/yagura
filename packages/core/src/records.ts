@@ -79,6 +79,7 @@ export const DecisionRecord = z
       issue("rescope has to change something: --drop <n> an outcome or reword one with --keep <n>=<text>", "drop");
     if (d.action !== "rescope" && (d.keep.length || d.drop.length)) issue("--keep and --drop only go with rescope", "keep");
     if (d.action === "ask" && !d.question) issue("ask needs --question for the developer", "question");
+    if (d.action === "tell" && !d.note) issue("tell needs --note: what the worker and judge should know", "note");
     if (d.action === "answer" && !d.note) issue("answer needs --note: the answer the judge reads", "note");
     if ((d.action === "resume" || d.action === "fresh") && !d.note) issue(`${d.action} needs --note: what the worker should do`, "note");
     if (d.action === "reply" && !d.reply && !d.replies.length) issue("reply needs --reply-to <comment id>=<words>, one per comment you answer", "reply");
@@ -152,7 +153,10 @@ export function recordProblem<K extends LiveRecordKind>(db: Db, attemptId: Attem
     const decision = data as RecordData<"decision">;
     const bad = decision.replies.filter((r) => !known.has(r.comment));
     if (bad.length) return `no pull request comment ${bad.map((r) => r.comment).join(", ")} on this unit; use the ids in [comment N] from your brief`;
-    return decision.action === "rescope" ? checkRescope(getUnit(db, unitId), decision) : null;
+    const unit = getUnit(db, unitId);
+    if (["resume", "fresh", "answer"].includes(decision.action) && unit.state !== "stuck" && unit.state !== "ready")
+      return `the unit is ${unit.state}, so ${decision.action} cannot start a worker or judge now; use tell to pass your note on, or rescope, ask, replan or drop`;
+    return decision.action === "rescope" ? checkRescope(unit, decision) : null;
   }
   if (kind !== "plan") return null;
   const unit = getUnit(db, getAttempt(db, attemptId).unitId);

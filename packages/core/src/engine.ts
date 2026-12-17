@@ -28,7 +28,9 @@ import {
   listProjects,
   listUnits,
   now,
+  openLeadGate,
   recordEvent,
+  scopePending,
   setAndon,
   projectCost,
   projectRepos,
@@ -249,12 +251,14 @@ export class Engine {
         );
         continue;
       }
-      const wake = u.state === "stuck" || u.state === "ready" ? pendingWake(this.db, u) : null;
+      const wake = pendingWake(this.db, u);
       if (wake) {
         if (this.slotFree(project, resolveSetting(this.db, "role.lead.harness", at(u)).value))
           this.unitTask(u.id, `unit lead ${label} (${wake.trigger})`, () => runLeadRound(this.ctx, u.id, wake));
         continue;
       }
+      // A question to the developer, or a scope change the planner has yet to cover, holds the unit; an agent already running is left to finish.
+      if ((u.state === "building" || u.state === "judging") && (openLeadGate(this.db, u.id) || scopePending(this.db, u.id))) continue;
       if ((u.state === "waiting" && startable.has(u.id)) || u.state === "building") {
         if (!this.slotFree(project, resolveSetting(this.db, "role.worker.harness", at(u)).value)) continue;
         if (u.state === "waiting") transitionUnit(this.db, u.id, "building", { round: this.roundFromWaiting(u) });

@@ -404,9 +404,9 @@ function NoteBox({ story, reload, answering }: { story: UnitStory; reload: () =>
   const u = story.unit;
   const base = `/api/projects/${story.projectId}/units/${u.seq}`;
   const canRetry = u.state === "stuck" && !story.running;
-  const add = () =>
+  const add = (narrow = false) =>
     action.run(async () => {
-      const r = await api<{ note: { delivery: { text: string } } }>(`${base}/note`, { body: { note: text } });
+      const r = await api<{ note: { delivery: { text: string } } }>(`${base}/tell`, { body: { note: text, narrow } });
       setSaid(r.note.delivery.text);
       setText("");
       reload();
@@ -428,17 +428,26 @@ function NoteBox({ story, reload, answering }: { story: UnitStory; reload: () =>
             if (text.trim()) void add();
           }}
         >
-          <label htmlFor="unit-note">Add a note</label>
+          <label htmlFor="unit-note">Tell the unit lead</label>
           <textarea
             id="unit-note"
             rows={3}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Correct what the unit was told, for example: the command is `pnpm run codegen`, not generate. Every agent that works on the unit reads it, and it overrides the goal, acceptance and context."
+            placeholder="Anything the unit lead should know or do, for example: the command is `pnpm run codegen`, or: this is taking too many rounds. It decides what the worker and judge are told."
           />
           <div className="unit-notes-actions">
             <button className="btn sm lamp" type="submit" disabled={action.busy || !text.trim()}>
-              Add a note
+              Send to the unit lead
+            </button>
+            <button
+              className="btn sm"
+              type="button"
+              disabled={action.busy || !text.trim()}
+              onClick={() => void add(true)}
+              title="The unit lead proposes a narrower acceptance; you approve the exact outcomes before anything changes."
+            >
+              Narrow scope
             </button>
             {canRetry && (
               <button className="btn sm" type="button" disabled={action.busy} onClick={() => void retry()}>

@@ -48,6 +48,7 @@ export const LEAD_TRIGGERS = {
   "ci-failed": "CI failed twice on the same head.",
   comment: "Someone commented on the ready pull request.",
   developer: "The developer left you a note.",
+  message: "The developer wrote to you.",
   stuck: "The unit stopped and yagura cannot go on by itself.",
 } as const;
 export type LeadTrigger = keyof typeof LEAD_TRIGGERS;
@@ -161,11 +162,15 @@ function wakeReason(db: Db, unit: Unit, since: string, notesAfter = ""): LeadWak
   );
   const unread = unit.state === "ready" ? unreadNotes(db, unit) : [];
   const newNotes = unread.filter((n) => n.createdAt > notesAfter);
-  if ((notes.length || answers.length || newNotes.length) && (unit.state === "stuck" || unit.state === "ready")) {
+  // A message reaches the lead in any state once no agent is working on the unit; the lead tells the worker or judge what matters.
+  const idle = !listAttempts(db, unit.id).some((a) => a.state === "running" || a.state === "queued");
+  const atRest = unit.state === "stuck" || unit.state === "ready";
+  const wakes = atRest || ((unit.state === "building" || unit.state === "judging" || unit.state === "waiting") && idle);
+  if ((notes.length || answers.length || newNotes.length) && wakes) {
     const late = unread
       .filter((n) => !notes.includes(n.body))
       .map((n) => `The developer added a note after the judge approved this head: ${n.body}\nRead it and decide whether the work stands.`);
-    return { trigger: "developer", detail: [...answers, ...notes, ...late].join("\n") };
+    return { trigger: atRest ? "developer" : "message", detail: [...answers, ...notes, ...late].join("\n") };
   }
   if (roundsSpent(db, unit.id) >= decisionLimit(db, unit) || questionOpen(db, unit) || unit.state !== "stuck") return null;
   const moved = lastTransition(db, unit.id);
@@ -236,6 +241,7 @@ const ACTIONS: Record<(typeof LEAD_ACTIONS)[number], string> = {
   reply: "reply: only post --reply on the pull request; the unit stays as it is.",
   ask: "ask: put a --question to the developer; you are woken with the answer.",
   replan: "replan: ask the project lead to change the plan (split this unit, reorder, add one); the unit waits.",
+  tell: "tell: change nothing, only pass --note on: it is added to the unit notes, which the worker and judge read at the start of their next round. Use it when the unit is building or judging, or when information is all that is missing.",
   rescope:
     "rescope: propose narrowing what the unit must do. Name every acceptance outcome once: --keep <n> (as it is), --keep <n>=<reworded outcome>, or --drop <n>. The developer agrees or refuses; if they agree, the planner gives each dropped outcome an owner and the judge then checks the narrower acceptance. You cannot add outcomes: more work is a replan.",
   drop: "drop: give the unit up; its pull request is closed.",
@@ -433,6 +439,9 @@ export async function applyDecision(ctx: RunContext, unit: Unit, attempt: Attemp
       return;
     case "replan":
       recordEvent(db, "lead.replan", refs, { reason: d.reason, note: d.note });
+      return;
+    case "tell":
+      addUnitNote(db, unit.id, `The unit lead says: ${d.note}`);
       return;
     case "rescope":
       proposeRescope(db, unit, { keep: d.keep, drop: d.drop, reason: d.reason });

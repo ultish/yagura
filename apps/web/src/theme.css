@@ -1046,6 +1046,7 @@ textarea {
 }
 .unit-now p {
   margin: 6px 0 0;
+  white-space: pre-line;
 }
 .unit-now-actions {
   display: flex;

@@ -127,6 +127,7 @@ export const LEAD_ACTION_TEXT: Record<LeadAction, string> = {
   ask: "asked you",
   replan: "asked the project lead to change the plan",
   rescope: "proposed narrowing the unit",
+  tell: "left a note for the worker and judge",
   drop: "dropped the unit",
 };
 
@@ -137,6 +138,7 @@ const WAKE_TEXT: Record<string, string> = {
   "ci-failed": "CI failing twice",
   conflict: "a conflict the worker could not resolve",
   developer: "your note",
+  message: "your message",
 };
 // A pull or merge request's address gives the repo's page on its forge: https://github.com/o/r/pull/22 or https://host/g/p/-/merge_requests/3.
 const forgeHome = (url: string) => /^(.*?)(\/-)?\/(?:pull|merge_requests)\/\d+/.exec(url);

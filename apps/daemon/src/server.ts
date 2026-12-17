@@ -6,6 +6,7 @@ import {
   changeTargets,
   NoteRefused,
   addDeveloperNote,
+  tellLead,
   askLead,
   retryUnit,
   deleteTemplate,
@@ -474,6 +475,17 @@ export function createApp(opts: ServerOptions): Hono {
     const adapters = opts.adapters ?? { claude: claudeAdapter };
     try {
       return c.json({ note: addDeveloperNote(db, unit, body, (harness) => !!adapters[harness]?.message), unit: unitView(db, getUnit(db, unit.id)) });
+    } catch (e) {
+      if (e instanceof NoteRefused) return c.json({ error: e.message }, 409);
+      throw e;
+    }
+  });
+
+  app.post("/api/projects/:id/units/:seq/tell", async (c) => {
+    const unit = getUnitBySeq(db, c.req.param("id") as ProjectId, Number(c.req.param("seq")));
+    const b = (await c.req.json().catch(() => ({}))) as { note?: unknown; narrow?: unknown };
+    try {
+      return c.json({ note: tellLead(db, unit, String(b.note ?? ""), b.narrow === true), unit: unitView(db, getUnit(db, unit.id)) });
     } catch (e) {
       if (e instanceof NoteRefused) return c.json({ error: e.message }, 409);
       throw e;
