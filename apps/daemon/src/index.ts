@@ -41,7 +41,7 @@ export async function startDaemon(cli: string[], opts: { debug?: boolean } = {})
   if (opts.debug) {
     setDebug(log);
     debug(
-      `debug logging on: external commands (git, gh, glab), agent starts and exits, evidence runs, every API change, failure or slow read, and quiet background polls`,
+      `debug logging on: external commands (git, gh, glab), agent processes (start, output, silence, stderr, exit) and watchman turns, evidence runs, every API change, failure or slow read, and quiet background polls`,
     );
   }
   for (const path of importStandingFiles(db, boot)) log(`moved ${path} into the store (Prompts page notes)`);

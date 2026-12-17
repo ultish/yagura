@@ -1,3 +1,4 @@
+import { clip, debug } from "./debug.js";
 import { getPromptText, promptPlugin } from "./prompts.js";
 import { watchmanGuardSettings } from "./watchman-guard.js";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -12,8 +13,10 @@ import {
   markSeen,
   runningTurn,
   stopTurn,
+  TurnBusy,
   turnRecorder,
   turnWithdrawn,
+  type WatchmanTurn,
 } from "./turns.js";
 import { z } from "zod";
 import { runAgentSession, write, type RunContext, type SessionRecorder } from "./agent.js";
@@ -78,7 +81,8 @@ export const TurnRecords = z
   .strict();
 export type TurnRecords = z.output<typeof TurnRecords>;
 
-export type ParsedReply = { body: string; records: TurnRecords; error: null } | { body: string; records: null; error: string };
+// `summary` is the error without anything quoted from the reply, which can repeat the developer's words: it is all that debug lines may say.
+export type ParsedReply = { body: string; records: TurnRecords; error: null } | { body: string; records: null; error: string; summary: string };
 
 const EMPTY_RECORDS = TurnRecords.parse({});
 
@@ -91,7 +95,9 @@ export function parseReply(text: string): ParsedReply {
   try {
     json = JSON.parse(last[1]!);
   } catch (e) {
-    return { body, records: null, error: `the yagura block is not valid JSON: ${e instanceof Error ? e.message : String(e)}` };
+    const message = e instanceof Error ? e.message : String(e);
+    const at = /at position \d+( \(line \d+ column \d+\))?/.exec(message)?.[0];
+    return { body, records: null, error: `the yagura block is not valid JSON: ${message}`, summary: `the yagura block is not valid JSON${at ? ` ${at}` : ""}` };
   }
   const parsed = TurnRecords.safeParse(json);
   if (!parsed.success)
@@ -99,6 +105,8 @@ export function parseReply(text: string): ParsedReply {
       body,
       records: null,
       error: `the yagura block does not match the schema: ${parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ")}`,
+      // Only the first path segment is certain to be a name from the schema and not from the reply.
+      summary: `the yagura block does not match the schema (${parsed.error.issues.map((i) => `${String(i.path[0] ?? "(root)")}: ${i.code}`).join("; ")})`,
     };
   return { body, records: parsed.data, error: null };
 }
@@ -732,8 +740,14 @@ export function withdrawTurn(db: Db, turnId: number): string[] {
   return taken.map((m) => m.body);
 }
 
+const describeTurn = (t: WatchmanTurn) =>
+  `turn ${t.id} (message ${t.messageId}, ${t.pid ? `pid ${t.pid}` : "no process yet"}, since ${t.startedAt}, log ${t.logPath})`;
+
 export function queueMessage(db: Db, threadId: number, text: string): ThreadMessage {
-  return addMessage(db, { threadId, role: "human", body: text });
+  const message = addMessage(db, { threadId, role: "human", body: text });
+  const running = runningTurn(db, threadId);
+  if (running) debug(() => `watchman thread ${threadId}: message ${message.id} queued: ${describeTurn(running)} is still running`);
+  return message;
 }
 
 // Everything sent while a turn ran is answered by one turn, the watchman reading them in order.
@@ -741,12 +755,24 @@ export async function runQueuedTurns(ctx: RunContext, threadId: number): Promise
   for (;;) {
     const queued = queuedMessages(ctx.db, threadId);
     if (queued.length === 0 || runningTurn(ctx.db, threadId)) return;
+    debug(() => `watchman thread ${threadId}: starting a turn for ${queued.length} queued message(s)`);
     const result = await runWatchmanTurn(ctx, threadId, queued.at(-1)!.body, queued.at(-1)!);
     if (!result.reply) return;
   }
 }
 
 export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: string, existing?: ThreadMessage): Promise<TurnResult> {
+  try {
+    return await watchmanTurn(ctx, threadId, text, existing);
+  } catch (e) {
+    const running = e instanceof TurnBusy ? runningTurn(ctx.db, threadId) : null;
+    const why = e instanceof Error ? e.message.split("\n")[0]! : String(e);
+    debug(() => `watchman thread ${threadId}: ${running ? `not started: ${describeTurn(running)} is still running` : `turn failed: ${clip(why, 300)}`}`);
+    throw e;
+  }
+}
+
+async function watchmanTurn(ctx: RunContext, threadId: number, text: string, existing?: ThreadMessage): Promise<TurnResult> {
   const { db, boot } = ctx;
   const paths = layout(boot);
   assertThreadFree(db, threadId);
@@ -767,6 +793,11 @@ export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: s
     session = null;
   }
   const human = existing ?? addMessage(db, { threadId, role: "human", body: text });
+  const began = Date.now();
+  const trace = (line: string) => debug(() => `watchman thread ${threadId}: ${line}`);
+  trace(
+    `message ${human.id} starting: harness ${harnessId}, binary ${(harnessId === "claude" && setting("harness.claude.bin")) || harnessId}, model ${setting("role.watchman.model") || "default"}, ${session ? `resumes session ${session.harnessSessionId}` : "new session"}; brief ${paths.turnBrief(threadId, human.id)}, log ${paths.turnLog(threadId, human.id)}`,
+  );
   const fresh = () => buildWatchmanBrief(ctx, threadId, human);
   let brief = session?.seen ? buildWatchmanUpdate(ctx, threadId, human, session.seen) : fresh();
   write(paths.turnBrief(threadId, human.id), brief.text);
@@ -839,9 +870,12 @@ export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: s
           : `the watchman ended without a reply (exit ${result.exitCode ?? result.signal})${result.stderrTail.startsWith("could not run") ? `: ${result.stderrTail.split("\n")[0]}` : ""}`,
     };
   };
-  const attemptStore = async (text: string, log: string): Promise<{ stored: ReturnType<typeof storeTurn> | null; body: string; problem: string | null }> => {
+  const attemptStore = async (
+    text: string,
+    log: string,
+  ): Promise<{ stored: ReturnType<typeof storeTurn> | null; body: string; problem: string | null; summary?: string }> => {
     const parsed = parseReply(text);
-    if (!parsed.records) return { stored: null, body: parsed.body, problem: parsed.error };
+    if (!parsed.records) return { stored: null, body: parsed.body, problem: parsed.error, summary: parsed.summary };
     try {
       if (parsed.records.proposal) {
         await inspectProposalRepos(parsed.records.proposal);
@@ -850,9 +884,9 @@ export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: s
       if (withdrawn()) return { stored: null, body: parsed.body, problem: WITHDRAWN };
       return { stored: storeTurn(ctx, threadId, { body: parsed.body, records: parsed.records, turnLog: log }), body: parsed.body, problem: null };
     } catch (e) {
-      if (e instanceof ProposalInvalid) return { stored: null, body: parsed.body, problem: `proposal: ${e.message}` };
+      if (e instanceof ProposalInvalid) return { stored: null, body: parsed.body, problem: `proposal: ${e.message}`, summary: "the proposal was refused" };
       if (!(e instanceof RecordsRejected)) throw e;
-      return { stored: null, body: parsed.body, problem: e.message };
+      return { stored: null, body: parsed.body, problem: e.message, summary: "a record was refused" };
     }
   };
 
@@ -861,6 +895,7 @@ export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: s
   const discard = () => ({ ...out, problem: WITHDRAWN });
   let first = await ask(brief.text, logPath, session?.harnessSessionId);
   if (first.lost) {
+    trace(`the session could not be resumed; retrying with a new one; log ${logPath}`);
     endSession(db, threadId, "lost");
     addMessage(db, { threadId, role: "system", body: "The watchman's session could not be resumed, so this message starts a new one from yagura's records." });
     brief = fresh();
@@ -869,6 +904,7 @@ export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: s
   }
   if (withdrawn()) return discard();
   if (!first.text) {
+    trace(`turn failed: ${first.problem}; log ${logPath}`);
     out.problem = first.problem;
     addMessage(db, { threadId, role: "system", body: first.problem!, turnLog: logPath });
     endTurn(db, turnId, "failed");
@@ -877,15 +913,19 @@ export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: s
   const live = adapter.canResume ? getTurn(db, turnId).sessionId : null;
   const harnessSession = live ? currentSession<Seen>(db, threadId)?.harnessSessionId : undefined;
   let log = logPath;
+  const why = (r: { problem: string | null; summary?: string }) => clip(r.summary ?? r.problem ?? "unknown", 300);
   let result = await attemptStore(first.text, log);
   if (withdrawn()) return discard();
   if (!result.stored) {
     recordEvent(db, "watchman.records_rejected", {}, { thread: threadId, message: human.id, reason: result.problem });
     const retryLog = paths.turnLog(threadId, human.id).replace(/\.jsonl$/, ".retry.jsonl");
+    trace(`records rejected: ${why(result)}; retrying; log ${retryLog}`);
     const retry = harnessSession
       ? await ask(renderRetryInSession(result.problem!), retryLog, harnessSession)
       : await ask(renderRetry(brief.text, first.text, result.problem!), retryLog);
     if (retry.text) [result, log] = [await attemptStore(retry.text, retryLog), retryLog];
+    else trace(`turn failed: the retry gave no reply: ${retry.problem}; log ${retryLog}`);
+    if (retry.text && !result.stored) trace(`records rejected again: ${why(result)}; nothing stored; log ${retryLog}`);
   }
   if (withdrawn()) return discard();
   if (result.stored) {
@@ -905,9 +945,11 @@ export async function runWatchmanTurn(ctx: RunContext, threadId: number, text: s
       addMessage(db, { threadId, role: "system", body: `Applied proposal ${out.proposal.id} (autonomy go): ${JSON.stringify(out.applied)}` });
     } catch (e) {
       out.problem = `proposal ${out.proposal.id} could not be applied: ${e instanceof Error ? e.message : String(e)}`;
+      trace(`proposal ${out.proposal.id} could not be applied; the reason is in the thread`);
       addMessage(db, { threadId, role: "system", body: out.problem });
     }
   }
   endTurn(db, turnId, out.reply ? "done" : "failed");
+  trace(`turn ${turnId} finished after ${Math.round((Date.now() - began) / 1000)} s; log ${log}`);
   return out;
 }
