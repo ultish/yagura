@@ -58,6 +58,7 @@ describe("agent records", () => {
     retry: [],
     cancel: [],
     gates: [],
+    scope: [],
     done: false,
     summary: "",
   };
@@ -86,13 +87,25 @@ describe("agent records", () => {
       question: null,
       reply: null,
       replies: [],
+      keep: [],
+      drop: [],
     });
     expect(getRecord(db, stored("plan", oldPlan), "plan")).toEqual(readPlan);
   });
 
   it("reads an old record that today's write-time checks refuse, keeping what it holds", () => {
     const attempt = stored("decision", { action: "reply", reason: "", note: "n", manager: true });
-    expect(getRecord(db, attempt, "decision")).toEqual({ action: "reply", reason: "", note: "n", manager: true, question: null, reply: null, replies: [] });
+    expect(getRecord(db, attempt, "decision")).toEqual({
+      action: "reply",
+      reason: "",
+      note: "n",
+      manager: true,
+      question: null,
+      reply: null,
+      replies: [],
+      keep: [],
+      drop: [],
+    });
     expect(describeRecords(db, attempt)).toBe("Decision: reply:  (note: n)");
   });
 
