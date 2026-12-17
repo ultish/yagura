@@ -187,3 +187,7 @@ A merge commit names the unit (`rakko/U1`), the agents and models that built and
 Set `yagura.url` to the dashboard's address and both link to the unit's page. A commit message can't be edited after it merges, so if that address may change, turn off `yagura.link_in_commits` and only the pull request keeps the link. In the repo browser, a gutter label on each block of lines shows the unit that last wrote it, and `yagura trace <sha>` gives the same from the terminal.
 
 Logging in to `claude`, `gh` and `glab`, `yagura project set` and `yagura unit requeue` are CLI only for now.
+
+## Calling the daemon from a script
+
+The dashboard runs on an HTTP API that your scripts can call too. It is unversioned and can change in any commit. See the [HTTP API reference](docs/api.md).
