@@ -1103,7 +1103,7 @@ One of, by `kind`:
 
 Thread: `{ id, title, autonomy: "propose" | "go", state: "open" | "closed", reported: object, projects: string[], createdAt, updatedAt }`.
 
-Proposal: `{ id, threadId, messageId, body: object, state: "pending" | "applied" | "discarded" | "failed", result, createdAt, resolvedAt }`.
+Proposal: `{ id, threadId, messageId, body: object, state: "pending" | "applied" | "discarded" | "failed", result, createdAt, resolvedAt }`. A discarded proposal's `result` is `{ reason, replacedBy? }`, where `replacedBy` is the id of the proposal that replaced it. A proposal's `body.replaces` lists the pending proposals it replaced when yagura stored it.
 
 ### ThreadView
 

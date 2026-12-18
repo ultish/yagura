@@ -466,11 +466,22 @@ function watchman(sessionId) {
         goal: `write issue-${n}.txt`,
         acceptance: [`issue-${n}.txt exists`],
       };
-      const proposal = { summary: `build what issue #${n} asks`, amend: [{ project: process.env.FAKE_ISSUE_PROJECT, units: [unit] }] };
+      const pending = [...brief.matchAll(/### proposal (\d+) \[pending\]/g)].at(-1)?.[1];
+      const proposal = {
+        summary: `build what issue #${n} asks`,
+        replaces: /instead/i.test(said) && pending ? [Number(pending)] : [],
+        amend: [{ project: process.env.FAKE_ISSUE_PROJECT, units: [unit] }],
+      };
       return finish(`I can build that: one unit writing issue-${n}.txt.\n\n\`\`\`yagura\n${JSON.stringify({ proposal })}\n\`\`\``);
     }
     if (/never/i.test(said)) return finish("No: that is not something this project will do.");
     return finish(`Which file should change?\n\n\`\`\`yagura\n${JSON.stringify({ questions: ["Which file should change?"] })}\n\`\`\``);
+  }
+  // What the dashboard's Edit button prefills: the new proposal replaces the one named.
+  const revise = /^About proposal (\d+): (\S+)$/.exec(asked);
+  if (revise) {
+    const proposal = { summary: revise[2], replaces: [Number(revise[1])], environments: [{ id: revise[2] }] };
+    return finish(`Revised.\n\n\`\`\`yagura\n${JSON.stringify({ proposal })}\n\`\`\``);
   }
   const register = /^register (\S+) (.+)$/.exec(asked);
   if (register) {
