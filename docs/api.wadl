@@ -603,12 +603,12 @@ A browser EventSource reconnects to the same URL. With since in the URL, that UR
               </resource>
               <resource path="tell">
                 <method name="POST" id="post-projects-id-units-seq-tell">
-                  <doc xml:lang="en">Write to the unit's lead, which decides what the worker and judge are told.</doc>
+                  <doc xml:lang="en">Write to the unit's lead, which decides what the worker and judge are told. The lead wakes at once, also while a worker or judge runs.</doc>
                   <request>
                     <param href="#authorization"/>
                     <param href="#token"/>
                     <representation mediaType="application/json">
-                      <doc xml:lang="en">Body: { note, narrow?, urgent? }, note not empty. With narrow: true the lead is asked to propose a smaller acceptance. With urgent: true a running worker or judge is stopped first.</doc>
+                      <doc xml:lang="en">Body: { note, narrow? }, note not empty. With narrow: true the lead is asked to propose a smaller acceptance.</doc>
                     </representation>
                   </request>
                   <response status="200">
@@ -622,7 +622,7 @@ A browser EventSource reconnects to the same URL. With since in the URL, that UR
               </resource>
               <resource path="wake">
                 <method name="POST" id="post-projects-id-units-seq-wake">
-                  <doc xml:lang="en">Ask the unit lead to look at a stuck or ready unit.</doc>
+                  <doc xml:lang="en">Ask the unit lead to look at a unit now, also while its worker or judge runs. Refused only for a merged or dropped unit, or while a lead is already deciding.</doc>
                   <request>
                     <param href="#authorization"/>
                     <param href="#token"/>
