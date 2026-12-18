@@ -70,7 +70,7 @@ const helpers = `
   const talk = () => [...(panel()?.querySelectorAll("a") ?? [])].find((a) => a.textContent.startsWith("Open on Talk"))?.getAttribute("href");
   const open = async () => { document.querySelector(".ask-watch-open").click(); await until("the composer", composer); };
   const caretAtEnd = () => composer().selectionStart === composer().value.length && composer().selectionEnd === composer().value.length;
-  const column = () => { const m = document.querySelector("main"), c = getComputedStyle(m), r = m.getBoundingClientRect(); return { width: Math.round(m.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight)), right: r.right - parseFloat(c.paddingRight) }; };
+  const column = () => { const m = document.querySelector("main"), c = getComputedStyle(m), r = m.getBoundingClientRect(); return { width: Math.round(m.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight)), left: r.left + parseFloat(c.paddingLeft), right: r.right - parseFloat(c.paddingRight) }; };
   const sideways = () => [document.documentElement.scrollWidth - document.documentElement.clientWidth, ...[...panel().querySelectorAll(".talk-pane, .slideout-body")].map((e) => e.scrollWidth - e.clientWidth)];
 `;
 
@@ -218,6 +218,7 @@ check("send", 1440, first, (m) => ({
 const room = (m, width) => {
   const target = Math.min(m.column0.right, m.left);
   return {
+    "column keeps its left edge": Math.abs(m.column.left - m.column0.left) <= 1,
     "column clears the panel": width < 1280 || m.column.right <= m.left + 1,
     "column moves only as far as the panel needs": width < 1280 || (m.column.right <= target + 1 && m.column.right >= target - 20),
   };
@@ -234,7 +235,7 @@ for (const width of [1440, 1000])
     "page makes room": width < 1280 || m.pageRight <= m.left + 1,
     ...room(m, width),
   }));
-for (const width of [1280, 1728, 2560])
+for (const width of [1280, 1728, 2560, 3200])
   check("wide", width, wide, (m) => ({
     "no sideways scroll": m.sideways.every((n) => n <= 0),
     "is not modal": m.modal === false,
@@ -261,7 +262,7 @@ check("reopen", 1440, reopen, (m) => ({
   "returns after a message with no mention": m.afterPlain === m.sent,
   "a newer mention elsewhere wins": m.afterNewer === m.other && m.other !== m.sent,
 }));
-for (const width of [1440, 1000, 390, 1280, 1728, 2560])
+for (const width of [1440, 1000, 390, 1280, 1728, 2560, 3200])
   check(
     "project",
     width,
