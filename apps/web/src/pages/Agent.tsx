@@ -1,3 +1,4 @@
+import { useProjectName } from "../lib/project-names";
 import { useEffect, useMemo, useState } from "react";
 import {
   api,
@@ -432,6 +433,7 @@ function statusOf(d: AttemptDetail, now: number, lastActivity: string | null): {
 const PROMPT_ROLE: Record<string, string> = { plan: "planner", work: "worker" };
 
 export function Agent({ attemptId }: { attemptId: number }) {
+  const projectName = useProjectName();
   const now = useNow(1000);
   // A session's usage records no event, so a running attempt is refetched to keep its context current.
   const [running, setRunning] = useState(false);
@@ -494,7 +496,7 @@ export function Agent({ attemptId }: { attemptId: number }) {
       <PageHead className="wide">
         <div className="mono muted" style={{ fontSize: 12.5 }}>
           <Link to={`/p/${u.projectId}`} style={{ textDecoration: "none" }}>
-            {u.projectId}
+            {projectName(u.projectId)}
           </Link>{" "}
           / <Link to={`/p/${u.projectId}/u/${u.seq}`}>U{u.seq}</Link> / <RoleLabel role={role} /> A{a.agentNo}
           {a.resumesAttemptId && (
@@ -725,6 +727,7 @@ export function Agent({ attemptId }: { attemptId: number }) {
 }
 
 export function UnitAgent({ projectId, seq, n }: { projectId: string; seq: number; n: number | null }) {
+  const projectName = useProjectName();
   const { data, error } = useApi<ProjectDetail>(`/api/projects/${projectId}`);
   if (error)
     return (
@@ -743,7 +746,7 @@ export function UnitAgent({ projectId, seq, n }: { projectId: string; seq: numbe
   if (!unit)
     return (
       <main style={{ padding: 36 }}>
-        No U{seq} in {projectId}.
+        No U{seq} in {projectName(projectId)}.
       </main>
     );
   if (!attempt)
@@ -753,13 +756,14 @@ export function UnitAgent({ projectId, seq, n }: { projectId: string; seq: numbe
           U{seq}: <Inline text={unit.title} />
         </h1>
         <p className="muted">No agent has run for this unit yet ({unit.state}).</p>
-        <Link to={`/p/${projectId}`}>Back to {projectId}</Link>
+        <Link to={`/p/${projectId}`}>Back to {projectName(projectId)}</Link>
       </main>
     );
   return <Agent key={attempt.id} attemptId={attempt.id} />;
 }
 
 export function AgentByNo({ projectId, agentNo }: { projectId: string; agentNo: number }) {
+  const projectName = useProjectName();
   const { data, error } = useApi<ProjectDetail>(`/api/projects/${projectId}`);
   if (error)
     return (
@@ -778,7 +782,7 @@ export function AgentByNo({ projectId, agentNo }: { projectId: string; agentNo: 
     <Agent attemptId={attempt.id} />
   ) : (
     <main style={{ padding: 36 }}>
-      No agent A{agentNo} in {projectId}.
+      No agent A{agentNo} in {projectName(projectId)}.
     </main>
   );
 }

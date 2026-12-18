@@ -1,3 +1,4 @@
+import { useProjectName } from "../lib/project-names";
 import { useEffect, useRef, useState } from "react";
 import { api, useApi } from "../api";
 import { when } from "../lib/format";
@@ -15,6 +16,7 @@ interface StoredSpec {
 
 // The project's spec lives in yagura's store; the watchman edits it by section, the developer edits it here.
 export default function Spec({ projectId }: { projectId: string }) {
+  const projectName = useProjectName();
   const spec = useApi<StoredSpec>(`/api/projects/${projectId}/spec`);
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -70,7 +72,7 @@ export default function Spec({ projectId }: { projectId: string }) {
   return (
     <main style={{ padding: "22px 36px 24px", display: "flex", flexDirection: "column", gap: 12, height: "calc(100vh - 61px)", boxSizing: "border-box" }}>
       <div className="mono muted" style={{ fontSize: 12.5 }}>
-        <Link to={`/p/${projectId}`}>{projectId}</Link> / spec
+        <Link to={`/p/${projectId}`}>{projectName(projectId)}</Link> / spec
       </div>
       <div style={{ display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap" }}>
         <h1 className="serif" style={{ margin: 0, fontSize: 26, fontWeight: 600 }}>

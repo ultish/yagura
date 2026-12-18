@@ -370,7 +370,7 @@ A browser EventSource reconnects to the same URL. With since in the URL, that UR
                 <param href="#authorization"/>
                 <param href="#token"/>
                 <representation mediaType="application/json">
-                  <doc xml:lang="en">Body: { merge?, environmentId?, standing?, refs?, targets? }. merge is "auto" or "human", refs is a list of strings, targets maps a repo id to the branch its work lands on (null for the default branch).</doc>
+                  <doc xml:lang="en">Body: { name?, merge?, environmentId?, standing?, refs?, targets? }. name is the project's display name, 1 to 100 characters after trimming; its id, URLs and @mentions do not change. merge is "auto" or "human", refs is a list of strings, targets maps a repo id to the branch its work lands on (null for the default branch).</doc>
                 </representation>
               </request>
               <response status="200">

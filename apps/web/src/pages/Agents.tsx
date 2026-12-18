@@ -1,3 +1,4 @@
+import { useProjectName } from "../lib/project-names";
 import { useState } from "react";
 import { api, useApi, useNow, type AgentRow, type WatchmanTurnRow } from "../api";
 import { roleOf } from "../lib/units";
@@ -20,6 +21,7 @@ const COLS: Col[] = [
 ];
 
 export function Agents() {
+  const projectName = useProjectName();
   const now = useNow(1000);
   const [limit, setLimit] = useState(50);
   const { data, error, reload } = useApi<{ attempts: AgentRow[]; watchman: WatchmanTurnRow[]; caps: { maxParallelAgents: number; running: number } }>(
@@ -99,7 +101,7 @@ export function Agents() {
       <TableRow key={a.id} linked>
         <td className="tbl-name wrap">
           <Link to={`/a/${a.id}`}>
-            {a.unit.projectId} · <RoleLabel role={roleOf(a.unit.type, a.harness, a.n, a.role)} /> A{a.agentNo}
+            {projectName(a.unit.projectId)} · <RoleLabel role={roleOf(a.unit.type, a.harness, a.n, a.role)} /> A{a.agentNo}
           </Link>
         </td>
         <ClampCell title={a.unit.title}>
@@ -138,7 +140,7 @@ export function Agents() {
               <option value="">all</option>
               {options.map((o) => (
                 <option key={o} value={o}>
-                  {o}
+                  {id === "agents-project" ? projectName(o) : o}
                 </option>
               ))}
             </select>

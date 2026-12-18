@@ -1,3 +1,4 @@
+import { useProjectName } from "../lib/project-names";
 import { useRef, useState } from "react";
 import { api, streamUrl, useApi, type SettingsOverview } from "../api";
 import { Link } from "../ui/Link";
@@ -54,6 +55,7 @@ function Transfer({ onImported }: { onImported: () => void }) {
 }
 
 export function Settings() {
+  const projectName = useProjectName();
   const { data, error, reload } = useApi<SettingsOverview>("/api/settings/overview");
   const caps = data?.caps;
   const capText: Record<string, string | undefined> = caps
@@ -90,7 +92,7 @@ export function Settings() {
             </span>
             {caps["project.max_in_flight"].map((p) => (
               <span key={p.id}>
-                <Link to={`/p/${p.id}`}>{p.id}</Link> {p.running} of {p.limit}
+                <Link to={`/p/${p.id}`}>{projectName(p.id)}</Link> {p.running} of {p.limit}
               </span>
             ))}
           </div>

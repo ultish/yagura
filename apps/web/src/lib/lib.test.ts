@@ -266,6 +266,7 @@ const summary = (
   ({
     project: {
       id,
+      name: id,
       state: over.state ?? "active",
       after: over.after ?? [],
       closedAt: over.closedAt ?? null,
@@ -340,6 +341,16 @@ describe("layoutScene", () => {
     const closed = summary("a", { state: "closed", closedAt: "2026-09-26T23:00:00Z" });
     expect(layoutScene([closed, b], NOW).arcs).toEqual([]);
     expect(subLabel(b, [closed, b])).toBe("ready to start");
+  });
+});
+
+describe("layoutScene with renamed projects", () => {
+  it("labels arcs and waits with display names", () => {
+    const named = (s: ProjectSummary, name: string) => ({ ...s, project: { ...s.project, name } });
+    const a = named(summary("a", { running: 1 }), "Alpha");
+    const b = named(summary("b", { state: "framing", after: ["a"] }), "Beta");
+    expect(layoutScene([a, b], NOW).arcs.map((x) => x.label)).toEqual(["Beta waits on Alpha"]);
+    expect(subLabel(b, [a, b])).toBe("after Alpha");
   });
 });
 

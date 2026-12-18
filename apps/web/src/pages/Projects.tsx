@@ -30,7 +30,7 @@ function ProjectRow({ s }: { s: ProjectSummary }) {
   return (
     <TableRow linked>
       <td className="tbl-name">
-        <Link to={`/p/${s.project.id}`}>{s.project.id}</Link>
+        <Link to={`/p/${s.project.id}`}>{s.project.name}</Link>
         {s.project.mergePolicy === "auto" && (
           <span className="tbl-tag" title="Merges automatically once the judge approves and CI passes">
             auto-merge

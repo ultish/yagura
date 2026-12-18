@@ -1,3 +1,4 @@
+import { useRefName } from "../lib/project-names";
 import { useState } from "react";
 import { useApi, useQuery } from "../api";
 import { groupHits, KIND_LABEL, type FindResult } from "../lib/search";
@@ -5,6 +6,7 @@ import { Link } from "../ui/Link";
 import { Marked } from "../ui/SearchBox";
 
 export function Search() {
+  const refName = useRefName();
   const q = (useQuery().get("q") ?? "").trim();
   const { data, error } = useApi<FindResult>(q ? `/api/find?q=${encodeURIComponent(q)}` : null);
   const [kind, setKind] = useState<string | null>(null);
@@ -39,7 +41,7 @@ export function Search() {
               <div key={`${h.kind}:${h.href}:${i}`} className="search-line">
                 <span className="mono muted">{KIND_LABEL[h.kind] ?? h.kind}</span>
                 <Link to={h.href} className="mono">
-                  {h.ref}
+                  {h.kind === "repo" ? h.ref : refName(h.ref)}
                 </Link>
                 <span className="search-text">
                   <Marked text={h.kind === "handoff" || h.kind === "message" || h.kind === "review" ? h.text : h.title} query={q} />

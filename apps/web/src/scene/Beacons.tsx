@@ -1,3 +1,4 @@
+import { useRefName } from "../lib/project-names";
 import type { ProjectDetail, UnitView } from "../api";
 import { sha } from "../lib/format";
 import { GitMerge, Hammer, Map as MapIcon, ShieldCheck } from "lucide-react";
@@ -95,6 +96,7 @@ function KeepHill({ height }: { height: number }) {
 }
 
 export function Beacons({ d, now }: { d: ProjectDetail; now: number }) {
+  const refName = useRefName();
   const units = visibleUnits(d);
   const height = Math.max(MIN_HEIGHT, TOP + units.length * ROW + 40);
   const rowY = new Map(units.map((u, i) => [u.id, TOP - 5 + i * ROW]));
@@ -145,7 +147,7 @@ export function Beacons({ d, now }: { d: ProjectDetail; now: number }) {
         const lastReached = st.reduce((acc, s, i) => (reached(s.light) ? i : acc), 0);
         const ember = st.findIndex((s) => s.light === "ember");
         const landed = u.state === "merged";
-        const elsewhere = elsewhereAfter(d, u);
+        const elsewhere = elsewhereAfter(d, u, refName);
         return (
           <g key={u.id}>
             <Link className="beacon-label" to={`/p/${d.project.id}/u/${u.seq}`} tabIndex={0}>

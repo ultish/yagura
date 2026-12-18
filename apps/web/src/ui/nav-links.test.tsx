@@ -55,7 +55,7 @@ function followsLikeALink(a: Element, to: string) {
 
 const summary = (id: string): ProjectSummary =>
   ({
-    project: { id, state: "active", goal: "g", after: [], createdAt: "2026-01-01T00:00:00Z", closedAt: null, mergePolicy: "manual" },
+    project: { id, name: id, state: "active", goal: "g", after: [], createdAt: "2026-01-01T00:00:00Z", closedAt: null, mergePolicy: "manual" },
     workCounts: {},
     running: 0,
     planning: false,

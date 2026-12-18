@@ -36,7 +36,8 @@ export function subLabel(s: ProjectSummary, all: ProjectSummary[]): string {
   if (p.state === "closed") return "closed";
   if (p.state === "framing") {
     const open = p.after.filter((a) => all.find((x) => x.project.id === a)?.project.state !== "closed");
-    return open.length ? `after ${open.join(", ")}` : "ready to start";
+    const names = open.map((a) => all.find((x) => x.project.id === a)?.project.name ?? a);
+    return open.length ? `after ${names.join(", ")}` : "ready to start";
   }
   if (p.andonReason) return "andon";
   const parts: string[] = [];
@@ -83,13 +84,13 @@ export function layoutScene(all: ProjectSummary[], now: number, width = 1440): {
     }
     for (const w of t.s.unitWaits ?? []) {
       const to = byId.get(w.on.projectId);
-      if (open(t) && open(to)) link(t, to).units.add(`${w.on.projectId}/U${w.on.seq}`);
+      if (open(t) && open(to)) link(t, to).units.add(`${to.s.project.name}/U${w.on.seq}`);
     }
   }
   const arcs: Arc[] = [...links.values()].map((l) => {
     const units = [...l.units];
-    const base = `${l.from.s.project.id} waits on ${l.to.s.project.id}`;
-    const label = !units.length ? base : l.project ? `${base} (${units.join(", ")})` : `${l.from.s.project.id} waits on ${units.join(", ")}`;
+    const base = `${l.from.s.project.name} waits on ${l.to.s.project.name}`;
+    const label = !units.length ? base : l.project ? `${base} (${units.join(", ")})` : `${l.from.s.project.name} waits on ${units.join(", ")}`;
     return { from: l.from, to: l.to, label, units };
   });
   return { towers, quiet: visible.length - shown.length, arcs };

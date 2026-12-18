@@ -1,3 +1,4 @@
+import { useProjectName } from "../lib/project-names";
 import { FolderTree, PanelRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DiffPanel, type DiffData } from "../ui/evidence";
@@ -21,8 +22,8 @@ const firstSentence = (text: string) => {
 };
 const tabKey = (t: Tab) => (t.kind === "file" ? `f:${t.path}` : `c:${t.sha}`);
 const short = (sha: string) => sha.slice(0, 7);
-const unitLabel = (c: CommitUnit | undefined, projectId: string | null) =>
-  !c || c.seq === null ? "—" : c.projectId === projectId ? `U${c.seq}` : `${c.projectId}/U${c.seq}`;
+const unitLabel = (c: CommitUnit | undefined, projectId: string | null, projectName: (id: string) => string) =>
+  !c || c.seq === null ? "—" : c.projectId === projectId ? `U${c.seq}` : `${projectName(c.projectId!)}/U${c.seq}`;
 const COLOURS = 5;
 
 function Tree({ files, open, onOpen }: { files: string[]; open: string | null; onOpen: (path: string) => void }) {
@@ -158,6 +159,7 @@ function CodeView({
   line: number | null;
   onPick: (c: CommitUnit, at: { line: number; text: string }) => void;
 }) {
+  const projectName = useProjectName();
   const { data: file, error } = useApi<FileView>(`/api/repos/${repoId}/file?path=${encodeURIComponent(path)}${at ? `&ref=${at}` : ""}`);
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -193,7 +195,7 @@ function CodeView({
     const decorations = file.blame.map((sha, i) => {
       if (!colour.has(sha)) colour.set(sha, colour.size % COLOURS);
       const start = i === 0 || file.blame[i - 1] !== sha;
-      const label = unitLabel(file.commits[sha], projectId);
+      const label = unitLabel(file.commits[sha], projectId, projectName);
       if (start) labels.push(`.yg-l-${short(sha)}::after{content:${JSON.stringify(label)}}`);
       return {
         range: new monaco.Range(i + 1, 1, i + 1, 1),
@@ -224,7 +226,7 @@ function CodeView({
       subs.forEach((x) => x.dispose());
       collection.clear();
     };
-  }, [file, path, projectId, line, onPick]);
+  }, [file, path, projectId, projectName, line, onPick]);
   if (error) return <div className="s-bell repo-pad">{error}</div>;
   if (file?.binary) return <div className="muted repo-pad">{path} is a binary file.</div>;
   if (file?.tooLarge) return <div className="muted repo-pad">{path} is over 1 MB, too large to show here.</div>;
@@ -295,6 +297,7 @@ function Rail({
   cameFrom: { projectId: string; seq: number } | null;
   onShowChange: (c: CommitUnit) => void;
 }) {
+  const projectName = useProjectName();
   const known = commit?.projectId && commit.seq !== null;
   const { data: story, reload } = useApi<UnitStory>(known ? `/api/projects/${commit!.projectId}/units/${commit!.seq}/story` : null);
   const [disagreeing, setDisagreeing] = useState(false);
@@ -315,7 +318,7 @@ function Rail({
     <aside className="repo-rail">
       <div className="repo-rail-who">{mode === "change" ? "This change is" : "Selected line written by"}</div>
       <h4 className="serif">
-        {known ? `${commit.projectId}/U${commit.seq}` : short(commit.sha)} · <Inline text={story?.unit.title ?? commit.subject} />
+        {known ? `${projectName(commit.projectId!)}/U${commit.seq}` : short(commit.sha)} · <Inline text={story?.unit.title ?? commit.subject} />
       </h4>
       {commit.verdict ? (
         <div className="s-pine repo-small">✓ {commit.verdict}</div>
@@ -398,6 +401,7 @@ function Rail({
 }
 
 export default function Repo({ id, at, embedded = false }: { id: string; at?: RepoAt; embedded?: boolean }) {
+  const projectName = useProjectName();
   const query = useQuery();
   const get = (k: keyof RepoAt): string | null => (at ? (at[k] === undefined ? null : String(at[k])) : query.get(k));
   const ref = get("ref");
@@ -413,7 +417,7 @@ export default function Repo({ id, at, embedded = false }: { id: string; at?: Re
   const [pickedLine, setPickedLine] = useState<{ path: string; line: number; text: string } | null>(null);
   const [lastFile, setLastFile] = useState<string | null>(null);
   const projectId = repos?.find((r) => r.repo.id === id)?.projects.length === 1 ? repos.find((r) => r.repo.id === id)!.projects[0]!.id : null;
-  const projectOf = (c: CommitUnit) => (c.seq === null ? short(c.sha) : unitLabel(c, projectId));
+  const projectOf = (c: CommitUnit) => (c.seq === null ? short(c.sha) : unitLabel(c, projectId, projectName));
   const open = (t: Tab) => {
     setTabs((ts) => (ts.some((x) => tabKey(x) === tabKey(t)) ? ts : [...ts, t]));
     setActive(tabKey(t));

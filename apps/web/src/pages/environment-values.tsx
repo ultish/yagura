@@ -1,3 +1,4 @@
+import { useProjectName } from "../lib/project-names";
 import { useState } from "react";
 import { api, apiText, useApi, type EnvTemplateFile, type EnvValueView, type EnvironmentDetail, type KeptSlot } from "../api";
 import { clock } from "../lib/format";
@@ -141,6 +142,7 @@ function AddValue({ envId, onAdded }: { envId: string; onAdded: () => void }) {
 }
 
 function Kept({ envId, slots, onChanged }: { envId: string; slots: KeptSlot[]; onChanged: () => void }) {
+  const projectName = useProjectName();
   const action = useAction();
   if (!slots.length) return null;
   return (
@@ -153,7 +155,7 @@ function Kept({ envId, slots, onChanged }: { envId: string; slots: KeptSlot[]; o
         return (
           <div key={slot.leaseId} className="facts" style={{ flexWrap: "wrap", alignItems: "center", gap: 8 }}>
             <Link to={`/a/${slot.attemptId}`}>
-              {slot.unit.projectId} · A{slot.agentNo} for U{slot.unit.seq}
+              {projectName(slot.unit.projectId)} · A{slot.agentNo} for U{slot.unit.seq}
             </Link>
             <span>{slot.reason}</span>
             <span>until {clock(slot.until)}</span>

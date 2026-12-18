@@ -1,3 +1,4 @@
+import { useProjectName } from "../lib/project-names";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { api, useApi, type Proposal, type ProjectSummary, type ThreadMessage, type ThreadView } from "../api";
 import { atEnd } from "../lib/follow";
@@ -64,6 +65,7 @@ interface ProposalBody {
 }
 
 function Outcome({ result }: { result: unknown }) {
+  const projectName = useProjectName();
   const s = startedBy(result);
   if (!hasStarted(s)) return null;
   return (
@@ -71,12 +73,12 @@ function Outcome({ result }: { result: unknown }) {
       <span>Started:</span>
       {s.projects.map((id) => (
         <Link key={`p${id}`} to={`/p/${id}`}>
-          project {id}
+          project {projectName(id)}
         </Link>
       ))}
       {s.units.map((u) => (
         <Link key={`u${u.project}${u.seq}`} to={`/p/${u.project}/u/${u.seq}`}>
-          {u.project} U{u.seq}
+          {projectName(u.project)} U{u.seq}
         </Link>
       ))}
       {s.environments.map((id) => (
@@ -94,6 +96,7 @@ function Outcome({ result }: { result: unknown }) {
 }
 
 export function ProposalCard({ p, onEdit }: { p: Proposal & { routes?: Record<string, { text: string; ok: boolean }> }; onEdit: (text: string) => void }) {
+  const projectName = useProjectName();
   const action = useAction();
   const body = p.body as ProposalBody;
   const pending = p.state === "pending";
@@ -152,7 +155,7 @@ export function ProposalCard({ p, onEdit }: { p: Proposal & { routes?: Record<st
         ))}
         {body.projects?.map((pr) => (
           <li key={`p${pr.id}`}>
-            project <b>{pr.id}</b>: <Inline text={pr.goal} />
+            project <b>{projectName(pr.id)}</b>: <Inline text={pr.goal} />
             <div className="facts" style={{ marginTop: 2 }}>
               <span>
                 done when: <Inline text={pr.predicate} />
@@ -160,7 +163,7 @@ export function ProposalCard({ p, onEdit }: { p: Proposal & { routes?: Record<st
               <span>merge {pr.merge ?? "human"}</span>
               {p.routes?.[pr.id] && <span className={p.routes[pr.id]!.ok ? undefined : "s-bell"}>{p.routes[pr.id]!.text}</span>}
               <span>≥ {pr.minTier ?? "unit-verified"}</span>
-              {pr.after?.length ? <span>after {pr.after.join(", ")}</span> : null}
+              {pr.after?.length ? <span>after {pr.after.map(projectName).join(", ")}</span> : null}
               {pr.units?.length ? <span>{pr.units.length} starting units</span> : null}
             </div>
             {pr.units?.length ? <ProposedUnits units={pr.units} /> : null}
@@ -168,12 +171,12 @@ export function ProposalCard({ p, onEdit }: { p: Proposal & { routes?: Record<st
         ))}
         {body.amend?.map((a) => (
           <li key={`a${a.project}`}>
-            <ProposedUnits units={a.units} prefix={a.project} />
+            <ProposedUnits units={a.units} prefix={projectName(a.project)} />
           </li>
         ))}
         {body.spec?.map((e) => (
           <li key={`s${e.project}${e.section}`}>
-            {e.project} spec, {e.body === null ? "delete section" : "section"} <b>{e.section}</b>
+            {projectName(e.project)} spec, {e.body === null ? "delete section" : "section"} <b>{e.section}</b>
             {e.body !== null && <pre style={{ whiteSpace: "pre-wrap", margin: "4px 0 0" }}>{e.body}</pre>}
           </li>
         ))}

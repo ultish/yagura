@@ -1,3 +1,4 @@
+import { useProjectName } from "../lib/project-names";
 import { useEffect, useState, type ReactNode } from "react";
 import { MessagesSquare, PanelRight } from "lucide-react";
 import { api, navigate, useApi, useQuery, type ProjectSummary, type Thread, type ThreadView } from "../api";
@@ -31,6 +32,7 @@ function StateDot({ open }: { open: boolean }) {
 }
 
 function ThreadList({ current, bare }: { current: number | null; bare?: boolean }) {
+  const projectName = useProjectName();
   const threads = useApi<(Thread & { busy: boolean })[]>("/api/threads");
   const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
   const [confirming, setConfirming] = useState(false);
@@ -151,7 +153,7 @@ function ThreadList({ current, bare }: { current: number | null; bare?: boolean 
             <span>{t.title}</span>
           </div>
           <div className="mono muted" style={{ fontSize: 11.5, marginTop: 2, paddingLeft: 16 }}>
-            {t.busy ? "replying…" : t.projects.join(", ") || "no projects"}
+            {t.busy ? "replying…" : t.projects.map(projectName).join(", ") || "no projects"}
           </div>
         </Link>
       </div>
@@ -265,6 +267,7 @@ function ThreadControls({ threadId, v, busy, onChanged }: { threadId: number; v:
 }
 
 function Ledger({ v, controls, bare }: { v: ThreadView; controls: ReactNode; bare?: boolean }) {
+  const projectName = useProjectName();
   const active = v.decisions.filter((d) => d.supersededBy === null).length;
   const open = v.questions.filter((q) => q.answer === null);
   const started = v.proposals
@@ -295,7 +298,7 @@ function Ledger({ v, controls, bare }: { v: ThreadView; controls: ReactNode; bar
           >
             <span style={{ width: 10, height: 10, borderRadius: 5, background: dot(s), flexShrink: 0 }} />
             <span className="mono" style={{ fontSize: 13 }}>
-              {s.project.id}
+              {s.project.name}
             </span>
             <span className="muted" style={{ fontSize: 12.5 }}>
               {s.project.state === "active" ? `${s.running} running · ${s.workCounts.landed ?? 0} landed` : s.project.state}
@@ -313,7 +316,7 @@ function Ledger({ v, controls, bare }: { v: ThreadView; controls: ReactNode; bar
               className="mono"
               style={{ display: "block", padding: "6px 0", borderTop: "1px solid var(--line2)", fontSize: 13 }}
             >
-              {u.project} U{u.seq}
+              {projectName(u.project)} U{u.seq}
             </Link>
           ))}
         </div>

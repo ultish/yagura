@@ -1,3 +1,4 @@
+import { useProjectName, useRefName } from "../lib/project-names";
 import { answerLabels, groupGates } from "../lib/gates";
 import { actionEntries } from "../lib/actions";
 import { proofLine } from "../lib/proof";
@@ -285,6 +286,7 @@ function AgentsTab({ story, order }: { story: UnitStory; order: TimeOrder }) {
 }
 
 function DependenciesTab({ story }: { story: UnitStory }) {
+  const refName = useRefName();
   if (!story.dependencies.length) return <p className="muted">No unit comes before or after this one.</p>;
   return (
     <div className="hub-table-wrap">
@@ -301,7 +303,7 @@ function DependenciesTab({ story }: { story: UnitStory }) {
             <tr key={`${e.direction}${e.other.id}`}>
               <td>
                 <Link to={`/p/${e.other.projectId}/u/${e.other.seq}`}>
-                  {e.other.name}
+                  {refName(e.other.name)}
                   {e.other.repoId ? ` · ${e.other.repoId}` : ""}
                 </Link>
                 <div className="muted">{clip(e.other.title, 70)}</div>
@@ -728,6 +730,7 @@ function Title({ projectId, seq, title, onSaved }: { projectId: string; seq: num
 type Tab = "timeline" | "code" | "agents" | "deps";
 
 export function Unit({ projectId, seq }: { projectId: string; seq: number }) {
+  const projectName = useProjectName();
   const { data: story, error, reload } = useApi<UnitStory>(`/api/projects/${projectId}/units/${seq}/story`);
   const query = useQuery();
   const narrow = useMediaQuery(FACTS);
@@ -838,7 +841,7 @@ export function Unit({ projectId, seq }: { projectId: string; seq: number }) {
     <main className="story">
       <PageHead>
         <div className="story-crumb mono">
-          <Link to={`/p/${projectId}`}>{projectId}</Link> / U{u.seq}
+          <Link to={`/p/${projectId}`}>{projectName(projectId)}</Link> / U{u.seq}
           {u.repoId ? ` · ${u.repoId}` : ` · ${u.type}`}
           {u.playbook === "guide-upkeep" && <span className="upkeep-tag"> · guide upkeep</span>}
         </div>

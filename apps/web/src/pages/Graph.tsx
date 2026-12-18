@@ -1,3 +1,4 @@
+import { useProjectName } from "../lib/project-names";
 import type { ProjectGraph } from "@yagura/core";
 import { useApi } from "../api";
 import { NODE_H, NODE_W, layoutGraph } from "../lib/graph-layout";
@@ -17,6 +18,7 @@ const TONE: Record<string, string> = {
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 export function Graph({ id }: { id: string }) {
+  const projectName = useProjectName();
   const { data, error } = useApi<ProjectGraph>(`/api/projects/${id}/graph`);
   if (error)
     return (
@@ -35,7 +37,7 @@ export function Graph({ id }: { id: string }) {
     <main>
       <PageHead className="wide">
         <div className="mono muted" style={{ fontSize: 12.5 }}>
-          <Link to={`/p/${id}`}>← {id}</Link>
+          <Link to={`/p/${id}`}>← {projectName(id)}</Link>
           {" · "}
           {data.nodes.length} units · {data.edges.length} after-edges · boxes group units by the proposal or planning round that made them
         </div>

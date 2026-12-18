@@ -94,7 +94,7 @@ export function NewProject() {
             <textarea className="mono" rows={2} value={predicate} onChange={(e) => setPredicate(e.target.value)} style={{ ...field, resize: "vertical" }} />
           </Field>
         )}
-        <Field label="Name (optional)" hint="Becomes the project's id; left empty, it is taken from the goal.">
+        <Field label="Name (optional)" hint="What the dashboard calls the project; its id is made from it. Left empty, the id is taken from the goal.">
           <input className="mono" value={name} onChange={(e) => setName(e.target.value)} style={{ ...field, maxWidth: 320 }} />
         </Field>
 

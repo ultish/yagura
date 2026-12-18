@@ -830,6 +830,24 @@ export function setAndon(db: Db, projectId: ProjectId, reason: string | null): v
   recordEvent(db, reason ? "project.andon" : "project.andon_cleared", { projectId }, { reason });
 }
 
+const PROJECT_NAME_MAX = 100;
+
+export function checkProjectName(name: unknown): string {
+  const next = typeof name === "string" ? name.trim() : "";
+  if (!next) throw new Error("a project name cannot be empty");
+  if (next.length > PROJECT_NAME_MAX) throw new Error(`a project name is at most ${PROJECT_NAME_MAX} characters`);
+  return next;
+}
+
+// Only the label changes: the id is what URLs, mentions and records refer to.
+export function renameProject(db: Db, projectId: ProjectId, name: string): void {
+  const before = getProject(db, projectId).name;
+  const next = checkProjectName(name);
+  if (next === before) return;
+  db.prepare("UPDATE projects SET name = ? WHERE id = ?").run(next, projectId);
+  recordEvent(db, "project.renamed", { projectId }, { from: before, to: next });
+}
+
 export function setMergePolicy(db: Db, projectId: ProjectId, policy: Project["mergePolicy"]): void {
   const before = getProject(db, projectId).mergePolicy;
   db.prepare("UPDATE projects SET merge_policy = ? WHERE id = ?").run(policy, projectId);
