@@ -490,6 +490,7 @@ function toUnit(r: Record<string, unknown>, after: UnitId[]): Unit {
     maxAttempts: r.max_attempts as number,
     createdByDrainId: (r.created_by_drain_id as Unit["createdByDrainId"]) ?? null,
     originProposalId: (r.origin_proposal_id as number | null) ?? null,
+    runNext: (r.run_next as number | null) ?? null,
     heldAt: (r.held_at as IsoTime | null) ?? null,
     holdReason: (r.hold_reason as string | null) ?? null,
     autoMergeAt: (r.auto_merge_at as IsoTime | null) ?? null,

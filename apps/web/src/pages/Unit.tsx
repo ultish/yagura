@@ -540,6 +540,23 @@ function AutoMerge({ story, base, reload }: { story: UnitStory; base: string; re
   );
 }
 
+function RunNext({ base, marked, reload }: { base: string; marked: boolean; reload: () => void }) {
+  const action = useAction();
+  return (
+    <>
+      <button
+        className="btn"
+        type="button"
+        disabled={action.busy}
+        onClick={() => action.run(() => api(`${base}/run-next`, { body: { enabled: !marked } }).then(reload))}
+      >
+        {marked ? "Run in order" : "Run next"}
+      </button>
+      {action.error && <span className="s-bell">{action.error}</span>}
+    </>
+  );
+}
+
 type Form = "retry" | "stop" | "hold" | "release" | "disagree" | null;
 
 export function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; reload: () => void }) {
@@ -638,6 +655,7 @@ export function StatusCard({ story, tone, reload }: { story: UnitStory; tone: st
               Stop
             </button>
           )}
+          {(actions.includes("run-next") || actions.includes("unrun-next")) && <RunNext base={base} marked={actions.includes("unrun-next")} reload={reload} />}
           {actions.includes("hold") && (
             <button className="btn" type="button" onClick={() => setForm("hold")}>
               Pause

@@ -1,5 +1,6 @@
 import { isBuild, spendsAttempt, type Attempt, type FailureMode, type ProjectId, type Unit, type UnitId } from "./domain.js";
 import { needsTestBuild, testBuildOf } from "./publish.js";
+import { slotOrder } from "./runnext.js";
 import { getProject, getUnit, listUnits, openLeadGate, scopePending, unitName, type Db } from "./store.js";
 
 export interface Readiness {
@@ -46,7 +47,8 @@ export function readiness(db: Db, projectId: ProjectId): Readiness {
       else result.waiting.push({ unit: u, reason: `waiting for ${name(build.on)}'s test build` });
     }
   }
-  result.ready.sort((a, b) => a.seq - b.seq);
+  const order = new Map(slotOrder(units).map((u, i) => [u.id, i]));
+  result.ready.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
   return result;
 }
 

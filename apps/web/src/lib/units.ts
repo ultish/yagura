@@ -96,6 +96,11 @@ export function stages(d: ProjectDetail, u: UnitView, now: number): Stage[] {
 }
 
 export function statusLine(d: ProjectDetail, u: UnitView, now: number): { text: string; tone: Tone } {
+  const line = unitStatus(d, u, now);
+  return u.runNext != null && u.state !== "merged" && u.state !== "dropped" ? { ...line, text: `${line.text} Marked to run next.` } : line;
+}
+
+function unitStatus(d: ProjectDetail, u: UnitView, now: number): { text: string; tone: Tone } {
   const work = running(u.attempts);
   const tries = `try ${u.attempts.filter((a) => a.role !== "judge" && a.role !== "lead").length} of ${u.maxAttempts}`;
   const repo = u.repoId ?? "the repo";
@@ -161,13 +166,18 @@ export function groupOf(d: ProjectDetail, u: UnitView): Group {
 }
 
 // What the developer can do to a unit, on its page and its project row alike. The daemon refuses the rest.
-export type UnitAction = "answer" | "retry" | "ask-lead" | "stop" | "hold" | "release" | "drop" | "disagree";
-export function unitActions(u: { state: string; type: string; heldAt?: string | null }, openGates: number, agentRunning: boolean): UnitAction[] {
+export type UnitAction = "answer" | "retry" | "ask-lead" | "stop" | "run-next" | "unrun-next" | "hold" | "release" | "drop" | "disagree";
+export function unitActions(
+  u: { state: string; type: string; heldAt?: string | null; runNext?: number | null },
+  openGates: number,
+  agentRunning: boolean,
+): UnitAction[] {
   const out: UnitAction[] = [];
   if (openGates) out.push("answer");
   if (u.state === "stuck" && !agentRunning) out.push("retry");
   if (u.type === "work" && ((u.state === "stuck" && !agentRunning) || u.state === "ready")) out.push("ask-lead");
   if (agentRunning) out.push("stop");
+  if (u.type === "work" && u.state !== "merged" && u.state !== "dropped") out.push(u.runNext == null ? "run-next" : "unrun-next");
   if (u.type === "work" && u.state !== "merged" && u.state !== "dropped") out.push(u.heldAt ? "release" : "hold", "drop");
   if (u.state === "merged") out.push("disagree");
   return out;
