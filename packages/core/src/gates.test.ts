@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { setSetting } from "./config.js";
 import type { ProjectId, RepoId } from "./domain.js";
 import { defaultExpiredGates, gateDeadline, recentlyResolvedGates } from "./gates.js";
-import { addGate, addProject, addRepo, answerGate, listGates, openStore, type Db } from "./store.js";
+import { addGate, addProject, addRepo, answerGate, dismissGate, listGates, openStore, setAndon, type Db } from "./store.js";
 
 let db: Db;
 const project = "p" as ProjectId;
@@ -61,5 +61,48 @@ describe("gate timeouts", () => {
       [second, "answered"],
       [first, "defaulted"],
     ]);
+  });
+});
+
+describe("clearing the andon", () => {
+  const report = (verb: string) =>
+    addGate(db, { projectId: project, kind: "report", question: `p ${verb}; report in thread 3 (message 9)`, options: ["seen"], defaultOption: "seen" });
+  const stateOf = () => Object.fromEntries(listGates(db, project).map((g) => [g.id, [g.kind, g.state, g.answer]]));
+
+  it("answers the open stop reports as seen and leaves every other gate alone", () => {
+    setAndon(db, project, "disk full");
+    const stopped = report("has stopped");
+    const dismissed = report("has stopped");
+    dismissGate(db, dismissed);
+    const answered = report("has stopped");
+    answerGate(db, answered, "seen");
+    const done = report("is done");
+    const stuck = report("is stuck");
+    const other = addGate(db, { projectId: project, kind: "planner", question: "has stopped; report in thread 1?", options: ["a", "b"] });
+
+    setAndon(db, project, null);
+
+    expect(stateOf()).toEqual({
+      [stopped]: ["report", "answered", "seen"],
+      [dismissed]: ["report", "cancelled", null],
+      [answered]: ["report", "answered", "seen"],
+      [done]: ["report", "open", null],
+      [stuck]: ["report", "open", null],
+      [other]: ["planner", "open", null],
+    });
+    const events = db.prepare("SELECT data_json FROM events WHERE type = 'gate.answered' AND json_extract(data_json, '$.gate') = ?").all(stopped);
+    expect(events).toHaveLength(1);
+    expect(JSON.parse((events[0] as { data_json: string }).data_json)).toMatchObject({ gate: stopped, answer: "seen", by: "andon cleared" });
+  });
+
+  it("does nothing when no report is open, and a later andon gets a fresh gate that clears too", () => {
+    expect(() => setAndon(db, project, null)).not.toThrow();
+    const first = report("has stopped");
+    setAndon(db, project, null);
+    const second = report("has stopped");
+    expect(stateOf()[first]).toEqual(["report", "answered", "seen"]);
+    expect(stateOf()[second]).toEqual(["report", "open", null]);
+    setAndon(db, project, null);
+    expect(stateOf()[second]).toEqual(["report", "answered", "seen"]);
   });
 });
