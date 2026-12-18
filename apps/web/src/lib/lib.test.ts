@@ -820,6 +820,21 @@ describe("settings lists", () => {
     expect(settingShown(tools, true)).toBe("Bash(yagura show:*)\nSkill");
     expect(settingParsed([], "Bash(yagura show:*)\n Skill \n", true)).toEqual(tools);
   });
+
+  it("shows timebox seconds as minutes and saves minutes as seconds", async () => {
+    const { settingShown, settingParsed, settingUnit } = await import("./setting-text");
+    for (const key of ["plan", "work", "judge", "doctor", "watchman"]) expect(settingUnit(`timebox.${key}_seconds`)).toBe("minutes");
+    expect(settingUnit("max_parallel_agents")).toBeNull();
+    const k = "timebox.work_seconds";
+    expect(settingShown(900, false, k)).toBe("15");
+    expect(settingShown(1800, false, k)).toBe("30");
+    expect(settingShown(90, false, k)).toBe("1.5");
+    expect(settingParsed(1800, "20", false, k)).toBe(1200);
+    expect(settingParsed(1800, "1.5", false, k)).toBe(90);
+    expect(settingParsed(1800, " 15 ", false, k)).toBe(900);
+    expect(settingParsed(1800, "20", false)).toBe(20);
+    for (const bad of ["0", "-3", "abc", "", "1e999", "NaN"]) expect(() => settingParsed(1800, bad, false, k)).toThrow();
+  });
 });
 
 describe("what a proposal started", () => {
