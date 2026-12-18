@@ -278,6 +278,8 @@ Purpose: everything the project page shows.
   - `elsewhere`: `{ unitId, name, state }[]`, dependencies on other projects
   - `gates`: [Gate](#gate)`[]`
   - `waiting`: `{ unitId, reason }[]`
+  - `queue`: unit database ids of the units waiting only for an agent slot, in the order the engine hands slots out: ready units, and building or judging units with no agent running. Empty while the project is stopped, paused or closed
+  - `slotsFull`: `true` when the project or yagura is at its cap of running agents
   - `skills`: `{ skill, purposes, repos, installed }[]`
 
 ### `GET /api/projects/:id/graph`

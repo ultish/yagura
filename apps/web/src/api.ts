@@ -165,6 +165,8 @@ export interface ProjectDetail extends ProjectSummary {
   elsewhere?: { unitId: number; name: string; state: string }[];
   gates: Gate[];
   waiting: { unitId: number; reason: string }[];
+  queue: UnitView["id"][];
+  slotsFull: boolean;
   threads: number[];
   originThreadId: number | null;
   skills: { skill: string; purposes: string[]; repos: string[]; installed: boolean }[];

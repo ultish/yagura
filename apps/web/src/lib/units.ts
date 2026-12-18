@@ -100,22 +100,48 @@ export function statusLine(d: ProjectDetail, u: UnitView, now: number): { text: 
   return u.runNext != null && u.state !== "merged" && u.state !== "dropped" ? { ...line, text: `${line.text} Marked to run next.` } : line;
 }
 
+// A unit's place in its project's queue for an agent slot, counted from 1, or null when it is not waiting only for a slot.
+export function queueNumber(d: ProjectDetail, u: UnitView): number | null {
+  const at = (d.queue ?? []).indexOf(u.id);
+  return at < 0 ? null : at + 1;
+}
+
+function haltedLine(d: ProjectDetail): { text: string; tone: Tone } | null {
+  const p = d.project;
+  if (p.andonReason) return { text: `Project stopped (${p.andonReason}); it will not start until the stop is cleared.`, tone: "bell" };
+  if (p.state === "paused") return { text: "Project paused; it will not start until the project resumes.", tone: "muted" };
+  if (p.state === "closed" || p.state === "closing") return { text: `Project ${p.state}; it will not start.`, tone: "muted" };
+  return null;
+}
+
+function queued(d: ProjectDetail, u: UnitView, label: string, fallback: string, what = "waiting for an agent slot"): { text: string; tone: Tone } {
+  const n = queueNumber(d, u);
+  if (n === null) return { text: fallback, tone: "muted" };
+  const slots = d.slotsFull ? " The agent slots are full." : "";
+  return { text: `${label} #${n}; ${what}.${slots}`, tone: "muted" };
+}
+
 function unitStatus(d: ProjectDetail, u: UnitView, now: number): { text: string; tone: Tone } {
   const work = running(u.attempts);
   const tries = `try ${u.attempts.filter((a) => a.role !== "judge" && a.role !== "lead").length} of ${u.maxAttempts}`;
   const repo = u.repoId ?? "the repo";
+  const idle = (u.state === "waiting" || u.state === "building" || u.state === "judging") && !work;
+  const halted = idle ? haltedLine(d) : null;
   if (u.heldAt && u.state !== "merged" && u.state !== "dropped")
     return { text: `Paused by you${u.holdReason ? `: ${u.holdReason}` : ""}. Nothing starts until you resume it.`, tone: "bell" };
   switch (u.state) {
     case "building":
-      return { text: work ? `Worker running for ${elapsed(work, now)} (${tries}).` : "Worker starting.", tone: "lamp" };
+      if (work) return { text: `Worker running for ${elapsed(work, now)} (${tries}).`, tone: "lamp" };
+      return halted ?? queued(d, u, "Queued", "Worker starting.");
     case "waiting": {
+      if (halted) return halted;
       const w = waitingReason(d, u);
-      return w ? { text: `Waiting: ${w}.`, tone: "muted" } : { text: "Queued; starts when an agent slot is free.", tone: "muted" };
+      return w ? { text: `Blocked: ${w}.`, tone: "muted" } : queued(d, u, "Queued", "Ready to start.");
     }
     case "judging": {
       const j = runningJudge(u);
-      return j ? { text: `The judge is looking at it (${elapsed(j, now)}).`, tone: "lamp" } : { text: "Handed off; the judge is next.", tone: "info" };
+      if (j) return { text: `The judge is looking at it (${elapsed(j, now)}).`, tone: "lamp" };
+      return halted ?? queued(d, u, "Queued", "Handed off; the judge is next.", "the judge waits for an agent slot");
     }
     case "ready": {
       const ask = openGateFor(d, u);
