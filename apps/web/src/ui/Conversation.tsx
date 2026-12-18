@@ -3,7 +3,7 @@ import { api, useApi, type Proposal, type ProjectSummary, type ThreadMessage, ty
 import { atEnd } from "../lib/follow";
 import { clock } from "../lib/format";
 import { Inline, Markdown } from "../lib/markdown";
-import { hasStarted, startedBy } from "../lib/proposal-result";
+import { hasStarted, replacedBy, startedBy } from "../lib/proposal-result";
 import { useMediaQuery } from "../lib/media";
 import { checkImages, imageFilesOf, toBase64 } from "../lib/pasted-image";
 import { Link } from "./Link";
@@ -93,10 +93,11 @@ function Outcome({ result }: { result: unknown }) {
   );
 }
 
-function ProposalCard({ p, onEdit }: { p: Proposal & { routes?: Record<string, { text: string; ok: boolean }> }; onEdit: (text: string) => void }) {
+export function ProposalCard({ p, onEdit }: { p: Proposal & { routes?: Record<string, { text: string; ok: boolean }> }; onEdit: (text: string) => void }) {
   const action = useAction();
   const body = p.body as ProposalBody;
   const pending = p.state === "pending";
+  const successor = p.state === "discarded" ? replacedBy(p.result) : null;
   const tone = pending ? "var(--bad-border)" : p.state === "applied" ? "var(--ok-border)" : "var(--btnline)";
   return (
     <div style={{ marginTop: 12, border: `1px solid ${tone}`, borderRadius: 6, padding: "14px 16px", background: "var(--bg)" }}>
@@ -178,6 +179,11 @@ function ProposalCard({ p, onEdit }: { p: Proposal & { routes?: Record<string, {
         ))}
       </ul>
       {p.state === "applied" && <Outcome result={p.result} />}
+      {successor !== null && (
+        <div className="muted" style={{ fontSize: 13, marginTop: 8 }}>
+          Replaced by proposal {successor}
+        </div>
+      )}
       {p.state === "failed" && (
         <div className="s-bell" style={{ fontSize: 13, marginTop: 8 }}>
           {String((p.result as { error?: string } | null)?.error ?? "failed")}

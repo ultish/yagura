@@ -25,3 +25,9 @@ export function startedBy(result: unknown): Started {
 }
 
 export const hasStarted = (s: Started): boolean => s.projects.length + s.environments.length + s.repos.length + s.units.length > 0;
+
+// The proposal that took a discarded one's place, when it was not the developer who discarded it.
+export function replacedBy(result: unknown): number | null {
+  const by = result && typeof result === "object" ? (result as Record<string, unknown>).replacedBy : null;
+  return typeof by === "number" ? by : null;
+}
