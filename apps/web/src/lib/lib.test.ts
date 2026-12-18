@@ -138,8 +138,17 @@ describe("unit stages and status", () => {
     const u = unit({ state: "building", heldAt: "2026-01-01T00:00:00Z" as never, holdReason: "schema not deployed" });
     expect(statusLine(detail([u]), u, NOW)).toEqual({ text: "Paused by you: schema not deployed. Nothing starts until you resume it.", tone: "bell" });
     expect(groupOf(detail([u]), u)).toBe("bell");
-    expect(unitActions(u, 0, false)).toEqual(["release", "drop"]);
-    expect(unitActions(unit({ state: "waiting" }), 0, false)).toEqual(["hold", "drop"]);
+    expect(unitActions(u, 0, false)).toEqual(["run-next", "release", "drop"]);
+    expect(unitActions(unit({ state: "waiting" }), 0, false)).toEqual(["run-next", "hold", "drop"]);
+  });
+
+  it("offers Run next on an unfinished unit, undoes it once marked, and says which units are marked", () => {
+    const marked = unit({ state: "waiting", runNext: 2 });
+    expect(unitActions(marked, 0, false)).toEqual(["unrun-next", "hold", "drop"]);
+    expect(statusLine(detail([marked]), marked, NOW).text).toMatch(/Marked to run next\.$/);
+    const plain = unit({ state: "waiting", runNext: null });
+    expect(statusLine(detail([plain]), plain, NOW).text).not.toMatch(/run next/);
+    expect(unitActions(unit({ state: "merged" }), 0, false)).toEqual(["disagree"]);
   });
 
   it("puts a flame on the work stage while a worker runs", () => {
@@ -213,13 +222,13 @@ describe("unit stages and status", () => {
 describe("the unit page's status card and state graphic", () => {
   it("offers the developer only what the daemon accepts in each state", () => {
     const work = (state: string) => ({ state, type: "work" });
-    expect(unitActions(work("stuck"), 1, false)).toEqual(["answer", "retry", "ask-lead", "hold", "drop"]);
-    expect(unitActions(work("stuck"), 0, true)).toEqual(["stop", "hold", "drop"]);
-    expect(unitActions(work("judging"), 0, true)).toEqual(["stop", "hold", "drop"]);
-    expect(unitActions(work("building"), 0, true)).toEqual(["stop", "hold", "drop"]);
-    expect(unitActions(work("building"), 0, false)).toEqual(["hold", "drop"]);
-    expect(unitActions(work("waiting"), 0, false)).toEqual(["hold", "drop"]);
-    expect(unitActions(work("ready"), 1, false)).toEqual(["answer", "ask-lead", "hold", "drop"]);
+    expect(unitActions(work("stuck"), 1, false)).toEqual(["answer", "retry", "ask-lead", "run-next", "hold", "drop"]);
+    expect(unitActions(work("stuck"), 0, true)).toEqual(["stop", "run-next", "hold", "drop"]);
+    expect(unitActions(work("judging"), 0, true)).toEqual(["stop", "run-next", "hold", "drop"]);
+    expect(unitActions(work("building"), 0, true)).toEqual(["stop", "run-next", "hold", "drop"]);
+    expect(unitActions(work("building"), 0, false)).toEqual(["run-next", "hold", "drop"]);
+    expect(unitActions(work("waiting"), 0, false)).toEqual(["run-next", "hold", "drop"]);
+    expect(unitActions(work("ready"), 1, false)).toEqual(["answer", "ask-lead", "run-next", "hold", "drop"]);
     expect(unitActions(work("merged"), 0, false)).toEqual(["disagree"]);
     expect(unitActions(work("dropped"), 0, false)).toEqual([]);
     expect(unitActions({ state: "building", type: "plan" }, 0, true)).toEqual(["stop"]);

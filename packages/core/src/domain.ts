@@ -316,6 +316,8 @@ export interface Unit {
   // The applied proposal that made this unit; null for units from planning rounds, by hand, or from before it was recorded and not derivable.
   originProposalId: number | null;
   // Set while the developer holds the unit: no worker, judge or unit lead starts on it until it is released.
+  // Set while the developer wants the unit to get the next free agent slot; a higher number was asked for later and goes first.
+  runNext: number | null;
   heldAt: IsoTime | null;
   holdReason: string | null;
   // Set while the developer's auto-merge is on: yagura merges the unit once nothing blocks it, and autoMergeWaiting says what does now.

@@ -167,6 +167,16 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
                 Stop
               </button>
             )}
+            {(can.includes("run-next") || can.includes("unrun-next")) && (
+              <button
+                className="btn"
+                type="button"
+                disabled={action.busy}
+                onClick={() => action.run(() => api(`${base}/run-next`, { body: { enabled: can.includes("run-next") } }))}
+              >
+                {can.includes("unrun-next") ? "Run in order" : "Run next"}
+              </button>
+            )}
             {(can.includes("hold") || can.includes("release")) && (
               <button className="btn" type="button" onClick={() => setHolding(true)}>
                 {can.includes("release") ? "Resume" : "Pause"}

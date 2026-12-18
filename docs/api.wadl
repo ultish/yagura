@@ -694,6 +694,25 @@ A browser EventSource reconnects to the same URL. With since in the URL, that UR
                   </response>
                 </method>
               </resource>
+              <resource path="run-next">
+                <method name="POST" id="post-projects-id-units-seq-run-next">
+                  <doc xml:lang="en">Mark an unfinished unit to get its project's next free agent slot ahead of the other units, or take the mark off again.</doc>
+                  <request>
+                    <param href="#authorization"/>
+                    <param href="#token"/>
+                    <representation mediaType="application/json">
+                      <doc xml:lang="en">Body: { enabled? }. Anything other than false marks the unit.</doc>
+                    </representation>
+                  </request>
+                  <response status="200">
+                    <doc xml:lang="en">UnitView.</doc>
+                    <representation mediaType="application/json"/>
+                  </response>
+                  <response status="400 401 404 409">
+                    <representation href="#error"/>
+                  </response>
+                </method>
+              </resource>
               <resource path="auto-merge">
                 <method name="POST" id="post-projects-id-units-seq-auto-merge">
                   <doc xml:lang="en">Turn auto-merge on or off for one unit.</doc>

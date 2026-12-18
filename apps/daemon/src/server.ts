@@ -53,6 +53,8 @@ import {
   closeProject,
   dropUnit,
   holdUnit,
+  markRunNext,
+  unmarkRunNext,
   releaseUnit,
   reopenProject,
   runQueuedTurns,
@@ -525,6 +527,18 @@ export function createApp(opts: ServerOptions): Hono {
     try {
       if (enabled) enableAutoMerge(db, unit.id);
       else cancelAutoMerge(db, unit.id);
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 409);
+    }
+    return c.json(unitView(db, getUnit(db, unit.id)));
+  });
+
+  app.post("/api/projects/:id/units/:seq/run-next", async (c) => {
+    const unit = getUnitBySeq(db, c.req.param("id") as ProjectId, Number(c.req.param("seq")));
+    const enabled = ((await c.req.json().catch(() => ({}))) as { enabled?: unknown }).enabled !== false;
+    try {
+      if (enabled) markRunNext(db, unit.id);
+      else unmarkRunNext(db, unit.id);
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : String(e) }, 409);
     }
