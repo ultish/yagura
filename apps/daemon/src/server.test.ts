@@ -1139,3 +1139,27 @@ describe("watchman API", () => {
     });
   });
 });
+
+describe("renaming a project", () => {
+  const rename = (name: unknown) => post(`/api/projects/${project}/options`, { name });
+  const stored = async () => ((await (await get(`/api/projects/${project}`)).json()) as { project: { id: string; name: string } }).project;
+
+  it("saves the trimmed name and leaves the id alone", async () => {
+    expect((await rename("  Order desk  ")).status).toBe(200);
+    expect(await stored()).toMatchObject({ id: "orders", name: "Order desk" });
+  });
+
+  it("refuses an empty, blank, overlong or non-text name, changing nothing else in the same request", async () => {
+    for (const name of ["", "  \t ", "x".repeat(101), 7, null]) {
+      const res = await post(`/api/projects/${project}/options`, { name, merge: "auto" });
+      expect([name, res.status]).toEqual([name, 400]);
+    }
+    expect(await stored()).toMatchObject({ name: "Orders", mergePolicy: "human" });
+  });
+
+  it("names the project in a mention suggestion while the token stays the id", async () => {
+    await rename("Order desk");
+    const found = (await (await get("/api/mentions?q=desk")).json()) as { token: string; label: string }[];
+    expect(found.find((s) => s.token === "orders")?.label).toBe("project · Order desk · active · ship it");
+  });
+});

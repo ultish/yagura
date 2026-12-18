@@ -1,3 +1,4 @@
+import { useProjectName } from "../lib/project-names";
 import { upkeepMessage, type UpkeepAnswer } from "../lib/upkeep";
 import { useEffect, useState } from "react";
 import { api, useApi, type RepoView } from "../api";
@@ -124,6 +125,7 @@ export function AddRepo({ onAdded }: { onAdded: (added: RepoView) => void }) {
 }
 
 export function Repos() {
+  const projectName = useProjectName();
   const { data, error, reload } = useApi<RepoView[]>("/api/repos");
   const [settings, setSettings] = useState<string | null>(null);
   const upkeep = useAction();
@@ -188,7 +190,7 @@ export function Repos() {
                       <span>
                         last {sha(v.lastLanded.sha)} ·{" "}
                         <Link to={`/p/${v.lastLanded.projectId}/u/${v.lastLanded.seq}`}>
-                          {v.lastLanded.projectId} U{v.lastLanded.seq}
+                          {projectName(v.lastLanded.projectId)} U{v.lastLanded.seq}
                         </Link>{" "}
                         · {clock(v.lastLanded.at)}
                       </span>
@@ -198,7 +200,7 @@ export function Repos() {
                         {v.projects.map((p, i) => (
                           <span key={p.id}>
                             {i ? ", " : ""}
-                            <Link to={`/p/${p.id}`}>{p.id}</Link>
+                            <Link to={`/p/${p.id}`}>{projectName(p.id)}</Link>
                             {p.state === "closed" ? " (closed)" : ""}
                           </span>
                         ))}
@@ -218,7 +220,7 @@ export function Repos() {
                       onClick={() =>
                         void upkeep.run(async () => {
                           const a = await api<UpkeepAnswer>(`/api/repos/${v.repo.id}/upkeep`, { body: {} });
-                          setUpkeepSaid({ repo: v.repo.id, ...upkeepMessage(a) });
+                          setUpkeepSaid({ repo: v.repo.id, ...upkeepMessage({ ...a, project: a.project && projectName(a.project) }) });
                         })
                       }
                     >
@@ -257,7 +259,7 @@ export function Repos() {
                           <span key={`${u.projectId}-${u.seq}`}>
                             {i ? ", " : ""}
                             <Link to={`/p/${u.projectId}/u/${u.seq}`}>
-                              {u.projectId} U{u.seq}
+                              {projectName(u.projectId)} U{u.seq}
                             </Link>
                           </span>
                         ))}

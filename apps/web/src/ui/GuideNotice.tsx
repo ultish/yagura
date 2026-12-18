@@ -1,3 +1,4 @@
+import { useProjectName } from "../lib/project-names";
 import { useState } from "react";
 import { api, useApi } from "../api";
 import { Link } from "./Link";
@@ -11,6 +12,7 @@ interface GuideState {
 // A repo with no verification guide says so, and the developer starts its creation here: one unit in a project that uses the repo.
 // The note is what only the developer knows (how to start the app, what to avoid); the agent cannot stop and ask for it mid-run.
 export function GuideNotice({ repoId, projects, onChange }: { repoId: string; projects: string[]; onChange?: () => void }) {
+  const projectName = useProjectName();
   const { data, reload } = useApi<GuideState>(`/api/repos/${repoId}/guide`);
   const action = useAction();
   const [asking, setAsking] = useState(false);
@@ -35,7 +37,7 @@ export function GuideNotice({ repoId, projects, onChange }: { repoId: string; pr
           <>
             {" "}
             <Link to={`/p/${c.projectId}/u/${c.seq}`}>
-              {c.projectId} U{c.seq}
+              {projectName(c.projectId)} U{c.seq}
             </Link>{" "}
             is creating it ({c.state}).
           </>
@@ -66,7 +68,7 @@ export function GuideNotice({ repoId, projects, onChange }: { repoId: string; pr
                 <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
                   {projects.map((p) => (
                     <option key={p} value={p}>
-                      {p}
+                      {projectName(p)}
                     </option>
                   ))}
                 </select>

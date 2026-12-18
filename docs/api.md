@@ -304,7 +304,7 @@ Purpose: stop all work on a project, or clear the stop.
 
 Purpose: change a project's own choices.
 
-- Body: `{ merge?, environmentId?, standing?, refs?, targets? }`. `merge` is `"auto"` or `"human"`, `refs` is a list of strings, `targets` maps a repo id to the branch its work lands on (`null` for the default branch).
+- Body: `{ name?, merge?, environmentId?, standing?, refs?, targets? }`. `name` is the project's display name, 1 to 100 characters after trimming; its id, URLs and `@mentions` do not change. `merge` is `"auto"` or `"human"`, `refs` is a list of strings, `targets` maps a repo id to the branch its work lands on (`null` for the default branch).
 - Response: `{ project: Project }`.
 
 ### `POST /api/projects/:id/state`

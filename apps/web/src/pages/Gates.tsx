@@ -1,3 +1,4 @@
+import { useProjectName } from "../lib/project-names";
 import { useApi, type BellItem, type Gate } from "../api";
 import { clock } from "../lib/format";
 import { Inline } from "../lib/markdown";
@@ -25,6 +26,7 @@ const GROUPS: { title: string; test: (i: BellItem) => boolean }[] = [
 ];
 
 export function Gates() {
+  const projectName = useProjectName();
   const { data, error } = useApi<Inbox>("/api/inbox");
   return (
     <main className="gates-page" style={{ padding: "26px 36px 48px", display: "flex", flexDirection: "column", gap: 24 }}>
@@ -65,7 +67,7 @@ export function Gates() {
               return (
                 <TableRow key={g.id} linked>
                   <td className="tbl-name">
-                    <Link to={to}>{g.unit ? `${g.projectId} · U${g.unit.seq}` : g.projectId}</Link>
+                    <Link to={to}>{g.unit ? `${projectName(g.projectId)} · U${g.unit.seq}` : projectName(g.projectId)}</Link>
                   </td>
                   <ClampCell title={g.question}>
                     <Inline text={g.question} />

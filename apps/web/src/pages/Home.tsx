@@ -1,3 +1,4 @@
+import { useProjectName } from "../lib/project-names";
 import { useEffect, useRef, useState } from "react";
 import { api, navigate, useApi, useNow, type AgentRow, type BellItem, type ProjectSummary, type Thread } from "../api";
 import { PANELS, useMediaQuery } from "../lib/media";
@@ -74,6 +75,7 @@ function TalkBox() {
 }
 
 function Lanterns({ now }: { now: number }) {
+  const projectName = useProjectName();
   const agents = useApi<{ attempts: AgentRow[]; caps: { maxParallelAgents: number; running: number } }>("/api/agents?recent=0");
   const running = agents.data?.attempts.filter((a) => a.state === "running") ?? [];
   const role = (a: AgentRow) => roleOf(a.unit.type, a.harness, a.n, a.role);
@@ -103,7 +105,7 @@ function Lanterns({ now }: { now: number }) {
           <span className="shoji" style={{ width: 12, height: 16, borderRadius: 2, background: "var(--lamp)", flexShrink: 0 }} />
           <span style={{ flexGrow: 1, minWidth: 0 }}>
             <span style={{ display: "block", fontSize: 14.5 }}>
-              {a.unit.projectId} ·{" "}
+              {projectName(a.unit.projectId)} ·{" "}
               {a.unit.type === "plan" ? (
                 <RoleLabel role="planner" text="project lead" />
               ) : (
@@ -124,6 +126,7 @@ function Lanterns({ now }: { now: number }) {
 }
 
 function Conversations() {
+  const projectName = useProjectName();
   const threads = useApi<(Thread & { busy: boolean })[]>("/api/threads");
   const list = (threads.data ?? []).filter((t) => t.state === "open").slice(0, 4);
   return (
@@ -145,7 +148,7 @@ function Conversations() {
         >
           <span style={{ fontSize: 14.5 }}>{t.title}</span>
           <span className="mono muted" style={{ display: "block", fontSize: 12 }}>
-            {t.busy ? "watchman is replying…" : t.projects.join(", ") || "no projects yet"}
+            {t.busy ? "watchman is replying…" : t.projects.map(projectName).join(", ") || "no projects yet"}
           </span>
         </Link>
       ))}

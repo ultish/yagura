@@ -1,3 +1,4 @@
+import { useProjectName } from "../lib/project-names";
 import { useState } from "react";
 import { api, useApi, useNow, type EnvironmentView } from "../api";
 import { roleOf } from "../lib/units";
@@ -284,11 +285,12 @@ function settingsOf(v: EnvironmentView): string | null {
 }
 
 function Holders({ v }: { v: EnvironmentView }) {
+  const projectName = useProjectName();
   const now = useNow();
   if (!v.active.length && !v.queued.length) return null;
   const who = (h: EnvironmentView["active"][number] | EnvironmentView["queued"][number]) => (
     <Link to={`/a/${h.attemptId}`}>
-      {h.unit.projectId} · <RoleLabel role={roleOf(h.unit.type)} /> A{h.agentNo} for U{h.unit.seq}
+      {projectName(h.unit.projectId)} · <RoleLabel role={roleOf(h.unit.type)} /> A{h.agentNo} for U{h.unit.seq}
     </Link>
   );
   return (
@@ -308,6 +310,7 @@ function Holders({ v }: { v: EnvironmentView }) {
 }
 
 export function Environments() {
+  const projectName = useProjectName();
   const { data, error, reload } = useApi<EnvironmentView[]>("/api/environments");
   const [editing, setEditing] = useState<string | null>(null);
   return (
@@ -357,7 +360,7 @@ export function Environments() {
                         {v.projects.map((p, i) => (
                           <span key={p.id}>
                             {i ? ", " : ""}
-                            <Link to={`/p/${p.id}`}>{p.id}</Link>
+                            <Link to={`/p/${p.id}`}>{projectName(p.id)}</Link>
                             {p.state === "closed" ? " (closed)" : ""}
                           </span>
                         ))}

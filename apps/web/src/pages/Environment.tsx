@@ -1,3 +1,4 @@
+import { useProjectName } from "../lib/project-names";
 import { useState } from "react";
 import type { DoctorRun } from "@yagura/core";
 import { DoctorReportList } from "./DoctorRun";
@@ -378,6 +379,7 @@ function StatusCard({ id, actions, runs, reload }: { id: string; actions: Action
 }
 
 export function Environment({ id }: { id: string }) {
+  const projectName = useProjectName();
   const detail = useApi<EnvironmentDetail>(`/api/environments/${id}`);
   const actions = useApi<ActionView[]>(`/api/environments/${id}/actions`);
   const doctor = useApi<DoctorRun[]>(`/api/environments/${id}/doctor`);
@@ -424,7 +426,7 @@ export function Environment({ id }: { id: string }) {
               ? detail.data.projects.map((p, i) => (
                   <span key={p.id}>
                     {i ? ", " : ""}
-                    <Link to={`/p/${p.id}`}>{p.id}</Link>
+                    <Link to={`/p/${p.id}`}>{projectName(p.id)}</Link>
                     {p.state === "closed" ? " (closed)" : ""}
                   </span>
                 ))

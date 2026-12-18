@@ -110,13 +110,14 @@ export function suggestMentions(db: Db, query: string, limit = 20): Suggestion[]
   }
   const like = `%${q}%`;
   for (const p of db
-    .prepare("SELECT id, state, goal FROM projects WHERE id LIKE ? OR name LIKE ? ORDER BY id LIKE ? DESC, created_at DESC LIMIT ?")
+    .prepare("SELECT id, name, state, goal FROM projects WHERE id LIKE ? OR name LIKE ? ORDER BY id LIKE ? DESC, created_at DESC LIMIT ?")
     .all(like, like, `${q}%`, limit) as {
     id: string;
+    name: string;
     state: string;
     goal: string;
   }[])
-    out.push({ token: p.id, kind: "project", label: `project · ${p.state} · ${p.goal}` });
+    out.push({ token: p.id, kind: "project", label: `project · ${p.name === p.id ? "" : `${p.name} · `}${p.state} · ${p.goal}` });
   for (const u of db
     .prepare(`SELECT project_id, seq, state, title FROM units WHERE type = 'work' AND (title LIKE ? OR goal LIKE ?) ORDER BY updated_at DESC LIMIT ?`)
     .all(like, like, q.length >= 3 ? limit : 0) as { project_id: string; seq: number; state: string; title: string }[])

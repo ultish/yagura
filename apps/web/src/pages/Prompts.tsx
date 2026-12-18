@@ -1,3 +1,4 @@
+import { useProjectName } from "../lib/project-names";
 import { useEffect, useState } from "react";
 import { api, useApi, useQuery, type AttemptDetail } from "../api";
 import { Link } from "../ui/Link";
@@ -176,6 +177,7 @@ function NotesBox({ label, value, save, rows = 3 }: { label: string; value: stri
 
 // With a project: its overrides and notes. Without one: the global guidance every project uses unless it sets its own, the watchman's included.
 export function Prompts({ projectId }: { projectId: string | null }) {
+  const projectName = useProjectName();
   const view = useApi<PromptsView>(projectId ? `/api/prompts?project=${projectId}` : "/api/prompts");
   const [role, setRole] = useState(useQuery().get("role") ?? "planner");
   const [draft, setDraft] = useState("");
@@ -205,7 +207,7 @@ export function Prompts({ projectId }: { projectId: string | null }) {
       <div className="mono muted" style={{ fontSize: 12.5 }}>
         {projectId ? (
           <>
-            <Link to={`/p/${projectId}`}>{projectId}</Link> / prompts · <Link to="/prompts">global guidance →</Link>
+            <Link to={`/p/${projectId}`}>{projectName(projectId)}</Link> / prompts · <Link to="/prompts">global guidance →</Link>
           </>
         ) : (
           "every project / prompts"
