@@ -10,7 +10,7 @@ import { spendsAttempt, type ProjectId, type RepoId, type UnitId } from "./domai
 import { dropUnit } from "./drop.js";
 import { holdUnit } from "./hold.js";
 import { markRunNext, unmarkRunNext } from "./runnext.js";
-import { readiness } from "./schedule.js";
+import { readiness, slotQueue } from "./schedule.js";
 import { Engine } from "./engine.js";
 import { applyDelta, PlanDelta } from "./plan.js";
 import { commitAll, git } from "./git.js";
@@ -164,6 +164,36 @@ describe("running a unit next", () => {
     merge(c);
     expect(readiness(db, project).ready.map((u) => u.id)).toEqual([d, a, b]);
   }, 30_000);
+
+  it("numbers the units that wait only for a slot in the order the scheduler starts them, and leaves the rest out", async () => {
+    oneSlot();
+    const [a, b, c, d] = [unit(), unit(), unit(), unit()] as const;
+    const blocked = unit([a]);
+    const onHold = unit();
+    holdUnit(db, onHold);
+    markRunNext(db, c);
+    const building = unit();
+    transitionUnit(db, building, "building", { round: { kind: "first" } });
+    const judging = unit();
+    transitionUnit(db, judging, "building", { round: { kind: "first" } });
+    transitionUnit(db, judging, "judging", {});
+    const queue = () => slotQueue(db, project);
+    expect(queue()).toEqual([c, a, b, d, building, judging]);
+    expect(queue()).not.toContain(blocked);
+    expect(queue()).not.toContain(onHold);
+    const first = queue()[0]!;
+    await tickToIdle();
+    expect(started(a, b, c, d)).toEqual([first]);
+  }, 30_000);
+
+  it("has no queue while the project is stopped, paused or closed", () => {
+    const a = unit();
+    expect(slotQueue(db, project)).toEqual([a]);
+    db.prepare("UPDATE projects SET andon_reason = 'x' WHERE id = ?").run(project);
+    expect(slotQueue(db, project)).toEqual([]);
+    db.prepare("UPDATE projects SET andon_reason = NULL, state = 'paused' WHERE id = ?").run(project);
+    expect(slotQueue(db, project)).toEqual([]);
+  });
 
   it("does not push forward a unit that is already merged", () => {
     const a = unit();
