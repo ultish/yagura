@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { api, useApi, type SettingsOverview } from "../api";
 import { filterSettings, groupSettings } from "../lib/setting-groups";
-import { settingParsed, settingShown } from "../lib/setting-text";
+import { settingParsed, settingShown, settingUnit } from "../lib/setting-text";
 import { useAction } from "./rows";
 
 type Setting = SettingsOverview["settings"][number];
@@ -52,6 +52,8 @@ function Control({ s, id, text, setText }: { s: Setting; id: string; text: strin
       id={id}
       className="mono"
       type={number ? "number" : "text"}
+      step={settingUnit(s.key) ? "any" : undefined}
+      min={settingUnit(s.key) ? 0 : undefined}
       value={text}
       placeholder={s.emptyMeans ?? undefined}
       onChange={(e) => setText(e.target.value)}
@@ -61,17 +63,18 @@ function Control({ s, id, text, setText }: { s: Setting; id: string; text: strin
 }
 
 export function SettingRow({ s, scope, scopeId, cap, onSaved }: { s: Setting; scope: SettingScope; scopeId: string; cap?: string; onSaved: () => void }) {
-  const [text, setText] = useState(settingShown(s.value, s.lines));
+  const [text, setText] = useState(settingShown(s.value, s.lines, s.key));
   const action = useAction();
-  const dirty = text !== settingShown(s.value, s.lines);
+  const dirty = text !== settingShown(s.value, s.lines, s.key);
   const save = () =>
     action.run(
-      async () => (await api("/api/settings", { body: { scope, id: scopeId, key: s.key, value: settingParsed(s.default, text, s.lines) } }), onSaved()),
+      async () => (await api("/api/settings", { body: { scope, id: scopeId, key: s.key, value: settingParsed(s.default, text, s.lines, s.key) } }), onSaved()),
     );
   const reset = () => action.run(async () => (await api("/api/settings/clear", { body: { scope, id: scopeId, key: s.key } }), onSaved()));
   const id = `setting-${scope}-${scopeId}-${s.key}`.replace(/\W+/g, "-");
   const clip = (t: string) => (t.length > 40 ? `${t.slice(0, 39)}…` : t);
-  const show = (v: unknown) => (isEmpty(v) ? `empty, which means ${s.emptyMeans ?? "nothing is set"}` : clip(settingShown(v, s.lines).split("\n").join(", ")));
+  const show = (v: unknown) =>
+    isEmpty(v) ? `empty, which means ${s.emptyMeans ?? "nothing is set"}` : clip(settingShown(v, s.lines, s.key).split("\n").join(", "));
   const status =
     s.source === scope
       ? scope === "global"
@@ -87,9 +90,10 @@ export function SettingRow({ s, scope, scopeId, cap, onSaved }: { s: Setting; sc
       <div className="body">
         <label htmlFor={id} className="goal" style={{ fontSize: 15 }}>
           {s.title}
+          {settingUnit(s.key) && <span className="muted"> (minutes)</span>}
         </label>
-        <div className="setting-help">{s.help}</div>
-        {s.example && !s.options && (
+        <div className="setting-help">{settingUnit(s.key) ? s.help.replace(/, in seconds\.$/, ", in minutes.") : s.help}</div>
+        {s.example && !s.options && !settingUnit(s.key) && (
           <div className="setting-eg mono">
             e.g. <span>{s.example}</span>
           </div>
@@ -102,7 +106,7 @@ export function SettingRow({ s, scope, scopeId, cap, onSaved }: { s: Setting; sc
         </div>
         {masks && (
           <div className="s-bell" style={{ fontSize: 13, marginTop: 4 }}>
-            This is empty here, so the value from further up ({clip(settingShown(s.inherited, s.lines).split("\n").join(", "))}) is not used. Remove the
+            This is empty here, so the value from further up ({clip(settingShown(s.inherited, s.lines, s.key).split("\n").join(", "))}) is not used. Remove the
             override to use it.
           </div>
         )}
@@ -121,6 +125,7 @@ export function SettingRow({ s, scope, scopeId, cap, onSaved }: { s: Setting; sc
         }}
       >
         <Control s={s} id={id} text={text} setText={setText} />
+        {settingUnit(s.key) && <span className="muted">min</span>}
         <button className="btn sm lamp" type="submit" disabled={!dirty || action.busy}>
           Save
         </button>
