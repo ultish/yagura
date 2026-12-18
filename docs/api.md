@@ -416,14 +416,14 @@ Purpose: tell the unit's agents something.
 
 ### `POST /api/projects/:id/units/:seq/tell`
 
-Purpose: write to the unit's lead, which decides what the worker and judge are told. It wakes the lead in any state once no agent is working on the unit.
+Purpose: write to the unit's lead, which decides what the worker and judge are told. It wakes the lead at once in any unfinished state, also while a worker or judge runs; a lead that drops, narrows or redirects the unit stops the running attempt as part of applying its decision. Leads count only toward `max_parallel_agents`, never toward environment slots or the project cap.
 
-- Body: `{ note, narrow?, urgent? }`, `note` not empty. With `narrow: true` the lead is asked to propose a smaller acceptance, which you approve before anything changes. With `urgent: true` a running worker or judge is stopped so the lead reads the message at once.
+- Body: `{ note, narrow? }`, `note` not empty. With `narrow: true` the lead is asked to propose a smaller acceptance, which you approve before anything changes.
 - Response: `{ note: { id, unitId, body, createdAt, delivery: { kind, text } }, unit: UnitView }`.
 
 ### `POST /api/projects/:id/units/:seq/wake`
 
-Purpose: ask the unit lead to look at a stuck or ready unit.
+Purpose: ask the unit lead to look at a unit now, also while its worker or judge runs. Refused with 409 only for a merged or dropped unit, or while a lead is already deciding.
 
 - Body: `{ note? }`.
 - Response: [UnitView](#unitview).

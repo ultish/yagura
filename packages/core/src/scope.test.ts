@@ -150,9 +150,6 @@ describe("rescope", () => {
     const worker = createAttempt(db, id, "claude", null);
     updateAttempt(db, worker.id, { role: "worker", state: "running" });
     tellLead(db, getUnit(db, id), "cut this down, it is taking too long", true);
-    expect(pendingWake(db, getUnit(db, id))).toBeNull();
-
-    updateAttempt(db, worker.id, { state: "handed_off" });
     const wake = pendingWake(db, getUnit(db, id));
     expect(wake).toMatchObject({ trigger: "message" });
     expect(wake!.detail).toMatch(/narrow this unit's scope: cut this down/);

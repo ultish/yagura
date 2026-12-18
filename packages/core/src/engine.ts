@@ -136,8 +136,16 @@ export class Engine {
     this.inflight.set(key, p);
   }
 
-  private recoverCrashed(unitId: UnitId, e: unknown): void {
+  private recoverCrashed(unitId: UnitId, e: unknown, lead = false): void {
     const unit = getUnit(this.db, unitId);
+    if (lead) {
+      if (unit.state !== "dropped" && !unit.heldAt)
+        recordEvent(this.db, "engine.error", { projectId: unit.projectId, unitId }, { error: e instanceof Error ? e.message : String(e) });
+      for (const a of listAttempts(this.db, unitId))
+        if (a.role === "lead" && (a.state === "running" || a.state === "queued"))
+          updateAttempt(this.db, a.id, { state: unit.state === "dropped" || unit.heldAt ? "stopped" : "failed", endedAt: now(), failureMode: "harness-error" });
+      return;
+    }
     // A round that outlives its unit's drop fails on whatever it tries next; its result is of no use to anyone. A held unit's
     // round is only paused: its attempt ends as stopped and the unit stays where it is.
     if (unit.state === "dropped" || unit.heldAt) {
@@ -220,6 +228,20 @@ export class Engine {
     return runningAttempts(this.db, { harness }) + doctors < resolveSetting(this.db, "max_parallel_per_harness").value;
   }
 
+  // Leads run beside a worker or judge, so they are kept under their own key and count only toward the cap across yagura.
+  private leadFree(): boolean {
+    const doctors = runningDoctorRuns(this.db) + runningPromptReviews(this.db);
+    return runningAttempts(this.db) + doctors + this.pendingStarts() < resolveSetting(this.db, "max_parallel_agents").value;
+  }
+
+  private unitBusy(unitId: UnitId): boolean {
+    return this.inflight.has(`unit:${unitId}`) || this.inflight.has(`lead:${unitId}`);
+  }
+
+  private leadTask(unitId: UnitId, label: string, work: () => Promise<unknown>): void {
+    this.start(`lead:${unitId}`, label, work, (e) => this.recoverCrashed(unitId, e, true));
+  }
+
   private unitTask(unitId: UnitId, label: string, work: () => Promise<unknown>, quiet = false): void {
     this.start(`unit:${unitId}`, label, work, (e) => this.recoverCrashed(unitId, e), quiet);
   }
@@ -234,8 +256,14 @@ export class Engine {
     const at = (u: Unit) => ({ projectId: project.id, repoId: u.repoId ?? undefined });
     const startable = new Set(r.ready.filter((u) => this.mayStart(project, u)).map((u) => u.id));
     for (const u of slotOrder(listUnits(this.db, project.id))) {
-      if (!isBuild(u) || u.heldAt || this.inflight.has(`unit:${u.id}`)) continue;
+      if (!isBuild(u) || u.heldAt || this.inflight.has(`lead:${u.id}`)) continue;
       const label = `U${u.seq}: ${u.title}`;
+      if (this.inflight.has(`unit:${u.id}`)) {
+        // A developer's message wakes the lead while the worker or judge runs; the lead decides what happens to it.
+        const wake = u.state === "building" || u.state === "judging" ? pendingWake(this.db, u) : null;
+        if (wake && this.leadFree()) this.leadTask(u.id, `unit lead ${label} (${wake.trigger})`, () => runLeadRound(this.ctx, u.id, wake));
+        continue;
+      }
       if (u.state === "stuck" && this.readyDue(u) && this.closedByForge(u)) {
         this.readyCheckedAt.set(u.id, Date.now());
         this.unitTask(
@@ -254,8 +282,7 @@ export class Engine {
       }
       const wake = pendingWake(this.db, u);
       if (wake) {
-        if (this.slotFree(project, resolveSetting(this.db, "role.lead.harness", at(u)).value))
-          this.unitTask(u.id, `unit lead ${label} (${wake.trigger})`, () => runLeadRound(this.ctx, u.id, wake));
+        if (this.leadFree()) this.leadTask(u.id, `unit lead ${label} (${wake.trigger})`, () => runLeadRound(this.ctx, u.id, wake));
         continue;
       }
       // A question to the developer, or a scope change the planner has yet to cover, holds the unit; an agent already running is left to finish.
@@ -400,7 +427,7 @@ export class Engine {
   // Every open unit on a base that just moved is checked against it, unless an agent is on it.
   private syncBase(repoId: string, base: string): void {
     for (const u of unitsOnBase(this.db, repoId, base)) {
-      if (this.inflight.has(`unit:${u.id}`)) continue;
+      if (this.unitBusy(u.id)) continue;
       this.unitTask(
         u.id,
         `base check U${u.seq} on ${base}`,
@@ -457,7 +484,7 @@ export class Engine {
     const delta = latestDelta(this.db, project.id);
     const units = listUnits(this.db, project.id).filter(isBuild);
     // A stuck unit does not keep a project open, except while its lead is due or deciding.
-    const settled = (u: Unit) => TERMINAL_STATES.has(u.state) || (u.state === "stuck" && !this.inflight.has(`unit:${u.id}`) && !pendingWake(this.db, u));
+    const settled = (u: Unit) => TERMINAL_STATES.has(u.state) || (u.state === "stuck" && !this.unitBusy(u.id) && !pendingWake(this.db, u));
     if (!delta?.done || this.planNeeded(project) || !units.every(settled)) return false;
     if ([...this.inflight.keys()].some((k) => k === `plan:${project.id}`)) return false;
     setProjectState(this.db, project.id, "closed");
@@ -496,7 +523,7 @@ export class Engine {
     if (project.state !== "active" || project.andonReason) return null;
     if ([...this.inflight.keys()].some((k) => k === `plan:${project.id}`)) return null;
     const units = listUnits(this.db, project.id);
-    if (units.some((u) => this.inflight.has(`unit:${u.id}`) || ["waiting", "building", "judging", "ready"].includes(u.state))) return null;
+    if (units.some((u) => this.unitBusy(u.id) || ["waiting", "building", "judging", "ready"].includes(u.state))) return null;
     const blocked = units.filter((u) => isBuild(u) && u.state === "stuck").map((u) => u.seq);
     return blocked.length && !this.planNeeded(project) ? blocked : null;
   }
