@@ -444,9 +444,9 @@ function NoteBox({ story, reload, answering }: { story: UnitStory; reload: () =>
   const u = story.unit;
   const base = `/api/projects/${story.projectId}/units/${u.seq}`;
   const canRetry = u.state === "stuck" && !story.running;
-  const add = (narrow = false, urgent = false) =>
+  const add = (narrow = false) =>
     action.run(async () => {
-      const r = await api<{ note: { delivery: { text: string } } }>(`${base}/tell`, { body: { note: text, narrow, urgent } });
+      const r = await api<{ note: { delivery: { text: string } } }>(`${base}/tell`, { body: { note: text, narrow } });
       setSaid(r.note.delivery.text);
       setText("");
       reload();
@@ -489,17 +489,6 @@ function NoteBox({ story, reload, answering }: { story: UnitStory; reload: () =>
             >
               Narrow scope
             </button>
-            {story.running && story.running.role !== "lead" && (
-              <button
-                className="btn sm"
-                type="button"
-                disabled={action.busy || !text.trim()}
-                onClick={() => void add(false, true)}
-                title="Stops the running worker or judge now so the unit lead reads this straight away, instead of after the round."
-              >
-                Stop the {story.running.role} and send now
-              </button>
-            )}
             {canRetry && (
               <button className="btn sm" type="button" disabled={action.busy} onClick={() => void retry()}>
                 Retry{text.trim() ? " with this note" : ""}
