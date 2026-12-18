@@ -1,3 +1,4 @@
+import { harnessPolicy, preferredHarness } from "./harness/policy.js";
 import { REPO_ACCESS, developerNotesSection, targetNotes } from "./brief.js";
 import { notesForBrief, unreadNotes } from "./notes.js";
 import { environmentSection } from "./actions.js";
@@ -320,7 +321,7 @@ export async function runLeadRound(ctx: RunContext, unitId: UnitId, wake: LeadWa
   const { db } = ctx;
   const unit = getUnit(db, unitId);
   const sctx = { projectId: unit.projectId, repoId: unit.repoId ?? undefined };
-  const attempt = createAttempt(db, unit.id, resolveSetting(db, "role.lead.harness", sctx).value, resolveSetting(db, "role.lead.model", sctx).value);
+  const attempt = createAttempt(db, unit.id, preferredHarness(db, harnessPolicy(db, "lead", sctx)), resolveSetting(db, "role.lead.model", sctx).value);
   // Set before anything can throw: `pendingWake` reads it to tell what this round was woken for.
   updateAttempt(db, attempt.id, { role: "lead", state: "running", startedAt: now(), branch: unit.branch });
   try {
@@ -342,7 +343,8 @@ async function leadRound(ctx: RunContext, unit: Unit, attempt: Attempt, wake: Le
   const project = getProject(db, unit.projectId);
   const sctx = { projectId: project.id, repoId: unit.repoId ?? undefined };
   const setting = <K extends Parameters<typeof resolveSetting>[1]>(k: K) => resolveSetting(db, k, sctx).value;
-  const harnessId = setting("role.lead.harness");
+  const policy = harnessPolicy(db, "lead", sctx);
+  const harnessId = attempt.harness;
   const adapter = ctx.adapters[harnessId];
   if (!adapter) throw new Error(`no adapter for harness ${harnessId}`);
   const paths = layout(boot);
@@ -363,7 +365,9 @@ async function leadRound(ctx: RunContext, unit: Unit, attempt: Attempt, wake: Le
   const lead = (prompt: string, resume: string | undefined, reminder = false) =>
     runAgentSession(ctx, {
       recorder: attemptRecorder(db, { attempt, unit, projectId: project.id, role }),
-      adapter,
+      adapter: resume ? ctx.adapters[getAttempt(db, attempt.id).harness]! : adapter,
+      policy,
+      freshPrompt: () => brief,
       run: {
         prompt,
         bin: harnessId === "claude" ? setting("harness.claude.bin") : null,

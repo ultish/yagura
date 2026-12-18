@@ -81,7 +81,7 @@ import {
   resolveUnitRef,
   cannotComeAfter,
   addUnit,
-  claudeAdapter,
+  builtinAdapters,
   effectiveSettings,
   getProject,
   getUnitBySeq,
@@ -91,7 +91,7 @@ import {
   loadBootstrap,
   missingBriefFields,
   openStore,
-  parseClaudeLine,
+  parseHarnessLogLine,
   resolveSetting,
   runWorkerRound,
   askLead,
@@ -380,7 +380,7 @@ const db = (() => {
 const agentCtx = (): RunContext => ({
   db,
   boot,
-  adapters: { claude: claudeAdapter },
+  adapters: builtinAdapters,
   cli: [process.execPath, fileURLToPath(import.meta.url)],
   onEvent: (e) => {
     const line = renderEvent(e);
@@ -416,7 +416,7 @@ function renderEvent(e: HarnessEvent): string | null {
   const indent = "parentId" in e && e.parentId ? "    " : "  ";
   switch (e.kind) {
     case "session":
-      return `  session ${e.sessionId} · ${e.model ?? "default model"} · pstack ${e.plugins.pstack ?? "not loaded"}`;
+      return `  session ${e.sessionId} · ${e.model ?? "default model"}${e.plugins.pstack ? ` · pstack ${e.plugins.pstack}` : ""}`;
     case "text":
       return `${indent}· ${e.text.split("\n")[0]!.slice(0, 160)}`;
     case "user_text":
@@ -588,7 +588,7 @@ async function main() {
       if (positionals[0] === "note" && projectId && positionals[2]) {
         const u = getUnitBySeq(db, projectId, Number(positionals[2]));
         try {
-          console.log(`U${u.seq}: ${addDeveloperNote(db, u, values.note ?? "", (h) => h === "claude" && !!claudeAdapter.message).delivery.text}`);
+          console.log(`U${u.seq}: ${addDeveloperNote(db, u, values.note ?? "", (h) => !!builtinAdapters[h]?.message).delivery.text}`);
         } catch (e) {
           fail(e instanceof Error ? e.message : String(e));
         }
@@ -1126,11 +1126,13 @@ async function main() {
       const [projectId, seq] = positionals;
       if (!projectId || !seq) fail(USAGE);
       const u = getUnitBySeq(db, projectId as ProjectId, Number(seq));
-      const n = values.attempt ? Number(values.attempt) : (listAttempts(db, u.id).at(-1)?.n ?? fail("no attempts yet"));
-      const path = layout(boot).log(projectId as ProjectId, u.seq, n);
+      const attempts = listAttempts(db, u.id);
+      const attempt = (values.attempt ? attempts.find((a) => a.n === Number(values.attempt)) : attempts.at(-1)) ?? fail("attempt not found");
+      const path = layout(boot).log(projectId as ProjectId, u.seq, attempt.n);
+      const adapter = builtinAdapters[attempt.harness] ?? builtinAdapters.claude!;
       if (!existsSync(path)) fail(`no log at ${path}`);
       for (const line of readFileSync(path, "utf8").split("\n"))
-        for (const e of parseClaudeLine(line)) {
+        for (const e of parseHarnessLogLine(line, adapter).events) {
           const out = renderEvent(e);
           if (out) console.log(out);
         }

@@ -1,3 +1,4 @@
+import { harnessPolicy, preferredHarness } from "./harness/policy.js";
 import { developerNotesSection, targetNotes } from "./brief.js";
 import { notesForBrief } from "./notes.js";
 import { readVerifyGuides, verifySection } from "./verify-guide.js";
@@ -205,7 +206,8 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
   const repo = getRepo(db, unit.repoId!);
   const sctx = { projectId: project.id, repoId: repo.id };
   const setting = <K extends Parameters<typeof resolveSetting>[1]>(k: K) => resolveSetting(db, k, sctx).value;
-  const harnessId = setting("role.judge.harness");
+  const policy = harnessPolicy(db, "judge", sctx);
+  const harnessId = preferredHarness(db, policy);
   const adapter = ctx.adapters[harnessId];
   if (!adapter) throw new Error(`no adapter for harness ${harnessId}`);
   const paths = layout(boot);
@@ -267,7 +269,9 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
   const judge = (prompt: string, resume: string | undefined, reminder = false) =>
     runAgentSession(ctx, {
       recorder: attemptRecorder(db, { attempt, unit, projectId: project.id, role }),
-      adapter,
+      adapter: resume ? ctx.adapters[getAttempt(db, attempt.id).harness]! : adapter,
+      policy,
+      freshPrompt: () => brief,
       run: {
         prompt,
         bin: harnessId === "claude" ? setting("harness.claude.bin") : null,

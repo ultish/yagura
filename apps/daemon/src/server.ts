@@ -76,7 +76,8 @@ import {
   searchMessages,
   setThreadAutonomy,
   answerGate,
-  claudeAdapter,
+  builtinAdapters,
+  parseHarnessLogLine,
   effectiveSettings,
   findByRef,
   findUnitsByCommit,
@@ -261,17 +262,13 @@ function readLog(opts: ServerOptions, attemptId: AttemptId, from: number) {
 }
 
 function readLogFile(opts: ServerOptions, path: string, harness: string, from: number) {
-  const adapter = (opts.adapters ?? { claude: claudeAdapter })[harness] ?? claudeAdapter;
+  const adapter = (opts.adapters ?? builtinAdapters)[harness] ?? builtinAdapters.claude!;
   if (!existsSync(path)) return { lines: [] as { line: number; at: number | null; raw: string; events: unknown[] }[], next: from };
   const complete = readFileSync(path, "utf8").split("\n").slice(0, -1);
   const timesPath = logTimesPath(path);
   const times = existsSync(timesPath) ? readFileSync(timesPath, "utf8").split("\n").map(Number) : [];
   const lines = complete.slice(from).map((raw, i) => {
-    let events: unknown[] = [];
-    try {
-      events = adapter.parse(raw);
-    } catch {}
-    return { line: from + i, at: times[from + i] || null, raw, events };
+    return { line: from + i, at: times[from + i] || null, ...parseHarnessLogLine(raw, adapter) };
   });
   return { lines, next: from + lines.length };
 }
@@ -402,7 +399,7 @@ export function createApp(opts: ServerOptions): Hono {
     const b = (await c.req.json()) as { ref?: string; about?: string; reason?: string; action?: string };
     const action = DISAGREEMENT_ACTIONS.find((a) => a === b.action);
     if (!action) return c.json({ error: `action must be one of ${DISAGREEMENT_ACTIONS.join(", ")}` }, 400);
-    const adapters = opts.adapters ?? { claude: claudeAdapter };
+    const adapters = opts.adapters ?? builtinAdapters;
     const d = { unitId: unit.id, ref: b.ref ?? "", about: b.about ?? "", reason: b.reason ?? "", action };
     return c.json(
       recordDisagreement(db, d, (harness) => !!adapters[harness]?.message),
@@ -483,7 +480,7 @@ export function createApp(opts: ServerOptions): Hono {
   app.post("/api/projects/:id/units/:seq/note", async (c) => {
     const unit = getUnitBySeq(db, c.req.param("id") as ProjectId, Number(c.req.param("seq")));
     const body = String(((await c.req.json().catch(() => ({}))) as { note?: unknown }).note ?? "");
-    const adapters = opts.adapters ?? { claude: claudeAdapter };
+    const adapters = opts.adapters ?? builtinAdapters;
     try {
       return c.json({ note: addDeveloperNote(db, unit, body, (harness) => !!adapters[harness]?.message), unit: unitView(db, getUnit(db, unit.id)) });
     } catch (e) {
@@ -575,7 +572,7 @@ export function createApp(opts: ServerOptions): Hono {
   app.post("/api/attempts/:id/steer", async (c) => {
     const attempt = getAttempt(db, Number(c.req.param("id")) as AttemptId);
     const b = (await c.req.json().catch(() => ({}))) as { message?: unknown };
-    if (!(opts.adapters ?? { claude: claudeAdapter })[attempt.harness]?.message)
+    if (!(opts.adapters ?? builtinAdapters)[attempt.harness]?.message)
       return c.json({ error: `${attempt.harness} agents cannot take messages while they run` }, 400);
     try {
       return c.json(addSteer(db, attempt.id, String(b.message ?? "")));
@@ -981,7 +978,7 @@ export function createApp(opts: ServerOptions): Hono {
 
   const busy = (threadId: number) => runningTurn(db, threadId) !== null;
   const talk = (threadId: number, text: string) => {
-    const ctx = { db, boot, adapters: opts.adapters ?? { claude: claudeAdapter }, cli: opts.cli ?? [] };
+    const ctx = { db, boot, adapters: opts.adapters ?? builtinAdapters, cli: opts.cli ?? [] };
     return runWatchmanTurn(ctx, threadId, text)
       .then((r) => (r.reply ? runQueuedTurns(ctx, threadId) : undefined))
       .catch((e: unknown) => {
@@ -1140,7 +1137,7 @@ export function createApp(opts: ServerOptions): Hono {
     return c.json(promptsView(b.scope === "project" ? b.projectId! : null));
   });
   app.get("/api/threads/:id", (c) => c.json(threadView(Number(c.req.param("id")))));
-  const turnAdapter = () => (opts.adapters ?? { claude: claudeAdapter })[resolveSetting(db, "role.watchman.harness").value as string] ?? claudeAdapter;
+  const turnAdapter = () => (opts.adapters ?? builtinAdapters)[resolveSetting(db, "role.watchman.harness").value as string] ?? builtinAdapters.claude!;
   app.get("/api/messages/:id/calls", (c) => {
     const m = getMessage(db, Number(c.req.param("id")));
     const logs = m.turnLog ? [m.turnLog.replace(/\.retry\.jsonl$/, ".jsonl"), m.turnLog] : [];

@@ -5,13 +5,15 @@ import { appendFileSync, chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { stopProcessGroup } from "./cleanup.js";
-import type { Bootstrap } from "./config.js";
+import { resolveSetting, type Bootstrap } from "./config.js";
 import type { Attempt, HarnessEvent, ProjectId, Role, Unit } from "./domain.js";
 import type { HarnessAdapter, HarnessRun } from "./harness/adapter.js";
-import { activeHold, holdHarness, limitUntil } from "./limits.js";
-import { missingSkills } from "./skills.js";
+import { harnessHasRoom, type HarnessPolicy } from "./harness/policy.js";
+import { activeHold, contextLimit, holdHarness, limitUntil } from "./limits.js";
+import { missingSkills, REQUIRED_SKILLS } from "./skills.js";
 import { steerChannel, type SteerChannel } from "./steer.js";
 import { logCmdPath, logStderrPath, logStdinPath, logTimesPath } from "./paths.js";
+import { missingRecords } from "./records.js";
 import { getAttempt, getProject, getUnit, recordEvent, setProjectState, updateAttempt, type Db } from "./store.js";
 import type { AttemptId } from "./domain.js";
 
@@ -69,6 +71,8 @@ export interface SessionRecorder {
   // Present when the session may wait out a usage limit: told the reset time while it waits, then null when it resumes.
   limited?(until: string | null): void;
   stopRequested?(): boolean;
+  switched?(harness: string, model: string | null): void;
+  hasResult?(): boolean;
 }
 
 const STEER_POLL_MS = 1000;
@@ -94,6 +98,18 @@ export function attemptRecorder(
       YAGURA_UNIT: `U${s.unit.seq}`,
       YAGURA_ROLE: s.role,
     },
+    switched: (harness, model) =>
+      updateAttempt(db, s.attempt.id, {
+        harness,
+        model,
+        pid: null,
+        sessionId: null,
+        resumesAttemptId: null,
+        pluginVersions: {},
+        contextPeak: 0,
+        limitedUntil: null,
+      }),
+    hasResult: () => missingRecords(db, s.attempt.id, s.role).length === 0,
     started: (pid) => {
       updateAttempt(db, s.attempt.id, { pid, role: s.role });
       recordEvent(db, "attempt.started", refs, { pid, role: s.role });
@@ -103,12 +119,14 @@ export function attemptRecorder(
     cost: (usd) => db.prepare("UPDATE attempts SET cost_usd = cost_usd + ? WHERE id = ?").run(usd, s.attempt.id),
     steers: steerChannel(db, s.attempt.id),
     limited: (until) => {
+      if (getAttempt(db, s.attempt.id).limitedUntil === until) return;
       updateAttempt(db, s.attempt.id, { limitedUntil: until });
       if (until) recordEvent(db, "attempt.limited", refs, { until });
     },
     stopRequested: () => getAttempt(db, s.attempt.id).stopNote !== null,
     finished: (skills) => {
-      const loaded = [...new Set([...(s.inheritedSkills ?? []), ...skills])];
+      const inherited = getAttempt(db, s.attempt.id).harness === s.attempt.harness ? (s.inheritedSkills ?? []) : [];
+      const loaded = [...new Set([...inherited, ...skills])];
       const missing = getAttempt(db, s.attempt.id).stopNote !== null ? [] : missingSkills(s.role, loaded, s.projectSkills);
       updateAttempt(db, s.attempt.id, { skills: loaded, missingSkills: missing });
       if (missing.length) recordEvent(db, "attempt.method_miss", refs, { role: s.role, missing, loaded: skills });
@@ -120,6 +138,9 @@ export function attemptRecorder(
 type SessionSpec = {
   recorder: SessionRecorder;
   adapter: HarnessAdapter;
+  policy?: HarnessPolicy;
+  freshPrompt?: () => string;
+  projectSkills?: readonly string[];
   run: HarnessRun;
   cwd: string;
   env: Record<string, string>;
@@ -141,36 +162,105 @@ export async function runAgentSession(ctx: RunContext, s: SessionSpec): Promise<
   write(logCmdPath(s.logPath), "");
   const usage = { contextPeak: 0, tokensOut: 0 };
   const skills: string[] = [];
-  let run = s.run;
-  for (;;) {
-    const once = await runOnce(ctx, s, run, usage, skills);
-    if (once.refused && !s.recorder.limited)
-      once.trace.say(`usage limit refused this session (resets ${once.refused.resetsAt ?? "at an unknown time"}); it does not wait for the reset`);
-    if (!once.refused || !s.recorder.limited) {
-      const missing = s.recorder.finished(skills);
-      return { ...once.result, skills, missingSkills: missing };
-    }
-    const until = limitUntil(once.refused.resetsAt);
-    holdHarness(ctx.db, s.adapter.id, until, once.result.final?.text || "the account's usage limit");
-    s.recorder.limited(until);
-    once.trace.say(`waiting on the account's usage limit until ${until}; log ${s.logPath}`);
-    const resumed = await waitOutHold(ctx.db, s.adapter.id, () => s.recorder.stopRequested?.() ?? false);
-    s.recorder.limited(null);
-    once.trace.say(resumed ? "the usage limit wait is over" : "stopped while waiting on the usage limit");
-    if (!resumed || s.recorder.stopRequested?.()) {
-      const missing = s.recorder.finished(skills);
-      return { ...once.result, skills, missingSkills: missing };
-    }
-    run = once.sessionId && s.adapter.canResume ? { ...s.run, resume: once.sessionId, prompt: LIMIT_RESUME_PROMPT } : s.run;
+  const exhausted = new Set<string>();
+  let adapter = s.adapter;
+  const candidates = s.policy?.ids ?? [adapter.id];
+  for (const id of candidates) {
+    if (!ctx.adapters[id] && id !== adapter.id) throw new Error(`no adapter for harness ${id}`);
   }
-}
+  let sourceRun = s.run;
+  const configuredRun = (next: HarnessAdapter): HarnessRun => {
+    if (!s.policy) return sourceRun;
+    const { context, modelHarness } = s.policy;
+    return {
+      ...sourceRun,
+      model: next.id === modelHarness ? s.run.model : null,
+      bin:
+        next.id === "claude"
+          ? resolveSetting(ctx.db, "harness.claude.bin", context).value
+          : next.id === "codex"
+            ? resolveSetting(ctx.db, "harness.codex.bin", context).value
+            : null,
+      extraArgs: next.id === "claude" ? resolveSetting(ctx.db, "harness.claude.extra_args", context).value : [],
+      home: ctx.boot.home,
+      requiredSkills: [...(REQUIRED_SKILLS[s.recorder.env.YAGURA_ROLE as keyof typeof REQUIRED_SKILLS] ?? []), ...(s.projectSkills ?? [])],
+    };
+  };
+  let run = configuredRun(adapter);
+  const finish = (once: Awaited<ReturnType<typeof runOnce>>) => {
+    const missingSkills = s.recorder.finished(skills);
+    return { ...once.result, skills, missingSkills };
+  };
 
-async function waitOutHold(db: Db, harness: string, stopped: () => boolean): Promise<boolean> {
   for (;;) {
-    const hold = activeHold(db, harness);
-    if (!hold) return true;
-    if (stopped()) return false;
-    await new Promise((r) => setTimeout(r, Math.max(10, Math.min(LIMIT_POLL_MS, Date.parse(hold.until) - Date.now()))));
+    const once = await runOnce(ctx, { ...s, adapter }, run, usage, skills);
+    const final = once.result.final;
+    const outOfContext =
+      !once.refused &&
+      !once.result.timedOut &&
+      (final?.stopReason === "context_limit" ||
+        (final?.isError !== false &&
+          contextLimit.test(`${final?.text ?? ""}
+${once.result.stderrTail}`)));
+    if (once.refused) {
+      once.trace.say(`usage limit refused this session (resets ${once.refused.resetsAt ?? "at an unknown time"})`);
+      holdHarness(ctx.db, adapter.id, limitUntil(once.refused.resetsAt), final?.text || "the account's usage limit");
+    }
+    if (outOfContext) exhausted.add(adapter.id);
+    if ((!once.refused && !outOfContext) || s.recorder.stopRequested?.()) return finish(once);
+    if (s.policy && s.recorder.hasResult?.()) return finish(once);
+
+    let waitingUntil: string | null = null;
+    for (;;) {
+      const alternatives = candidates.filter((id) => id !== adapter.id && !exhausted.has(id));
+      const backup = alternatives.find((id) => !activeHold(ctx.db, id) && harnessHasRoom(ctx.db, id));
+      const next = backup ? ctx.adapters[backup] : undefined;
+      if (next) {
+        recordEvent(
+          ctx.db,
+          "harness.fallback",
+          { projectId: s.policy?.context.projectId ?? undefined },
+          {
+            role: s.recorder.env.YAGURA_ROLE,
+            from: adapter.id,
+            to: next.id,
+            reason: outOfContext ? "context limit" : "usage limit",
+          },
+        );
+        adapter = next;
+        sourceRun = {
+          ...s.run,
+          resume: undefined,
+          prompt: `${s.freshPrompt?.() ?? s.run.prompt}
+
+The previous harness reached a limit. Its session is unavailable here. Review the current work and Yagura records before continuing.`,
+        };
+        run = configuredRun(adapter);
+        skills.length = 0;
+        usage.contextPeak = 0;
+        s.recorder.limited?.(null);
+        s.recorder.switched?.(adapter.id, run.model);
+        break;
+      }
+
+      const hold = activeHold(ctx.db, adapter.id);
+      if (!outOfContext && !hold) {
+        s.recorder.limited?.(null);
+        run = once.sessionId && adapter.canResume ? { ...run, resume: once.sessionId, prompt: LIMIT_RESUME_PROMPT } : configuredRun(adapter);
+        break;
+      }
+      if (outOfContext || (!s.recorder.limited && !alternatives.length)) return finish(once);
+      if (hold && waitingUntil !== hold.until) {
+        s.recorder.limited?.(hold.until);
+        waitingUntil = hold.until;
+        once.trace.say(`waiting on the account's usage limit until ${hold.until}; log ${s.logPath}`);
+      }
+      await new Promise((r) => setTimeout(r, hold ? Math.max(10, Math.min(LIMIT_POLL_MS, Date.parse(hold.until) - Date.now())) : LIMIT_POLL_MS));
+      if (s.recorder.stopRequested?.()) {
+        s.recorder.limited?.(null);
+        return finish(once);
+      }
+    }
   }
 }
 
@@ -190,13 +280,23 @@ async function runOnce(
   trace: AgentTrace;
 }> {
   const bin = ctx.cli.length ? installCliShim(ctx) : null;
-  const { argv, stdin } = s.adapter.command(run);
-  const [cmd, ...args] = argv as [string, ...string[]];
   const added: Record<string, string> = {
     YAGURA_HOME: ctx.boot.home,
     ...s.recorder.env,
     ...(bin ? { YAGURA_CLI: join(bin, "yagura"), PATH: `${bin}:${process.env.PATH ?? ""}` } : {}),
   };
+  const {
+    argv,
+    stdin,
+    skills: suppliedSkills,
+  } = s.adapter.command({
+    ...run,
+    role: s.recorder.env.YAGURA_ROLE,
+    shellEnv: Object.keys({ ...SESSION_ENV_DEFAULTS, ...s.adapter.env, ...s.env, ...added }),
+  });
+  const parse = s.adapter.createParser?.() ?? s.adapter.parse;
+  const normalizedLog = !!s.adapter.createParser || (s.policy?.ids.length ?? 0) > 1;
+  const [cmd, ...args] = argv as [string, ...string[]];
   recordCommand(s, argv, stdin, added);
   const env = { ...SESSION_ENV_DEFAULTS, ...process.env, ...s.adapter.env, ...s.env, ...added };
   const { YAGURA_ROLE: role = "agent", YAGURA_THREAD: thread, YAGURA_ATTEMPT: attempt } = s.recorder.env;
@@ -284,16 +384,18 @@ async function runOnce(
   for await (const line of createInterface({ input: child.stdout })) {
     let events: HarnessEvent[] = [];
     try {
-      events = s.adapter.parse(line);
+      events = parse(line).map((event) => (event.kind === "session" && event.model === null && run.model ? { ...event, model: run.model } : event));
     } catch {}
     if (events.some((e) => e.kind === "partial")) continue;
     lineNo++;
-    appendFileSync(s.logPath, `${line}\n`);
+    const stored = normalizedLog ? JSON.stringify({ yagura_raw: line, yagura_events: events }) : line;
+    appendFileSync(s.logPath, `${stored}\n`);
     appendFileSync(logTimesPath(s.logPath), `${Date.now()}\n`);
     for (const e of events) {
       trace.event(e.kind === "ignored" ? e.type : e.kind);
       if (e.kind === "final" && e.isError) trace.say(`agent returned an error result: ${trace.clean(e.text.split("\n")[0]!)}`);
       if (e.kind === "session") {
+        if (sessionId === null && suppliedSkills) skills.push(...suppliedSkills);
         sessionId = e.sessionId;
         s.recorder.session(e);
       }
