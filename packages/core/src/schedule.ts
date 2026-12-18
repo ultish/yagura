@@ -52,6 +52,25 @@ export function readiness(db: Db, projectId: ProjectId): Readiness {
   return result;
 }
 
+// The units of a project waiting only for an agent slot, in the order the engine hands slots out: a ready unit, or a building
+// or judging one with no agent running. None while the project is stopped, paused or closed.
+export function slotQueue(db: Db, projectId: ProjectId): UnitId[] {
+  const project = getProject(db, projectId);
+  if (project.state !== "active" || project.andonReason) return [];
+  const units = listUnits(db, projectId);
+  const ready = new Set(readiness(db, projectId).ready.map((u) => u.id));
+  const agentRunning = new Set(
+    (db.prepare("SELECT DISTINCT unit_id FROM attempts WHERE state = 'running'").all() as { unit_id: UnitId }[]).map((r) => r.unit_id),
+  );
+  const waits = (u: Unit) =>
+    u.state === "waiting"
+      ? ready.has(u.id)
+      : (u.state === "building" || u.state === "judging") && !agentRunning.has(u.id) && !openLeadGate(db, u.id) && !scopePending(db, u.id);
+  return slotOrder(units)
+    .filter((u) => isBuild(u) && !u.heldAt && waits(u))
+    .map((u) => u.id);
+}
+
 const RETRYABLE: ReadonlySet<FailureMode> = new Set(["network", "tool-error", "harness-error", "unknown"]);
 const NEEDS_SPLIT: ReadonlySet<FailureMode> = new Set(["timebox", "context-exhausted", "oom"]);
 

@@ -21,7 +21,7 @@ import { groupHits, highlight } from "./search";
 import { mentionHref, mentionQuery } from "./mention";
 import { layoutScene, subLabel } from "./scene";
 import { buildTimeline } from "./timeline";
-import { groupOf, isBuild, roleOf, stages, statusLine, unitActions, unitTone } from "./units";
+import { groupOf, isBuild, queueNumber, roleOf, stages, statusLine, unitActions, unitTone } from "./units";
 import { edge, moveCounts, visited, wholePath } from "./statemap";
 
 const line = (n: number, at: number, events: LogLine["events"]): LogLine => ({ line: n, at, raw: "", events });
@@ -151,6 +151,40 @@ describe("unit stages and status", () => {
     expect(unitActions(unit({ state: "merged" }), 0, false)).toEqual(["disagree"]);
   });
 
+  it("numbers the units waiting for a slot, says when slots are full, and never promises a start while the project is halted", () => {
+    const a = unit({ id: 1, seq: 1, state: "waiting" });
+    const b = unit({ id: 2, seq: 2, state: "building", attempts: [] });
+    const c = unit({ id: 3, seq: 3, state: "waiting" });
+    const d = detail([a, b, c], { queue: [2, 1], slotsFull: true });
+    expect(statusLine(d, b, NOW)).toEqual({ text: "Queued #1; waiting for an agent slot. The agent slots are full.", tone: "muted" });
+    expect(statusLine(d, a, NOW).text).toBe("Queued #2; waiting for an agent slot. The agent slots are full.");
+    expect(statusLine(detail([a], { queue: [1], slotsFull: false }), a, NOW).text).toBe("Queued #1; waiting for an agent slot.");
+    expect(queueNumber(d, a)).toBe(2);
+    expect(queueNumber(d, c)).toBeNull();
+    const judging = unit({ id: 4, seq: 4, state: "judging" });
+    expect(statusLine(detail([judging], { queue: [4] }), judging, NOW).text).toBe("Queued #1; the judge waits for an agent slot.");
+    const running = unit({ id: 5, seq: 5, state: "building", attempts: [attempt({ state: "running", role: "worker" })] });
+    expect(queueNumber(detail([running], { queue: [] }), running)).toBeNull();
+    const stopped = { project: { id: "p", state: "active", andonReason: "budget spent" } } as Partial<ProjectDetail>;
+    expect(statusLine(detail([a], { ...stopped, queue: [] }), a, NOW)).toEqual({
+      text: "Project stopped (budget spent); it will not start until the stop is cleared.",
+      tone: "bell",
+    });
+    expect(statusLine(detail([a], { project: { id: "p", state: "paused", andonReason: null } as never, queue: [] }), a, NOW).text).toBe(
+      "Project paused; it will not start until the project resumes.",
+    );
+    expect(statusLine(detail([a], { project: { id: "p", state: "closed", andonReason: null } as never, queue: [] }), a, NOW).text).toBe(
+      "Project closed; it will not start.",
+    );
+  });
+
+  it("says what a blocked unit waits for, without a queue number", () => {
+    const a = unit({ id: 1, seq: 1, state: "waiting" });
+    const d = detail([a], { waiting: [{ unitId: 1, reason: "waiting for U3 to merge (now building)" }], queue: [] });
+    expect(statusLine(d, a, NOW)).toEqual({ text: "Blocked: waiting for U3 to merge (now building).", tone: "muted" });
+    expect(queueNumber(d, a)).toBeNull();
+  });
+
   it("puts a flame on the work stage while a worker runs", () => {
     const u = unit({ state: "building", attempts: [attempt({ state: "running", role: "worker" })] });
     expect(stages(detail([u]), u, NOW).map((s) => [s.light, s.label])).toEqual([
@@ -215,7 +249,7 @@ describe("unit stages and status", () => {
     const u = unit({ state: "waiting" });
     const d = detail([u], { waiting: [{ unitId: 1, reason: "after U3, now building" }] });
     expect(stages(d, u, NOW)[1]!.light).toBe("wait");
-    expect(statusLine(d, u, NOW).text).toBe("Waiting: after U3, now building.");
+    expect(statusLine(d, u, NOW).text).toBe("Blocked: after U3, now building.");
   });
 });
 
