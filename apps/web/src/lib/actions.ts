@@ -68,6 +68,19 @@ export function actionEntries(a: ActionsOf): ActionEntry[] {
       label: "Stop",
       description: `Stops the ${a.role} now, with an optional note for whoever picks the unit up. Offered because an agent is running.`,
     });
+  if (a.actions.includes("run-next"))
+    out.push({
+      key: "run-next",
+      label: "Run next",
+      description:
+        "Gives this unit, and the unfinished units it comes after, the project's next free agent slot ahead of the others. Running agents are not stopped.",
+    });
+  if (a.actions.includes("unrun-next"))
+    out.push({
+      key: "unrun-next",
+      label: "Run in order",
+      description: "Takes the run-next mark off, so the unit waits its turn in creation order again. Offered because you marked it.",
+    });
   if (a.actions.includes("hold"))
     out.push({
       key: "hold",

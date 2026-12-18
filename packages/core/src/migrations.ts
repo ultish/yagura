@@ -188,6 +188,8 @@ CREATE TABLE branch_revert_scans (
 CREATE INDEX scope_changes_unit ON scope_changes (unit_id);
 CREATE INDEX scope_changes_gate ON scope_changes (gate_id);`,
   },
+  // A developer asking for a unit to take the next free agent slot: the number orders the asks, the latest first. Stored, so it survives a restart.
+  { version: 20, sql: "ALTER TABLE units ADD COLUMN run_next INTEGER;" },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1)?.version ?? 1;

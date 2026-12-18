@@ -222,6 +222,17 @@ describe("daemon API", () => {
     expect((await post("/api/projects/orders/units/1/release", {})).status).toBe(409);
   });
 
+  it("marks a unit to run next and takes the mark off, saying why when it cannot", async () => {
+    const marked = await post("/api/projects/orders/units/1/run-next", {});
+    expect(marked.status).toBe(200);
+    expect(await marked.json()).toMatchObject({ runNext: 1 });
+    expect((await post("/api/projects/orders/units/1/run-next", {})).status).toBe(409);
+    expect(await (await post("/api/projects/orders/units/1/run-next", { enabled: false })).json()).toMatchObject({ runNext: null });
+    const again = await post("/api/projects/orders/units/1/run-next", { enabled: false });
+    expect(again.status).toBe(409);
+    expect(await again.json()).toEqual({ error: "U1 is not marked to run next" });
+  });
+
   it("imports, lists, exports, and deletes environment templates, all in the store", async () => {
     const post = (path: string, body: object) =>
       app.request(path, { method: "POST", headers: { authorization: "Bearer secret", "content-type": "application/json" }, body: JSON.stringify(body) });

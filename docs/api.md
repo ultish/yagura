@@ -447,6 +447,14 @@ Purpose: release a held unit.
 - Body: `{ note? }`.
 - Response: [UnitView](#unitview).
 
+### `POST /api/projects/:id/units/:seq/run-next`
+
+Purpose: mark an unfinished unit to get its project's next free agent slot ahead of the other units, or take the mark off again. The latest marked unit goes first; the unfinished units it comes after go ahead with it; a held unit is skipped. Running agents are not stopped.
+
+- Body: `{ enabled? }`. Anything other than `false` marks the unit; `false` removes the mark and returns the unit to its creation-order place.
+- Response: [UnitView](#unitview). `runNext` is a number while the unit is marked and `null` otherwise.
+- Errors: 409 when the unit is already marked (or not marked, for `false`), is merged or dropped, or is a planning round.
+
 ### `POST /api/projects/:id/units/:seq/auto-merge`
 
 Purpose: turn auto-merge on or off for one unit.
@@ -1061,7 +1069,7 @@ Purpose: check that the daemon answers.
 
 ### Unit
 
-`{ id: number, projectId, seq, type: "plan" | "work", state: "waiting" | "building" | "judging" | "ready" | "merged" | "stuck" | "dropped", repoId, base, title, goal, acceptance: string[], proof: ({ pages: string[], isNew } | null)[], context: string[], after: number[], refs: string[], notes: string[], branch, approvedSha, mergedSha, playbook, tag, tagPushedAt, scaffold: boolean, timeboxSeconds, maxAttempts, createdByDrainId, originProposalId, heldAt, holdReason, autoMergeAt, autoMergeWaiting, createdAt, updatedAt }`. Fields with no value are `null`.
+`{ id: number, projectId, seq, type: "plan" | "work", state: "waiting" | "building" | "judging" | "ready" | "merged" | "stuck" | "dropped", repoId, base, title, goal, acceptance: string[], proof: ({ pages: string[], isNew } | null)[], context: string[], after: number[], refs: string[], notes: string[], branch, approvedSha, mergedSha, playbook, tag, tagPushedAt, scaffold: boolean, timeboxSeconds, maxAttempts, createdByDrainId, originProposalId, runNext, heldAt, holdReason, autoMergeAt, autoMergeWaiting, createdAt, updatedAt }`. Fields with no value are `null`.
 
 ### UnitView
 
