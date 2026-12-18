@@ -196,6 +196,14 @@ describe("docs/api.wadl", () => {
     expect(await schemaErrors(wadl.replace('style="query"', 'style="querry"'))).not.toEqual([]);
   });
 
+  it("is still valid against the schema as the daemon serves it, with this instance's address", async () => {
+    const { app } = daemon();
+    const res = await app.request("/docs/api.wadl", { headers: { host: "yagura.corp.example.com:8443", "x-forwarded-proto": "https" } });
+    const served = await res.text();
+    expect(served).toContain('<resources base="https://yagura.corp.example.com:8443/">');
+    expect(await schemaErrors(served)).toEqual([]);
+  });
+
   it("has every route the daemon registers", () => {
     const listed = wadlRoutes().map((r) => r.route);
     expect(registered().filter((r) => !listed.includes(r))).toEqual([]);
