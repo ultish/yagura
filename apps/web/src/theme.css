@@ -2584,6 +2584,7 @@ td.tbl-num {
     display: grid;
     grid-template-columns: fit-content(18rem) minmax(0, 1fr) auto;
     column-gap: 20px;
+    align-content: start;
   }
   :has(> .item:not(.setting)) > :not(.item) {
     grid-column: 1 / -1;
