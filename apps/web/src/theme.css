@@ -3492,3 +3492,32 @@ input:not([type="checkbox"], [type="radio"]) {
   color: var(--text);
   cursor: pointer;
 }
+
+.agent-pad,
+.agent-log {
+  padding-inline: 36px;
+}
+.agent-side {
+  flex: 0 1 400px;
+  min-width: 300px;
+  border-left: 1px solid var(--line);
+  padding: 18px 24px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  background: var(--bg);
+}
+@media (max-width: 640px) {
+  .page-head.wide,
+  .agent-pad,
+  .agent-log {
+    padding-inline: 14px;
+  }
+  .agent-side {
+    flex: 1 1 100%;
+    min-width: 0;
+    border-left: none;
+    border-top: 1px solid var(--line);
+    padding-inline: 14px;
+  }
+}

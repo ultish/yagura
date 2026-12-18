@@ -532,7 +532,10 @@ export function Agent({ attemptId }: { attemptId: number }) {
           {status.text}
         </div>
       </PageHead>
-      <section style={{ padding: "0 36px 14px", display: "flex", flexDirection: "column", gap: 8, borderBottom: "1px solid var(--line)" }}>
+      <section
+        className="agent-pad"
+        style={{ paddingBlock: "0 14px", display: "flex", flexDirection: "column", gap: 8, borderBottom: "1px solid var(--line)" }}
+      >
         {stopping && (
           <NoteForm
             label="Stop"
@@ -572,7 +575,7 @@ export function Agent({ attemptId }: { attemptId: number }) {
         {action.error && <div className="s-bell">{action.error}</div>}
       </section>
       <div style={{ display: "flex", flexWrap: "wrap", background: "var(--bg2)", minHeight: "70vh" }}>
-        <section aria-labelledby="log" style={{ flex: "1 1 600px", minWidth: 0, padding: "10px 36px 48px" }}>
+        <section aria-labelledby="log" className="agent-log" style={{ flex: "1 1 600px", minWidth: 0, paddingBlock: "10px 48px" }}>
           <div className="hub-tabs" role="tablist" aria-label="What to show">
             {tabs.map((t) => (
               <button
@@ -612,18 +615,7 @@ export function Agent({ attemptId }: { attemptId: number }) {
           {view === "diff" && <DiffView attemptId={a.id} />}
           {view === "run" && picked !== null && <RunView runId={picked} />}
         </section>
-        <aside
-          style={{
-            flex: "0 1 400px",
-            minWidth: 300,
-            borderLeft: "1px solid var(--line)",
-            padding: "18px 24px 48px",
-            display: "flex",
-            flexDirection: "column",
-            gap: 22,
-            background: "var(--bg)",
-          }}
-        >
+        <aside className="agent-side">
           <div>
             <Meter label="context" value={ctxPeak} max={window} text={`${contextUsed(ctxPeak, tokens)} of ${tokens(window)}`} />
             <Meter label="timebox" value={elapsed} max={d.timeboxSeconds * 1000} text={`${duration(elapsed)} of ${duration(d.timeboxSeconds * 1000)}`} />
