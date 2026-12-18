@@ -1247,7 +1247,7 @@ export function createApp(opts: ServerOptions): Hono {
     }),
   );
 
-  serveDocs(app);
+  serveDocs(app, { boot, tokenRequired: Boolean(opts.token) });
 
   if (opts.webDir) {
     const webDir = opts.webDir;

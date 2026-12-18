@@ -126,6 +126,20 @@ http://yagura {
 }
 ```
 
+Caddy passes `Host` and `X-Forwarded-Proto` on its own. The documents under `/llms.txt` and `/docs/api` show the address the caller used, so with nginx pass both:
+
+```
+server {
+  listen 80;
+  server_name yagura;
+  location / {
+    proxy_pass http://127.0.0.1:7300;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+  }
+}
+```
+
 **Warning:** a daemon bound to localhost asks for no token, so anyone who can reach the proxy has full control of yagura, including running agents with your credentials. Put authentication on the proxy, or let only people you trust reach it.
 
 With nginx on RHEL, SELinux also needs `sudo setsebool -P httpd_can_network_connect 1` before it can proxy to a local port. To listen on 80 directly, run `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80`, save the same line in a file under `/etc/sysctl.d/`, and start yagura with `YAGURA_PORT=80`.
