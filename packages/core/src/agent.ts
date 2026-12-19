@@ -403,7 +403,9 @@ async function runOnce(
   for await (const line of createInterface({ input: child.stdout })) {
     let events: HarnessEvent[] = [];
     try {
-      events = parse(line).map((event) => (event.kind === "session" && event.model === null && run.model ? { ...event, model: run.model } : event));
+      events = parse(line).map((event) =>
+        event.kind === "session" ? { ...event, harness: s.adapter.id, ...(event.model === null && run.model ? { model: run.model } : {}) } : event,
+      );
     } catch {}
     if (events.some((e) => e.kind === "partial")) continue;
     lineNo++;

@@ -2,8 +2,8 @@ import { resolveSetting, type SettingKey, type SettingsContext } from "../config
 import { activeHold } from "../limits.js";
 import type { Db } from "../store.js";
 
-export type ProjectAgent = "planner" | "worker" | "judge" | "lead" | "doctor";
-type ModelAgent = ProjectAgent | "watchman";
+export type ProjectAgent = "planner" | "worker" | "judge" | "lead" | "doctor" | "watchman";
+type ModelAgent = ProjectAgent;
 type ModelHarness = "claude" | "codex";
 type ModelKind = "model" | "expert_model";
 
@@ -16,7 +16,7 @@ const MODEL_SETTINGS: Partial<Record<ModelAgent, Partial<Record<ModelKind, Parti
   judge: { model: { claude: "role.judge.model.claude", codex: "role.judge.model.codex" } },
   lead: { model: { claude: "role.lead.model.claude", codex: "role.lead.model.codex" } },
   doctor: { model: { claude: "role.doctor.model.claude", codex: "role.doctor.model.codex" } },
-  watchman: { model: { claude: "role.watchman.model" } },
+  watchman: { model: { claude: "role.watchman.model.claude", codex: "role.watchman.model.codex" } },
 };
 
 export function harnessPolicy(db: Db, role: ProjectAgent, context: SettingsContext) {

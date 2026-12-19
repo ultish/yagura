@@ -159,6 +159,8 @@ export const SETTINGS = {
   "role.planner.model.codex": z.string().nullable().default(null).describe("Codex model for planners"),
   "role.watchman.harness": z.string().default("claude").describe("Harness that runs the watchman"),
   "role.watchman.model": z.string().nullable().default(null).describe("Model for the watchman (empty: the harness default)"),
+  "role.watchman.model.claude": z.string().nullable().default(null).describe("Claude model for the watchman"),
+  "role.watchman.model.codex": z.string().nullable().default(null).describe("Codex model for the watchman"),
   "timebox.watchman_seconds": z.number().int().positive().default(900).describe("How long one watchman turn may run"),
   "watchman.context_tokens": z.number().int().min(4000).default(40000).describe("Size budget for the watchman's brief"),
   "watchman.session_roll_tokens": z
@@ -291,6 +293,8 @@ export const SETTING_LAYERS: Record<SettingKey, readonly OverrideScope[]> = {
   "role.planner.model.codex": P,
   "role.watchman.harness": [],
   "role.watchman.model": [],
+  "role.watchman.model.claude": [],
+  "role.watchman.model.codex": [],
   "timebox.watchman_seconds": [],
   "watchman.context_tokens": [],
   "watchman.session_roll_tokens": [],

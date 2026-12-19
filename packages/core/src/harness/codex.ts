@@ -77,7 +77,7 @@ const SHELL_ENV = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TERM",
 export const codexAdapter: HarnessAdapter = {
   id: "codex",
   canResume: true,
-  canRunWatchman: false,
+  canRunWatchman: true,
   command(run) {
     const blockedArg = run.extraArgs.find((arg) =>
       /^(?:-s(?:=.*)?|--sandbox(?:=.*)?|-a(?:=.*)?|--ask-for-approval(?:=.*)?|--dangerously-bypass-approvals-and-sandbox|--full-auto|--yolo|-c|--config(?:=.*)?|--profile(?:=.*)?|-C|--cd(?:=.*)?|--add-dir(?:=.*)?)$/.test(
@@ -130,6 +130,7 @@ export const codexAdapter: HarnessAdapter = {
       "-c",
       `shell_environment_policy.include_only=${JSON.stringify(shellEnv)}`,
       ...permissionArgs,
+      ...(run.hooks ? ["-c", "features.hooks=true", "-c", `hooks=${JSON.stringify(run.hooks)}`, "--dangerously-bypass-hook-trust"] : []),
       ...(run.model ? ["--model", run.model] : []),
       ...(run.resume ? [run.resume] : []),
       "-",

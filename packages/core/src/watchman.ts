@@ -1,6 +1,6 @@
 import { clip, debug } from "./debug.js";
 import { getPromptText, promptPlugin } from "./prompts.js";
-import { watchmanGuardSettings } from "./watchman-guard.js";
+import { watchmanGuardConfig } from "./watchman-guard.js";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -21,6 +21,7 @@ import {
 import { z } from "zod";
 import { runAgentSession, write, type RunContext, type SessionRecorder } from "./agent.js";
 import { resolveSetting } from "./config.js";
+import { harnessPolicy, preferredHarness } from "./harness/policy.js";
 import { type Environment, type EnvironmentId, type ProjectId, type RepoId } from "./domain.js";
 import { listValues } from "./envvalues.js";
 import { PROVIDERS_IMPL } from "./leases.js";
@@ -794,12 +795,17 @@ async function watchmanTurn(ctx: RunContext, threadId: number, text: string, exi
   const paths = layout(boot);
   assertThreadFree(db, threadId);
   const setting = <K extends Parameters<typeof resolveSetting>[1]>(k: K) => resolveSetting(db, k).value;
-  const harnessId = setting("role.watchman.harness");
+  const policy = harnessPolicy(db, "watchman", {});
+  const harnessId = preferredHarness(db, policy);
   const adapter = ctx.adapters[harnessId];
   if (!adapter) throw new Error(`no adapter for harness ${harnessId}`);
   if (adapter.canRunWatchman === false) throw new Error(`${harnessId} does not support the watchman tool policy`);
 
   let session = adapter.canResume ? currentSession<Seen>(db, threadId) : null;
+  if (session && session.harness !== harnessId) {
+    endSession(db, threadId, "rolled");
+    session = null;
+  }
   const roll = setting("watchman.session_roll_tokens");
   if (session && session.lastContextPeak > roll) {
     endSession(db, threadId, "rolled");
@@ -817,6 +823,7 @@ async function watchmanTurn(ctx: RunContext, threadId: number, text: string, exi
     `message ${human.id} starting: harness ${harnessId}, binary ${(harnessId === "claude" && setting("harness.claude.bin")) || harnessId}, model ${setting("role.watchman.model") || "default"}, ${session ? `resumes session ${session.harnessSessionId}` : "new session"}; brief ${paths.turnBrief(threadId, human.id)}, log ${paths.turnLog(threadId, human.id)}`,
   );
   const fresh = () => buildWatchmanBrief(ctx, threadId, human);
+  const guard = watchmanGuardConfig(boot, setting("watchman.allowed_tools"));
   let brief = session?.seen ? buildWatchmanUpdate(ctx, threadId, human, session.seen) : fresh();
   write(paths.turnBrief(threadId, human.id), brief.text);
   const logPath = paths.turnLog(threadId, human.id);
@@ -851,6 +858,9 @@ async function watchmanTurn(ctx: RunContext, threadId: number, text: string, exi
         },
       },
       adapter,
+      policy,
+      legacyModel: setting("role.watchman.model"),
+      freshPrompt: () => fresh().text,
       run: {
         prompt,
         bin: harnessId === "claude" ? setting("harness.claude.bin") : null,
@@ -862,7 +872,8 @@ async function watchmanTurn(ctx: RunContext, threadId: number, text: string, exi
         resume,
         allowedTools: setting("watchman.allowed_tools"),
         disallowedTools: WATCHMAN_DENIED_TOOLS,
-        settings: watchmanGuardSettings(boot, setting("watchman.allowed_tools")),
+        settings: guard.claudeSettings,
+        hooks: guard.codexHooks,
       },
       cwd,
       env: {},
