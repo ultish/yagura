@@ -4,7 +4,8 @@
 
 - Stuck work appears on the project page. Repeated engine ticks leave linked open conversations and their bell entries alone.
 - Daemon startup answers legacy automatic stuck-project report gates with `seen`. The posted reports and unrelated notifications stay available.
-- Ringing andon or closing the project posts a system report and opens a `seen` gate for linked open conversations. Clearing andon answers the project's open stop report gates with `seen`.
+- The first andon activation posts a system report and opens a `seen` gate for linked open conversations. Clearing andon answers the project's open stop report gates with `seen`.
+- Closing the project posts a system report and opens a `seen` gate for linked open conversations.
 
 ## How to get to it (user POV)
 
@@ -51,3 +52,7 @@ Git repository and a temporary harness hold, so clearing the andon also
 works offline. The first three ticks run explicitly before daemon startup.
 The driver rings andon once and closes the project once. The recorder saves
 the daemon logs and JSON snapshots with the run.
+
+After **Clear andon**, ringing andon again with the same reason sets the
+project's andon reason again. The original stop report stays in the
+conversation, and the repeat creates no new report or bell gate.
