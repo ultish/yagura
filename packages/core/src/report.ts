@@ -66,13 +66,26 @@ export async function renderReport(ctx: { db: Db; boot: Bootstrap }, threadId: n
   return `${headline}${section("Merged", landed)}${section("Stuck", blocked)}${section("Still open", open)}${section("How to run it", run)}${section("Waiting on you", [...gates, ...questions])}`;
 }
 
+function latestAndonClear(db: Db, projectId: ProjectId): number | undefined {
+  const event = db.prepare("SELECT id FROM events WHERE project_id = ? AND type = 'project.andon_cleared' ORDER BY id DESC LIMIT 1").get(projectId) as
+    { id: number } | undefined;
+  return event?.id;
+}
+
 export async function postReport(ctx: { db: Db; boot: Bootstrap }, threadId: number, projectId: ProjectId, r: ReportKind): Promise<void> {
   const { db } = ctx;
+  const clear = r.kind === "andon" ? latestAndonClear(db, projectId) : undefined;
   const body = await renderReport(ctx, threadId, projectId, r);
   db.transaction(() => {
-    const message = addMessage(db, { threadId, role: "system", body });
     const thread = getThread(db, threadId);
-    setThreadReported(db, threadId, { ...thread.reported, [projectId]: reportKey(r) });
+    const key = reportKey(r);
+    if (thread.state !== "open" || thread.reported[projectId] === key) return;
+    if (r.kind === "andon") {
+      const project = getProject(db, projectId);
+      if (project.state === "closed" || project.andonReason !== r.reason || latestAndonClear(db, projectId) !== clear) return;
+    }
+    const message = addMessage(db, { threadId, role: "system", body });
+    setThreadReported(db, threadId, { ...thread.reported, [projectId]: key });
     const verb = r.kind === "closed" ? "is done" : "has stopped";
     addGate(db, {
       projectId,

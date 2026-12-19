@@ -281,9 +281,9 @@ try {
   check(
     "each second stop has a fresh open seen gate in the bell",
     secondStop.bell.map((g) => [g.question, g.options, firstStop.gates.some((old) => old.id === g.id)]).sort(),
-    secondStop.messages.flatMap(([, second], i) => second ? [[`${projectId} has stopped; report in thread ${threads[i]} (message ${second.id})`, ["seen"], false]] : []).sort(),
+    secondStop.messages.map(([, second], i) => [`${projectId} has stopped; report in thread ${threads[i]} (message ${second?.id})`, ["seen"], false]).sort(),
   );
-  check("the four new bell gates are open", secondStop.gates.filter((g) => g.state === "open").map((g) => g.id).sort(), secondStop.bell.map((g) => g.id).sort());
+  check("the four new bell gates are open", secondStop.gates.filter((g) => g.state === "open").map((g) => [g.id, g.options]), secondStop.bell.map((g) => [g.id, ["seen"]]).sort(([a], [b]) => a - b));
   check("two stops create eight report gates plus the seeded gate", secondStop.gates.length, 9);
   check("reactivation leaves the other project's messages and gates unchanged", snapshotStops(otherProject), otherStop);
 

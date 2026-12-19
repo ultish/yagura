@@ -829,6 +829,14 @@ export function projectCost(db: Db, projectId: ProjectId): number {
 
 export function setAndon(db: Db, projectId: ProjectId, reason: string | null): void {
   db.transaction(() => {
+    if (reason) {
+      db.prepare(
+        `UPDATE threads SET reported_json = json_remove(reported_json, '$.' || json_quote(@project))
+         WHERE id IN (SELECT thread_id FROM thread_projects WHERE project_id = @project)
+           AND json_extract(reported_json, '$.' || json_quote(@project)) LIKE 'andon:%'
+           AND EXISTS (SELECT 1 FROM projects WHERE id = @project AND COALESCE(andon_reason, '') = '')`,
+      ).run({ project: projectId });
+    }
     db.prepare("UPDATE projects SET andon_reason = ? WHERE id = ?").run(reason, projectId);
     recordEvent(db, reason ? "project.andon" : "project.andon_cleared", { projectId }, { reason });
     if (!reason) resolveStopReports(db, projectId);
