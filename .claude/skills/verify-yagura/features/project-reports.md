@@ -3,15 +3,16 @@
 ## Sub-features
 
 - Stuck work appears on the project page. Repeated engine ticks leave linked open conversations and their bell entries alone.
-- Daemon startup clears legacy automatic stuck-project report gates. The posted reports and unrelated notifications stay available.
-- Closing a project or raising its andon posts a report in linked open conversations. Clearing the andon resolves its report gate.
+- Daemon startup answers legacy automatic stuck-project report gates with `seen`. The posted reports and unrelated notifications stay available.
+- Ringing andon or closing the project posts a system report and opens a `seen` gate for linked open conversations. Clearing andon answers the project's open stop report gates with `seen`.
 
 ## How to get to it (user POV)
 
-Open **Projects** and select a project to see its units and linked conversations.
-Open a linked conversation to read its reports. Open the bell to see its pending
-report gates. Use the project's andon control to stop or resume the project.
-Select **Close project** to close it.
+Open **Projects** and select a project to see its units. Follow a link under
+**Conversations** to read the reports. Open the bell to see pending report gates.
+On the project page, use **Ring andon** to stop new agents from starting and
+**Clear andon** to let them start again. Select **Close project** and confirm
+with **Close project** in the dialog.
 
 ## Driving it with curl
 
@@ -30,15 +31,16 @@ JSON responses with these values.
 - `first-start.json` and `second-start.json` show an active project with U1
   stuck and U2 dropped. Three fresh linked conversations each have zero
   messages. The history conversation has the original system message and
-  the unanswered developer question. The gate list contains zero new stuck
-  reports, and the bell contains only the seeded completion, andon, manual report, unit,
-  and lead gates alongside the blocked-unit notification.
-- `andon-open.json` shows a system report beginning
+  the unanswered developer question. The legacy report gate is answered with
+  `seen`. The gate list contains zero new report gates, and the bell contains
+  the seeded completion, andon, manual report, unit, and lead gates alongside
+  the blocked-unit notification.
+- `andon-open.json` shows a system report in Watch A beginning
   `**report-proof has stopped (andon):** Review the stop` and a bell
   report gate with the `seen` option. `andon-cleared.json` contains
-  that same message and the gate answered with `seen`. The bell no longer lists
-  that gate.
-- `completion.json` shows a system report beginning
+  that same message and the new and seeded stop gates answered with `seen`.
+  The bell no longer lists those gates.
+- `completion.json` shows a system report in Watch A beginning
   `**report-proof is done.**` and an open report gate with the `seen` option.
 
 ## Gotchas
@@ -47,6 +49,5 @@ The driver seeds a recorded planner drain after the units settle, so the
 engine can observe the stall without running the planner. It uses a local bare
 Git repository and a temporary harness hold, so clearing the andon also
 works offline. The first three ticks run explicitly before daemon startup.
-The dashboard's project, conversation, and bell data come from the recorded
-HTTP responses. Daemon logs and snapshots survive cleanup in
-`$YAGURA_EVIDENCE`.
+The driver rings andon once and closes the project once. The recorder saves
+the daemon logs and JSON snapshots with the run.
