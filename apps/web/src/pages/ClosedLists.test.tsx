@@ -2,6 +2,7 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Agent } from "./Agent";
 import { Agents } from "./Agents";
 import { Gates } from "./Gates";
 import { Home } from "./Home";
@@ -73,6 +74,25 @@ beforeEach(() => {
     json: async () => {
       if (path === "/api/projects") return projects;
       if (path === "/api/projects/live") return detail;
+      if (path === "/api/attempts/1/log") return { lines: [], next: 0 };
+      if (path === "/api/attempts/1") {
+        const attempt = (id: number, state: string) => ({ id, state, agentNo: id, n: id, missingSkills: [], pluginVersions: {}, skills: [], contextPeak: 0 });
+        const current = attempt(1, "handed_off");
+        return {
+          attempt: current,
+          unit: {
+            ...unit(1, "running"),
+            projectId: "live",
+            notes: [],
+            attempts: [current, attempt(2, "stopped"), attempt(3, "running"), attempt(4, "queued")],
+          },
+          project: { id: "live" },
+          runs: [],
+          kept: [],
+          timeboxSeconds: 60,
+          contextWindow: 1000,
+        };
+      }
       if (path === "/api/agents?recent=50") {
         const attempt = (id: number, state: string) => ({
           id,
@@ -172,4 +192,18 @@ it("shows queued and running attempts while Recent counts only finished attempts
   await toggle("Recent (1)");
   expect(link("/a/1")).not.toBeNull();
   expect(host.querySelectorAll('a[href="/a/3"]')).toHaveLength(1);
+});
+
+it("keeps the current and active agents visible in the agent sidebar and remembers finished attempts", async () => {
+  const page = <Agent attemptId={1} />;
+  await mount(page);
+  const sidebar = () => host.querySelector("aside")!;
+  expect(sidebar().textContent).toContain("A1 · handed_off (this one)");
+  expect(link("/a/3", sidebar())).not.toBeNull();
+  expect(link("/a/4", sidebar())).not.toBeNull();
+  expect(heading("Finished (1)")?.getAttribute("aria-expanded")).toBe("false");
+  expect(link("/a/2", sidebar())).toBeNull();
+  await toggle("Finished (1)");
+  await mount(page);
+  expect(link("/a/2", sidebar())).not.toBeNull();
 });

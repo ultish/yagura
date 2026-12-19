@@ -1,4 +1,5 @@
 import { useProjectName } from "../lib/project-names";
+import { CollapsibleSection } from "../ui/CollapsibleSection";
 import { useEffect, useMemo, useState } from "react";
 import {
   api,
@@ -432,6 +433,40 @@ function statusOf(d: AttemptDetail, now: number, lastActivity: string | null): {
 
 const PROMPT_ROLE: Record<string, string> = { plan: "planner", work: "worker" };
 
+function UnitAttempts({ unit, currentId }: { unit: AttemptDetail["unit"]; currentId: number }) {
+  const visible: Attempt[] = [];
+  const finished: Attempt[] = [];
+  for (const attempt of unit.attempts) {
+    if (attempt.id === currentId || attempt.state === "queued" || attempt.state === "running") visible.push(attempt);
+    else finished.push(attempt);
+  }
+  const key = `unit.${unit.id}.agents.finished`;
+  const row = (attempt: Attempt) => (
+    <div key={attempt.id} className="mono" style={{ fontSize: 12.5, lineHeight: 1.9 }}>
+      {attempt.id === currentId ? (
+        <span className={attempt.state === "running" ? "s-lamp" : undefined}>
+          A{attempt.agentNo} · {attempt.state} (this one)
+        </span>
+      ) : (
+        <Link to={`/a/${attempt.id}`}>
+          A{attempt.agentNo} · {attempt.state}
+          {attempt.resumesAttemptId ? " · resumed" : ""}
+          {attempt.missingSkills.length ? ` · skipped ${attempt.missingSkills.join(", ")}` : attempt.failureMode ? ` · ${attempt.failureMode}` : ""}
+        </Link>
+      )}
+    </div>
+  );
+  return (
+    <div>
+      <h2 className="h2">Agents on U{unit.seq}</h2>
+      <div style={{ marginTop: 6 }}>{visible.map(row)}</div>
+      <CollapsibleSection key={key} storageKey={key} title="Finished" count={finished.length}>
+        {finished.map(row)}
+      </CollapsibleSection>
+    </div>
+  );
+}
+
 export function Agent({ attemptId }: { attemptId: number }) {
   const projectName = useProjectName();
   const now = useNow(1000);
@@ -692,26 +727,7 @@ export function Agent({ attemptId }: { attemptId: number }) {
               />
             </div>
           )}
-          <div>
-            <h2 className="h2">Agents on U{u.seq}</h2>
-            <div className="mono" style={{ fontSize: 12.5, lineHeight: 1.9, marginTop: 6 }}>
-              {u.attempts.map((x) => (
-                <div key={x.id}>
-                  {x.id === a.id ? (
-                    <span className={x.state === "running" ? "s-lamp" : undefined}>
-                      A{x.agentNo} · {x.state} (this one)
-                    </span>
-                  ) : (
-                    <Link to={`/a/${x.id}`}>
-                      A{x.agentNo} · {x.state}
-                      {x.resumesAttemptId ? " · resumed" : ""}
-                      {x.missingSkills.length ? ` · skipped ${x.missingSkills.join(", ")}` : x.failureMode ? ` · ${x.failureMode}` : ""}
-                    </Link>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
+          <UnitAttempts unit={u} currentId={a.id} />
         </aside>
       </div>
     </main>
