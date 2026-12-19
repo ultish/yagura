@@ -190,6 +190,8 @@ CREATE INDEX scope_changes_gate ON scope_changes (gate_id);`,
   },
   // A developer asking for a unit to take the next free agent slot: the number orders the asks, the latest first. Stored, so it survives a restart.
   { version: 20, sql: "ALTER TABLE units ADD COLUMN run_next INTEGER;" },
+  // Keep watchman sessions tied to their harness so switching harnesses never resumes an incompatible session ID.
+  { version: 21, sql: "ALTER TABLE thread_sessions ADD COLUMN harness TEXT NOT NULL DEFAULT 'claude';" },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1)?.version ?? 1;

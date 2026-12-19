@@ -4,6 +4,7 @@ import type { RunContext } from "./agent.js";
 import { queuedMessages, runQueuedTurns } from "./watchman.js";
 import { resolveSetting } from "./config.js";
 import { activeHold } from "./limits.js";
+import { harnessPolicy, preferredHarness } from "./harness/policy.js";
 import type { ProjectId, Repo, RepoId } from "./domain.js";
 import { YAGURA_MARK, forgeFor, postOnce, signed, type ForgeAdapter, type ForgeIssue } from "./forge.js";
 import { applyProposal, discardProposal, proposedSummary, ProposalBody, type ApplyProposalResult } from "./proposal.js";
@@ -285,7 +286,8 @@ export async function answerIssue(ctx: RunContext, repo: Repo, number: number): 
   const forge = forgeFor(db, repo);
   let row = getIssue(db, repo.id, number);
   if (!forge || !row) return;
-  if (queuedMessages(db, row.threadId).length && !runningTurn(db, row.threadId) && !activeHold(db, resolveSetting(db, "role.watchman.harness").value)) {
+  const watchmanHarness = preferredHarness(db, harnessPolicy(db, "watchman", {}));
+  if (queuedMessages(db, row.threadId).length && !runningTurn(db, row.threadId) && !activeHold(db, watchmanHarness)) {
     const cap = resolveSetting(db, "issues.max_turns_per_day", { repoId: repo.id }).value;
     const repoCap = resolveSetting(db, "issues.max_repo_turns_per_day", { repoId: repo.id }).value;
     if (turnsToday(db, row.threadId) >= cap) recordEvent(db, "issue.turn_cap", {}, { repo: repo.id, number, cap });

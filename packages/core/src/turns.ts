@@ -12,6 +12,7 @@ export interface ThreadSession<S = unknown> {
   id: number;
   threadId: number;
   harnessSessionId: string;
+  harness: string;
   seen: S | null;
   lastContextPeak: number;
   startedAt: IsoTime;
@@ -136,7 +137,11 @@ export function turnRecorder(db: Db, turn: { id: number; threadId: number; messa
     session: (e) => {
       // A killed process can still report its session, which holds the withdrawn text and must never be resumed.
       if (turnWithdrawn(db, id)) return;
-      db.prepare("UPDATE watchman_turns SET model = ?, session_id = ? WHERE id = ?").run(e.model, attachSession(db, threadId, e.sessionId), id);
+      db.prepare("UPDATE watchman_turns SET model = ?, session_id = ? WHERE id = ?").run(
+        e.model,
+        attachSession(db, threadId, e.sessionId, e.harness ?? "claude"),
+        id,
+      );
     },
     usage: (contextPeak) => db.prepare("UPDATE watchman_turns SET context_peak = ? WHERE id = ?").run(contextPeak, id),
     cost: (usd) => db.prepare("UPDATE watchman_turns SET cost_usd = cost_usd + ? WHERE id = ?").run(usd, id),
@@ -160,6 +165,7 @@ export function currentSession<S>(db: Db, threadId: number): ThreadSession<S> | 
     id: r.id as number,
     threadId,
     harnessSessionId: r.harness_session_id as string,
+    harness: r.harness as string,
     seen: r.seen_json ? (JSON.parse(r.seen_json as string) as S) : null,
     lastContextPeak: (r.peak as number | null) ?? 0,
     startedAt: r.started_at as IsoTime,
@@ -167,13 +173,14 @@ export function currentSession<S>(db: Db, threadId: number): ThreadSession<S> | 
 }
 
 // The turn that reports a new harness session makes it the thread's current one.
-function attachSession(db: Db, threadId: number, harnessSessionId: string): number {
+function attachSession(db: Db, threadId: number, harnessSessionId: string, harness: string): number {
   const current = currentSession(db, threadId);
-  if (current?.harnessSessionId === harnessSessionId) return current.id;
+  if (current?.harnessSessionId === harnessSessionId && current.harness === harness) return current.id;
   if (current) endSession(db, threadId, "rolled");
   return Number(
-    db.prepare("INSERT INTO thread_sessions (thread_id, harness_session_id, started_at) VALUES (?, ?, ?)").run(threadId, harnessSessionId, now())
-      .lastInsertRowid,
+    db
+      .prepare("INSERT INTO thread_sessions (thread_id, harness_session_id, harness, started_at) VALUES (?, ?, ?, ?)")
+      .run(threadId, harnessSessionId, harness, now()).lastInsertRowid,
   );
 }
 

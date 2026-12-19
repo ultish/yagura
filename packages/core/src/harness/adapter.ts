@@ -21,13 +21,14 @@ export interface HarnessRun {
   pushes?: boolean;
   // Extra Claude Code settings as JSON (hooks yagura needs), merged over the developer's own.
   settings?: string;
+  hooks?: Record<string, unknown>;
 }
 
 export interface HarnessAdapter {
   id: string;
   canResume: boolean;
   // A project adapter needs a separate policy to run the read-only watchman.
-  canRunWatchman?: false;
+  canRunWatchman?: boolean;
   // Set in the session's environment after the daemon's own, before the run's.
   env?: Record<string, string>;
   command(run: HarnessRun): { argv: string[]; stdin: string; skills?: string[] };

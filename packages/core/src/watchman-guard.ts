@@ -31,11 +31,18 @@ export function bashPrefixes(allowedTools: string[]): string[] {
   });
 }
 
-export function watchmanGuardSettings(boot: Bootstrap, allowedTools: string[]): string {
+export function watchmanGuardConfig(boot: Bootstrap, allowedTools: string[]): { claudeSettings: string; codexHooks: Record<string, unknown> } {
   const script = join(boot.home, "bin", "watchman-guard.mjs");
   write(script, GUARD);
   const arg = JSON.stringify(bashPrefixes(allowedTools)).replace(/'/g, `'\\''`);
-  return JSON.stringify({
-    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `node ${JSON.stringify(script)} '${arg}'` }] }] },
-  });
+  const command = `node ${JSON.stringify(script)} '${arg}'`;
+  const hook = { type: "command", command, statusMessage: "Checking watchman command" };
+  return {
+    claudeSettings: JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [hook] }] } }),
+    codexHooks: { PreToolUse: [{ matcher: "Bash|apply_patch|Edit|Write", hooks: [hook] }] },
+  };
+}
+
+export function watchmanGuardSettings(boot: Bootstrap, allowedTools: string[]): string {
+  return watchmanGuardConfig(boot, allowedTools).claudeSettings;
 }
