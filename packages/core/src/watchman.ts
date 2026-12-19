@@ -797,6 +797,7 @@ async function watchmanTurn(ctx: RunContext, threadId: number, text: string, exi
   const harnessId = setting("role.watchman.harness");
   const adapter = ctx.adapters[harnessId];
   if (!adapter) throw new Error(`no adapter for harness ${harnessId}`);
+  if (adapter.canRunWatchman === false) throw new Error(`${harnessId} does not support the watchman tool policy`);
 
   let session = adapter.canResume ? currentSession<Seen>(db, threadId) : null;
   const roll = setting("watchman.session_roll_tokens");

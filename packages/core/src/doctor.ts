@@ -1,3 +1,4 @@
+import { harnessPolicy, preferredHarness } from "./harness/policy.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { parseArgs } from "node:util";
 import { z } from "zod";
@@ -169,6 +170,10 @@ ${(run.projectId ? standingFor(db, run.projectId, "doctor") : "").trim() || "(no
 function doctorRecorder(db: Db, id: number, token: string): SessionRecorder {
   return {
     env: { YAGURA_DOCTOR_RUN: String(id), YAGURA_DOCTOR_TOKEN: token, YAGURA_ROLE: "doctor" },
+    switched: (harness, model) =>
+      db.prepare("UPDATE doctor_runs SET harness = ?, model = ?, session_id = NULL, pid = NULL, context_peak = 0 WHERE id = ?").run(harness, model, id),
+    stopRequested: () => getDoctorRun(db, id).state !== "running",
+    hasResult: () => getDoctorRun(db, id).report !== null,
     started: (pid) => db.prepare("UPDATE doctor_runs SET pid = ? WHERE id = ?").run(pid, id),
     session: (e) => db.prepare("UPDATE doctor_runs SET model = ?, session_id = ? WHERE id = ?").run(e.model, e.sessionId, id),
     usage: (contextPeak) => db.prepare("UPDATE doctor_runs SET context_peak = MAX(context_peak, ?) WHERE id = ?").run(contextPeak, id),
@@ -182,7 +187,8 @@ export async function runDoctor(ctx: RunContext, environmentId: EnvironmentId, w
   const { db, boot } = ctx;
   const sctx = { projectId: wake.projectId ?? undefined, environmentId };
   const setting = <K extends Parameters<typeof resolveSetting>[1]>(k: K) => resolveSetting(db, k, sctx).value;
-  const harnessId = setting("role.doctor.harness");
+  const policy = harnessPolicy(db, "doctor", sctx);
+  const harnessId = preferredHarness(db, policy);
   const adapter = ctx.adapters[harnessId];
   if (!adapter) throw new Error(`no adapter for harness ${harnessId}`);
   const token = randomBytes(24).toString("hex");
@@ -214,7 +220,9 @@ export async function runDoctor(ctx: RunContext, environmentId: EnvironmentId, w
     const session = (prompt: string, resume: string | undefined, logPath: string) =>
       runAgentSession(ctx, {
         recorder: doctorRecorder(db, id, token),
-        adapter,
+        adapter: resume ? ctx.adapters[getDoctorRun(db, id).harness]! : adapter,
+        policy,
+        freshPrompt: () => brief,
         run: {
           prompt,
           bin: harnessId === "claude" ? setting("harness.claude.bin") : null,

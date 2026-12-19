@@ -1,3 +1,4 @@
+import { harnessPolicy, preferredHarness } from "./harness/policy.js";
 import { readVerifyGuides } from "./verify-guide.js";
 import { briefStanding, promptPlugin } from "./prompts.js";
 import { getSpec } from "./spec.js";
@@ -68,7 +69,8 @@ export async function runPlanner(ctx: RunContext, projectId: ProjectId): Promise
   const project = getProject(db, projectId);
   const sctx = { projectId };
   const setting = <K extends Parameters<typeof resolveSetting>[1]>(k: K) => resolveSetting(db, k, sctx).value;
-  const harnessId = setting("role.planner.harness");
+  const policy = harnessPolicy(db, "planner", sctx);
+  const harnessId = preferredHarness(db, policy);
   const adapter = ctx.adapters[harnessId];
   if (!adapter) throw new Error(`no adapter for harness ${harnessId}`);
   const paths = layout(boot);
@@ -140,7 +142,9 @@ export async function runPlanner(ctx: RunContext, projectId: ProjectId): Promise
     const plan = (prompt: string, resume?: string) =>
       runAgentSession(ctx, {
         recorder: attemptRecorder(db, { attempt, unit, projectId, role: "planner", inheritedSkills: resume ? getAttempt(db, attempt.id).skills : undefined }),
-        adapter,
+        adapter: resume ? ctx.adapters[getAttempt(db, attempt.id).harness]! : adapter,
+        policy,
+        freshPrompt: () => briefText,
         run: {
           prompt,
           resume,

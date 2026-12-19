@@ -637,6 +637,7 @@ export function listAttempts(db: Db, unitId: UnitId): Attempt[] {
 }
 
 const ATTEMPT_COLUMNS = {
+  harness: "harness",
   state: "state",
   pid: "pid",
   notesSha: "notes_sha",

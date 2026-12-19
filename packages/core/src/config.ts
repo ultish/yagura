@@ -75,6 +75,13 @@ export const SETTINGS = {
   max_parallel_per_harness: z.number().int().positive().default(4).describe("Most agents running at once on one harness (claude, …)"),
   "project.max_in_flight": z.number().int().positive().default(3).describe("Most agents running at once in one project"),
   "timebox.plan_seconds": z.number().int().positive().default(900).describe("How long a planner may run before it is stopped"),
+  "harness.order": z
+    .array(z.string().regex(/^[a-z][a-z0-9_-]*$/))
+    .nonempty()
+    .refine((ids) => new Set(ids).size === ids.length, "Harness names must be unique")
+    .default(["claude"])
+    .describe("Ordered harness preference for project agents"),
+  "harness.codex.bin": z.string().default("codex").describe("The Codex executable yagura runs"),
   "harness.claude.bin": z.string().default("claude").describe("The claude executable yagura runs"),
   "harness.claude.permission_mode": z.string().default("bypassPermissions").describe("Permission mode passed to claude"),
   "harness.claude.extra_args": z.array(z.string()).default([]).describe("Extra arguments added to every claude run"),
@@ -227,6 +234,8 @@ export const SETTING_LAYERS: Record<SettingKey, readonly OverrideScope[]> = {
   max_parallel_per_harness: [],
   "project.max_in_flight": P,
   "timebox.plan_seconds": P,
+  "harness.order": P,
+  "harness.codex.bin": P,
   "harness.claude.bin": P,
   "harness.claude.permission_mode": P,
   "harness.claude.extra_args": P,
@@ -331,7 +340,7 @@ function absoluteBin(name: string): string {
 
 export function setSetting(db: Db, scope: SettingScope, scopeId: string, key: string, value: unknown): void {
   checkLayer(key, scope);
-  const checked = key === "harness.claude.bin" && typeof value === "string" && value !== "" ? absoluteBin(value) : value;
+  const checked = (key === "harness.claude.bin" || key === "harness.codex.bin") && typeof value === "string" && value !== "" ? absoluteBin(value) : value;
   const parsed = schemaFor(key).parse(checked);
   db.prepare(
     `INSERT INTO settings (scope, scope_id, key, value_json, updated_at) VALUES (?, ?, ?, ?, ?)

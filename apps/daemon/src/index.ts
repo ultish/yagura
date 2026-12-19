@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import {
   acquireDaemonLock,
-  claudeAdapter,
+  builtinAdapters,
   Engine,
   debug,
   layout,
@@ -49,7 +49,7 @@ export async function startDaemon(cli: string[], opts: { debug?: boolean } = {})
   const templates = importTemplateFiles(db, boot);
   for (const path of templates.moved) log(`moved ${path} into the store (Environments page, Templates)`);
   for (const why of templates.refused) log(`left ${why}`);
-  const engine = new Engine({ db, boot, adapters: { claude: claudeAdapter }, cli }, { log });
+  const engine = new Engine({ db, boot, adapters: builtinAdapters, cli }, { log });
   const stale = engine.recoverOrphanTurns();
   if (stale) log(`ended ${stale} watchman turn(s) left running by a previous process`);
   const webDir = fileURLToPath(new URL("../../web/dist", import.meta.url));

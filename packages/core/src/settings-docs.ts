@@ -34,9 +34,22 @@ export interface SettingDoc {
   options?: readonly string[];
 }
 
-const HARNESS = "The agent program that runs this role. Leave it as claude unless another harness is wired in.";
+const HARNESS = "The harness for this role when there is no explicit project agent harness order.";
 
 export const SETTING_DOCS: Record<SettingKey, SettingDoc> = {
+  "harness.order": {
+    group: "Agents and models",
+    title: "Agent harness order",
+    help: "Agents prefer the first available harness and use the next when it reaches a limit. Set a global default here, then override it per project when needed.",
+    example: "claude, codex",
+  },
+  "harness.codex.bin": {
+    group: "Agents and models",
+    title: "Codex command",
+    help: "The executable that runs Codex on the daemon's machine.",
+    example: "/usr/local/bin/codex",
+    advanced: true,
+  },
   "role.planner.model": {
     group: "Agents and models",
     emptyMeans: "claude's own default model",
@@ -377,7 +390,13 @@ export const SETTING_DOCS: Record<SettingKey, SettingDoc> = {
     help: "How long one watchman reply may take before yagura stops it, in seconds.",
     example: "900 (15 minutes)",
   },
-  "role.watchman.harness": { group: "The watchman", title: "Watchman harness", help: HARNESS, example: "claude", advanced: true },
+  "role.watchman.harness": {
+    group: "The watchman",
+    title: "Watchman harness",
+    help: "The agent program that runs Talk. Use Claude Code here.",
+    example: "claude",
+    advanced: true,
+  },
   "watchman.context_tokens": {
     group: "The watchman",
     title: "Size of the watchman's briefing",
