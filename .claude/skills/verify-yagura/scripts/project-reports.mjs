@@ -1,0 +1,222 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, openSync, closeSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
+
+const {
+  Engine,
+  addGate,
+  addMessage,
+  addProject,
+  addQuestion,
+  addRepo,
+  addUnit,
+  createThread,
+  holdHarness,
+  layout,
+  linkThreadProject,
+  loadBootstrap,
+  openStore,
+  recordEvent,
+  setThreadReported,
+  transitionUnit,
+} = await import(pathToFileURL(resolve("packages/core/dist/index.js")));
+
+const failures = [];
+function check(label, actual, expected) {
+  try {
+    assert.deepEqual(actual, expected);
+    console.log(`PASS ${label}`);
+  } catch (error) {
+    failures.push(label);
+    console.error(`FAIL ${label}\n${error.message}`);
+  }
+}
+
+async function waitFor(label, read) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const value = read();
+    if (value) return value;
+    await delay(100);
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+}
+
+const evidence = process.env.YAGURA_EVIDENCE;
+assert.ok(evidence, "YAGURA_EVIDENCE is required");
+const listener = createServer();
+await once(listener.listen(0, "127.0.0.1"), "listening");
+const { port } = listener.address();
+await new Promise((done) => listener.close(done));
+assert.notEqual(port, 7300);
+
+const home = mkdtempSync(join(tmpdir(), "yagura-project-reports-"));
+const env = { ...process.env, YAGURA_HOME: home, YAGURA_BIND: "127.0.0.1", YAGURA_PORT: String(port), YAGURA_SKILLS_DIR: join(home, "skills") };
+delete env.YAGURA_HTTPS_CERT;
+delete env.YAGURA_HTTPS_KEY;
+let daemon;
+let exited;
+
+function request(path, body) {
+  const args = ["-fsS", "--noproxy", "*", "--max-time", "2"];
+  if (body !== undefined) args.push("-H", "Content-Type: application/json", "-d", JSON.stringify(body));
+  return JSON.parse(execFileSync("curl", [...args, `http://127.0.0.1:${port}/api${path}`], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+}
+
+async function start(label) {
+  const log = openSync(join(evidence, `${label}.log`), "w");
+  try {
+    daemon = spawn(process.execPath, ["apps/cli/dist/main.js", "daemon"], { env, stdio: ["ignore", log, log] });
+    exited = once(daemon, "exit");
+  } finally {
+    closeSync(log);
+  }
+  await waitFor("the isolated daemon", () => {
+    try {
+      assert.deepEqual(request("/health"), { ok: true, home });
+      return true;
+    } catch {
+      if (daemon.exitCode !== null) throw new Error(`Daemon exited. See ${label}.log.`);
+    }
+  });
+}
+
+async function stop() {
+  if (!daemon) return;
+  daemon.kill("SIGTERM");
+  const [code, signal] = await exited;
+  daemon = undefined;
+  assert.deepEqual([code, signal], [0, null], "daemon shutdown");
+}
+
+function capture(label, value) {
+  writeFileSync(join(evidence, `${label}.json`), JSON.stringify(value, null, 2) + "\n");
+  return value;
+}
+
+try {
+  const boot = loadBootstrap(env);
+  const db = openStore(layout(boot).db);
+  const projectId = "report-proof";
+  const origin = join(home, "origin.git");
+  execFileSync("git", ["init", "--quiet", "--bare", "-b", "main", origin]);
+  addRepo(db, { id: "local", url: origin, defaultBranch: "main" });
+  addProject(db, { id: projectId, name: "Report proof", goal: "Verify reports", predicate: "Reports are scoped", repos: ["local"] });
+  const unit = (goal) => addUnit(db, { projectId, type: "work", repoId: "local", goal, acceptance: [], timeboxSeconds: 60, maxAttempts: 1 });
+  const stuck = unit("Blocked work");
+  transitionUnit(db, stuck.id, "building");
+  transitionUnit(db, stuck.id, "stuck", { reason: "fixture blocker" });
+  transitionUnit(db, unit("Settled work").id, "dropped");
+  recordEvent(db, "plan.drain_started", { projectId }, {});
+  holdHarness(db, "claude", new Date(Date.now() + 3_600_000).toISOString(), "Offline report proof");
+
+  const threads = ["History", "Watch A", "Watch B", "Watch C"].map((title) => {
+    const { id } = createThread(db, { title });
+    linkThreadProject(db, id, projectId);
+    return id;
+  });
+  const history = threads[0];
+  const legacyBody = "**report-proof is stuck:** U1 blocked and the planner has nothing further to try.";
+  const { id: message } = addMessage(db, { threadId: history, role: "system", body: legacyBody });
+  setThreadReported(db, history, { [projectId]: "stalled:1" });
+  const legacyQuestion = `${projectId} is stuck; report in thread ${history} (message ${message})`;
+  const seen = { projectId, kind: "report", options: ["seen"], defaultOption: "seen" };
+  const legacy = addGate(db, { ...seen, question: legacyQuestion });
+  const completion = addGate(db, { ...seen, question: `${projectId} is done; report in thread ${history} (message 100)` });
+  const priorStop = addGate(db, { ...seen, question: `${projectId} has stopped; report in thread ${history} (message 101)` });
+  const unitGate = addGate(db, { ...seen, unitId: stuck.id, question: legacyQuestion });
+  const leadGate = addGate(db, { projectId, unitId: stuck.id, kind: "lead", question: "Which requirement should change?", options: ["Scope"] });
+  const question = addQuestion(db, { threadId: history, text: "Which requirement matters most?", sourceMessageId: null });
+  const retained = [completion, priorStop, unitGate, leadGate];
+
+  const engine = new Engine({ db, boot, adapters: {}, cli: [] }, { projectId, tickMs: 10 });
+  for (let tick = 0; tick < 3; tick++) await engine.tick();
+  await engine.runUntilIdle();
+  db.close();
+
+  const view = (thread) => request(`/threads/${thread}`);
+  const bellGates = () =>
+    request("/bell")
+      .filter((item) => item.kind === "gate")
+      .map((item) => item.gate);
+  const project = () => request(`/projects/${projectId}`);
+  const projectAction = (action, body) => request(`/projects/${projectId}/${action}`, body);
+
+  for (const label of ["first-start", "second-start"]) {
+    await start(label);
+    const snapshot = capture(label, { project: project(), conversations: threads.map(view), bell: request("/bell"), gates: request("/gates") });
+    const [historic, ...fresh] = snapshot.conversations;
+    check(
+      `${label} appends no messages to three linked conversations`,
+      fresh.map((t) => t.messages.map((m) => m.body)),
+      [[], [], []],
+    );
+    const newGates = snapshot.gates.filter((g) => g.kind === "report" && g.id > leadGate);
+    check(
+      `${label} creates no stalled report gates`,
+      newGates.map((g) => g.question),
+      [],
+    );
+    check(
+      `${label} clears only the legacy gate from the bell`,
+      snapshot.bell.map((item) => item.id),
+      [...retained.map((id) => `gate:${id}`), `blocked:${stuck.id}`],
+    );
+    check(
+      `${label} retains the legacy message`,
+      historic.messages.map((m) => [m.id, m.role, m.body]),
+      [[message, "system", legacyBody]],
+    );
+    check(
+      `${label} retains the developer question`,
+      historic.questions.map((q) => [q.id, q.text, q.answer]),
+      [[question.id, question.text, null]],
+    );
+    check(
+      `${label} project page data shows stuck work`,
+      [snapshot.project.project.state, snapshot.project.units.map((u) => u.state)],
+      ["active", ["stuck", "dropped"]],
+    );
+    if (label === "first-start") await stop();
+  }
+
+  projectAction("andon", { reason: "Review the stop" });
+  const stopHeadline = "**report-proof has stopped (andon):** Review the stop";
+  const stopMessage = await waitFor("the andon report", () => view(threads[1]).messages.find((m) => m.body.startsWith(stopHeadline)));
+  const stopQuestion = `${projectId} has stopped; report in thread ${threads[1]} (message ${stopMessage.id})`;
+  const stopGate = bellGates().find((g) => g.question === stopQuestion);
+  capture("andon-open", { message: stopMessage, gate: stopGate });
+  check("andon opens a seen report gate", [stopMessage.role, stopGate?.kind, stopGate?.options], ["system", "report", ["seen"]]);
+  projectAction("andon", { reason: null });
+  const cleared = capture("andon-cleared", { bell: request("/bell"), gates: request("/gates"), messages: view(threads[1]).messages });
+  check(
+    "clearing the andon answers its gate",
+    cleared.gates.filter((g) => g.id === stopGate?.id).map((g) => [g.state, g.answer]),
+    [["answered", "seen"]],
+  );
+  check(
+    "clearing the andon removes its gate from the bell",
+    cleared.bell.some((item) => item.gate?.id === stopGate?.id),
+    false,
+  );
+  check("the andon report stays readable", cleared.messages.find((m) => m.id === stopMessage.id)?.body, stopMessage.body);
+
+  check("closing the project succeeds", projectAction("state", { state: "closed" }).project.state, "closed");
+  const completed = await waitFor("the completion report", () => view(threads[1]).messages.find((m) => m.body.startsWith("**report-proof is done.**")));
+  const completionGate = bellGates().find((g) => g.question === `${projectId} is done; report in thread ${threads[1]} (message ${completed.id})`);
+  capture("completion", { message: completed, gate: completionGate });
+  check("completion posts a system report and a seen gate", [completed.role, completionGate?.kind, completionGate?.options], ["system", "report", ["seen"]]);
+
+  assert.deepEqual(failures, [], "project report checks failed");
+} finally {
+  try {
+    await stop();
+  } finally {
+    rmSync(home, { force: true, recursive: true });
+  }
+}
