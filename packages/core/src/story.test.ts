@@ -6,13 +6,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RunContext } from "./agent.js";
 import { setSetting, type Bootstrap } from "./config.js";
-import type { EnvironmentId, ProjectId, RepoId, Sha } from "./domain.js";
+import type { EnvironmentId, IsoTime, ProjectId, RepoId, Sha } from "./domain.js";
 import { saveMergeRequest } from "./forge.js";
 import { Engine } from "./engine.js";
 import { commitAll, git } from "./git.js";
 import type { HarnessAdapter } from "./harness/adapter.js";
 import { parseClaudeLine } from "./harness/claude.js";
 import { layout } from "./paths.js";
+import { putRecord } from "./records.js";
 import { proposeRescope } from "./scope.js";
 import { unitStory } from "./story.js";
 import {
@@ -23,6 +24,7 @@ import {
   answerGate,
   addRepo,
   addUnit,
+  createAttempt,
   getUnit,
   listUnits,
   openStore,
@@ -32,6 +34,7 @@ import {
   setRepoForge,
   setUnitBranch,
   transitionUnit,
+  updateAttempt,
   type Db,
 } from "./store.js";
 
@@ -83,6 +86,43 @@ afterEach(() => {
 });
 
 describe("unitStory", () => {
+  it("includes a queued attempt before it starts", () => {
+    const unit = addUnit(db, {
+      projectId: project,
+      type: "work",
+      repoId: "testbed" as RepoId,
+      goal: "g",
+      acceptance: ["a"],
+      timeboxSeconds: 60,
+      maxAttempts: 3,
+    });
+    const queued = createAttempt(db, unit.id, "claude", null);
+
+    expect(unitStory(db, boot, unit).agents).toMatchObject([
+      { attemptId: queued.id, agentNo: queued.agentNo, state: "queued", outcome: "queued", startedAt: null },
+    ]);
+  });
+
+  it("reports the running judge state alongside its recorded verdict", () => {
+    const unit = addUnit(db, {
+      projectId: project,
+      type: "work",
+      repoId: "testbed" as RepoId,
+      goal: "g",
+      acceptance: ["a"],
+      timeboxSeconds: 60,
+      maxAttempts: 3,
+    });
+    const judge = createAttempt(db, unit.id, "claude", null);
+    const startedAt = "2026-01-01T00:00:00.000Z" as IsoTime;
+    updateAttempt(db, judge.id, { role: "judge", state: "running", startedAt });
+    putRecord(db, judge.id, "judge", "", { verdict: "changes", runs: [], findings: ["app.ts:1 Wrong result"], stalePages: [], question: null });
+
+    expect(unitStory(db, boot, unit).agents).toMatchObject([
+      { attemptId: judge.id, state: "running", outcome: "changes", startedAt, endedAt: null, note: "app.ts:1 Wrong result" },
+    ]);
+  });
+
   it("lists each agent with the context peak stored for its attempt", async () => {
     await new Engine(ctx, { projectId: project, tickMs: 50 }).runUntilIdle();
     const u2 = listUnits(db, project).find((u) => u.type === "work" && u.seq === 2)!;

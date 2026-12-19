@@ -1,3 +1,4 @@
+import { CollapsibleSection } from "../ui/CollapsibleSection";
 import { useApi, type ProjectSummary } from "../api";
 import { sha, usd } from "../lib/format";
 import { projectStatus } from "../lib/project-status";
@@ -8,7 +9,6 @@ import { ClampCell, StatusCell, Table, TableRow, type Col } from "../ui/Table";
 const GROUPS: { title: string; test: (s: ProjectSummary) => boolean }[] = [
   { title: "Active", test: (s) => s.project.state === "active" || s.project.state === "paused" || s.project.state === "closing" },
   { title: "Waiting in a chain", test: (s) => s.project.state === "framing" },
-  { title: "Closed", test: (s) => s.project.state === "closed" },
 ];
 
 const inFlight = (s: ProjectSummary) => {
@@ -52,6 +52,7 @@ function ProjectRow({ s }: { s: ProjectSummary }) {
 
 export function Projects() {
   const { data, error } = useApi<ProjectSummary[]>("/api/projects");
+  const closed = (data ?? []).filter((s) => s.project.state === "closed").reverse();
   return (
     <main style={{ padding: "26px 36px 48px", display: "flex", flexDirection: "column", gap: 24 }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 16, flexWrap: "wrap" }}>
@@ -85,6 +86,13 @@ export function Projects() {
           </section>
         );
       })}
+      <CollapsibleSection storageKey="projects.closed" title="Closed" count={closed.length}>
+        <Table cols={COLS}>
+          {closed.map((s) => (
+            <ProjectRow key={s.project.id} s={s} />
+          ))}
+        </Table>
+      </CollapsibleSection>
     </main>
   );
 }

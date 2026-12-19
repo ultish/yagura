@@ -119,8 +119,17 @@ export function issueOfThread(db: Db, threadId: number): { repoId: string; numbe
   return row ? { repoId: row.repo_id, number: row.number, ref: issueRef(row.repo_id, row.number) } : null;
 }
 
+export function projectThreadStates(db: Db, projectId: ProjectId): Pick<Thread, "id" | "state">[] {
+  return db
+    .prepare(
+      `SELECT t.id, t.state FROM thread_projects tp JOIN threads t ON t.id = tp.thread_id
+       WHERE tp.project_id = ? ORDER BY tp.rowid`,
+    )
+    .all(projectId) as Pick<Thread, "id" | "state">[];
+}
+
 export function threadsForProject(db: Db, projectId: ProjectId): number[] {
-  return (db.prepare("SELECT thread_id FROM thread_projects WHERE project_id = ?").all(projectId) as { thread_id: number }[]).map((r) => r.thread_id);
+  return projectThreadStates(db, projectId).map((t) => t.id);
 }
 
 export function addMessage(db: Db, m: { threadId: number; role: MessageRole; body: string; turnLog?: string | null }): ThreadMessage {
