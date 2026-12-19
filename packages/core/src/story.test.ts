@@ -98,7 +98,9 @@ describe("unitStory", () => {
     });
     const queued = createAttempt(db, unit.id, "claude", null);
 
-    expect(unitStory(db, boot, unit).agents).toMatchObject([{ attemptId: queued.id, agentNo: queued.agentNo, outcome: "queued", startedAt: null }]);
+    expect(unitStory(db, boot, unit).agents).toMatchObject([
+      { attemptId: queued.id, agentNo: queued.agentNo, state: "queued", outcome: "queued", startedAt: null },
+    ]);
   });
 
   it("reports the running judge state alongside its recorded verdict", () => {

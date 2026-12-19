@@ -97,6 +97,7 @@ export interface UnitStory {
 // The unit's attempts, including queued ones, and the shared planner run that planned it.
 export interface StoryAgent {
   attemptId: number;
+  state: Attempt["state"];
   role: string;
   unitSeq: number;
   n: number;
@@ -691,6 +692,7 @@ function agentsOf(db: Db, unit: Unit, attempts: Attempt[], planner: { unit: Unit
       : [a.harness];
     rows.push({
       attemptId: a.id,
+      state: a.state,
       role: roleName(a),
       unitSeq: u.seq,
       n: a.n,

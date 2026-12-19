@@ -223,7 +223,7 @@ function Timeline({
 }
 
 function activeAttempt(attempt: UnitStory["agents"][number]) {
-  return attempt.outcome === "running" || attempt.outcome === "queued";
+  return attempt.state === "running" || attempt.state === "queued";
 }
 
 function AgentTable({ agents }: { agents: UnitStory["agents"] }) {
@@ -257,7 +257,7 @@ function AgentTable({ agents }: { agents: UnitStory["agents"] }) {
               </td>
               <td data-label="Outcome">
                 <span className={`chip story-${a.tone}`}>
-                  {a.outcome === "running" && <RunningDot />}
+                  {a.state === "running" && <RunningDot />}
                   {a.counted || activeAttempt(a) ? a.outcome : `${a.outcome} · not counted`}
                 </span>
                 {a.note && (
