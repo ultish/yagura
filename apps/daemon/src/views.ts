@@ -209,8 +209,13 @@ export function attemptDetail(db: Db, paths: { brief: string; handoff: string; l
   )!;
   const unit = getUnit(db, attempt.unitId);
   const project = getProject(db, unit.projectId);
+  const sandboxEvent = db
+    .prepare("SELECT data_json FROM events WHERE attempt_id = ? AND type = 'attempt.codex_sandbox_profile' ORDER BY id DESC LIMIT 1")
+    .get(attempt.id) as { data_json: string } | undefined;
+  const codexSandboxProfile = sandboxEvent ? ((JSON.parse(sandboxEvent.data_json) as { profile?: "restricted" | "loopback" }).profile ?? null) : null;
   return {
     attempt,
+    codexSandboxProfile,
     unit: unitView(db, unit),
     project: { id: project.id, state: project.state },
     timeboxSeconds: attemptTimebox(db, unit, attempt.role),

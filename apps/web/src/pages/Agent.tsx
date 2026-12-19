@@ -550,6 +550,7 @@ export function Agent({ attemptId }: { attemptId: number }) {
             <b>{byYagura ? "run by yagura, no agent" : modelName(a.model ?? timeline.model)}</b>
             {a.pluginVersions.pstack ? ` · pstack ${a.pluginVersions.pstack}` : ""}
           </span>
+          {a.harness === "codex" && d.codexSandboxProfile && <span>Codex sandbox: {d.codexSandboxProfile}</span>}
           {a.startedAt && (
             <span title="When this agent was working">
               <b>{when(a.startedAt, a.endedAt)}</b>

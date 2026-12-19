@@ -79,7 +79,13 @@ export const codexAdapter: HarnessAdapter = {
   canResume: true,
   canRunWatchman: false,
   command(run) {
-    const files = codexSkillFiles([...new Set(run.requiredSkills ?? [])], run.pluginDirs);
+    const blockedArg = run.extraArgs.find((arg) =>
+      /^(?:-s(?:=.*)?|--sandbox(?:=.*)?|-a(?:=.*)?|--ask-for-approval(?:=.*)?|--dangerously-bypass-approvals-and-sandbox|--full-auto|--yolo|-c|--config(?:=.*)?|--profile(?:=.*)?|-C|--cd(?:=.*)?|--add-dir(?:=.*)?)$/.test(
+        arg,
+      ),
+    );
+    if (blockedArg) throw new Error(`${blockedArg} changes Codex's permission, sandbox, or workspace roots and cannot be set in extra arguments`);
+    const files = codexSkillFiles([...new Set(run.requiredSkills ?? [])], run.pluginDirs, undefined, run.cwd);
     const instructions = files.map(({ ref, file }) => `## ${ref}\nLocation: ${file}\n\n${readFileSync(file, "utf8")}`);
     const gitWrites = run.role === "worker" || run.role === "judge";
     const profile = "yagura-project-agent";
@@ -89,8 +95,19 @@ export const codexAdapter: HarnessAdapter = {
       `default_permissions="${profile}"`,
       "-c",
       `permissions.${profile}.extends=":workspace"`,
+      ...(run.sandboxProfile === "loopback" ? ["-c", "features.network_proxy=true"] : []),
       "-c",
-      `permissions.${profile}.network.enabled=false`,
+      `permissions.${profile}.network.enabled=${run.sandboxProfile === "loopback"}`,
+      ...(run.sandboxProfile === "loopback"
+        ? [
+            "-c",
+            `permissions.${profile}.network.domains={"localhost"="allow","127.0.0.1"="allow","::1"="allow"}`,
+            "-c",
+            `permissions.${profile}.network.allow_upstream_proxy=false`,
+            "-c",
+            `permissions.${profile}.network.allow_local_binding=true`,
+          ]
+        : []),
       ...(filesystem.length ? ["-c", `permissions.${profile}.filesystem={${filesystem.join(",")}}`] : []),
     ];
     const shellEnv = [...new Set([...SHELL_ENV, ...(run.shellEnv ?? [])])];
@@ -98,6 +115,7 @@ export const codexAdapter: HarnessAdapter = {
       run.bin ?? "codex",
       "exec",
       ...(run.resume ? ["resume"] : []),
+      ...run.extraArgs,
       "--json",
       "--skip-git-repo-check",
       "-c",

@@ -2,8 +2,10 @@ import type { HarnessEvent } from "../domain.js";
 
 export interface HarnessRun {
   prompt: string;
+  cwd?: string;
   home?: string;
   role?: string;
+  sandboxProfile?: "restricted" | "loopback";
   shellEnv?: readonly string[];
   requiredSkills?: readonly string[];
   bin: string | null;

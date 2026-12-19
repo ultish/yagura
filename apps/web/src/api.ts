@@ -179,6 +179,7 @@ export interface AgentRow extends Attempt {
 
 export interface AttemptDetail {
   attempt: Attempt;
+  codexSandboxProfile: "restricted" | "loopback" | null;
   unit: UnitView;
   project: { id: string; minTier: string; state: string };
   timeboxSeconds: number;
