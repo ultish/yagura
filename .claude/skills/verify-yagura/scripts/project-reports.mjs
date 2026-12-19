@@ -24,6 +24,7 @@ const {
   loadBootstrap,
   openStore,
   recordEvent,
+  setAndon,
   setThreadReported,
   transitionUnit,
 } = await import(pathToFileURL(resolve("packages/core/dist/index.js")));
@@ -113,10 +114,13 @@ try {
   const boot = loadBootstrap(env);
   const db = openStore(layout(boot).db);
   const projectId = "report-proof";
+  const otherProject = "other-proof";
+  const reason = "Review the stop";
   const origin = join(home, "origin.git");
   execFileSync("git", ["init", "--quiet", "--bare", "-b", "main", origin]);
   addRepo(db, { id: "local", url: origin, defaultBranch: "main" });
   addProject(db, { id: projectId, name: "Report proof", goal: "Verify reports", predicate: "Reports are scoped", repos: ["local"] });
+  addProject(db, { id: otherProject, name: "Other proof", goal: "Verify isolation", predicate: "Reports are scoped", repos: ["local"] });
   const unit = (goal) => addUnit(db, { projectId, type: "work", repoId: "local", goal, acceptance: [], timeboxSeconds: 60, maxAttempts: 1 });
   const stuck = unit("Blocked work");
   transitionUnit(db, stuck.id, "building");
@@ -131,9 +135,13 @@ try {
     return id;
   });
   const history = threads[0];
+  linkThreadProject(db, history, otherProject);
+  setAndon(db, otherProject, reason);
   const legacyBody = "**report-proof is stuck:** U1 blocked and the planner has nothing further to try.";
   const { id: message } = addMessage(db, { threadId: history, role: "system", body: legacyBody });
-  setThreadReported(db, history, { [projectId]: "stalled:1" });
+  const otherBody = `**${otherProject} has stopped (andon):** ${reason}`;
+  const { id: otherMessage } = addMessage(db, { threadId: history, role: "system", body: otherBody });
+  setThreadReported(db, history, { [projectId]: "stalled:1", [otherProject]: `andon:${reason}` });
   const legacyQuestion = `${projectId} is stuck; report in thread ${history} (message ${message})`;
   const seen = { projectId, kind: "report", options: ["seen"], defaultOption: "seen" };
   const legacy = addGate(db, { ...seen, question: legacyQuestion });
@@ -143,7 +151,12 @@ try {
   const unitGate = addGate(db, { ...seen, unitId: stuck.id, question: legacyQuestion });
   const leadGate = addGate(db, { projectId, unitId: stuck.id, kind: "lead", question: "Which requirement should change?", options: ["Scope"] });
   const question = addQuestion(db, { threadId: history, text: "Which requirement matters most?", sourceMessageId: null });
-  const retained = [completion, priorStop, otherReport, unitGate, leadGate];
+  const otherGate = addGate(db, {
+    ...seen,
+    projectId: otherProject,
+    question: `${otherProject} has stopped; report in thread ${history} (message ${otherMessage})`,
+  });
+  const retained = [completion, priorStop, otherReport, unitGate, leadGate, otherGate];
 
   const engine = new Engine({ db, boot, adapters: {}, cli: [] }, { projectId, tickMs: 10 });
   for (let tick = 0; tick < 3; tick++) await engine.tick();
@@ -154,7 +167,7 @@ try {
   const bellGates = () =>
     request("/bell")
       .filter((item) => item.kind === "gate")
-      .map((item) => item.gate);
+      .map((item) => ({ ...item.gate, projectId: item.projectId }));
   const project = () => request(`/projects/${projectId}`);
   const projectAction = (action, body) => request(`/projects/${projectId}/${action}`, body);
 
@@ -167,7 +180,7 @@ try {
       fresh.map((t) => t.messages.length),
       [0, 0, 0],
     );
-    const newGates = snapshot.gates.filter((g) => g.kind === "report" && g.id > leadGate);
+    const newGates = snapshot.gates.filter((g) => g.kind === "report" && g.id > otherGate);
     check(
       `${label} creates no new report gates`,
       newGates.map((g) => g.question),
@@ -183,7 +196,10 @@ try {
     check(
       `${label} retains the legacy message`,
       historic.messages.map((m) => [m.id, m.role, m.body]),
-      [[message, "system", legacyBody]],
+      [
+        [message, "system", legacyBody],
+        [otherMessage, "system", otherBody],
+      ],
     );
     check(
       `${label} retains the developer question`,
@@ -204,12 +220,31 @@ try {
     if (label === "first-start") await stop();
   }
 
-  check("ringing andon sets the project reason", projectAction("andon", { reason: "Review the stop" }).andonReason, "Review the stop");
+  const reportMessages = (id, verb) => threads.map((thread) => view(thread).messages.filter((m) => m.body.startsWith(`**${id} ${verb}`)));
+  const snapshotStops = (id) => ({
+    messages: reportMessages(id, "has stopped (andon):"),
+    gates: request("/gates").filter((g) => g.projectId === id && g.kind === "report" && g.question.startsWith(`${id} has stopped;`)),
+    bell: bellGates().filter((g) => g.projectId === id && g.kind === "report" && g.question.startsWith(`${id} has stopped;`)),
+  });
+  const otherStop = capture("other-andon", snapshotStops(otherProject));
+  check(
+    "the other project reports only in the shared conversation",
+    otherStop.messages.map((m) => m.length),
+    [1, 0, 0, 0],
+  );
+  check(
+    "the existing active stop keeps its original bell gate",
+    otherStop.bell.map((g) => g.id),
+    [otherGate],
+  );
+
+  check("ringing andon sets the project reason", projectAction("andon", { reason }).andonReason, reason);
   const stopHeadline = "**report-proof has stopped (andon):** Review the stop";
   const stopMessage = await waitFor("the andon report", () => view(threads[1]).messages.find((m) => m.body.startsWith(stopHeadline)));
   const stopQuestion = `${projectId} has stopped; report in thread ${threads[1]} (message ${stopMessage.id})`;
   const stopGate = bellGates().find((g) => g.question === stopQuestion);
-  capture("andon-open", { message: stopMessage, gate: stopGate });
+  await waitFor("the first stop gate in each conversation", () => snapshotStops(projectId).bell.length >= threads.length + 1);
+  const firstStop = capture("andon-open", snapshotStops(projectId));
   check("andon opens a seen report gate", [stopMessage.role, stopGate?.kind, stopGate?.options], ["system", "report", ["seen"]]);
   check("clearing andon removes the project reason", projectAction("andon", { reason: null }).andonReason, null);
   const cleared = capture("andon-cleared", { bell: request("/bell"), gates: request("/gates"), messages: view(threads[1]).messages });
@@ -231,6 +266,56 @@ try {
     [],
   );
   check("the andon report stays readable", cleared.messages.find((m) => m.id === stopMessage.id)?.body, stopMessage.body);
+
+  check("ringing the same andon again sets the project reason", projectAction("andon", { reason }).andonReason, reason);
+  await stop();
+  const reopened = openStore(layout(boot).db);
+  try {
+    const resumed = new Engine({ db: reopened, boot, adapters: {}, cli: [] }, { projectId, tickMs: 10 });
+    for (let tick = 0; tick < 3; tick++) await resumed.tick();
+    await resumed.runUntilIdle();
+  } finally {
+    reopened.close();
+  }
+  await start("andon-rerung-daemon");
+  const secondStop = capture("andon-rerung", snapshotStops(projectId));
+  check(
+    "the same reason delivers exactly two stop reports per conversation",
+    secondStop.messages.map((m) => m.length),
+    [2, 2, 2, 2],
+  );
+  check(
+    "each second stop is a fresh system message with the same reason",
+    secondStop.messages.map(([first, second]) => [first, second?.id > first?.id, second?.role, second?.body.split("\n")[0]]),
+    firstStop.messages.map(([first]) => [first, true, "system", stopHeadline]),
+  );
+  check(
+    "each second stop has a fresh open seen gate in the bell",
+    secondStop.bell.map((g) => [g.question, g.options, firstStop.gates.some((old) => old.id === g.id)]).sort(),
+    secondStop.messages.map(([, second], i) => [`${projectId} has stopped; report in thread ${threads[i]} (message ${second?.id})`, ["seen"], false]).sort(),
+  );
+  check(
+    "the four new bell gates are open",
+    secondStop.gates.filter((g) => g.state === "open").map((g) => [g.id, g.options]),
+    secondStop.bell.map((g) => [g.id, ["seen"]]).sort(([a], [b]) => a - b),
+  );
+  check("two stops create eight report gates plus the seeded gate", secondStop.gates.length, 9);
+  check("reactivation leaves the other project's messages and gates unchanged", snapshotStops(otherProject), otherStop);
+
+  await stop();
+  await start("andon-still-active-daemon");
+  await delay(4200);
+  check("daemon restart and repeated ticks preserve both stops' messages and gates", capture("andon-restarted", snapshotStops(projectId)), secondStop);
+  check("clearing the second andon succeeds", projectAction("andon", { reason: null }).andonReason, null);
+  const clearedAgain = capture("andon-cleared-again", snapshotStops(projectId));
+  check("clearing the second andon preserves both stops' messages", clearedAgain.messages, secondStop.messages);
+  check("clearing the second andon removes its gates from the bell", clearedAgain.bell, []);
+  check(
+    "clearing the second andon answers its four stop gates as seen",
+    clearedAgain.gates.filter((g) => secondStop.bell.some((open) => open.id === g.id)).map((g) => [g.state, g.answer]),
+    Array.from({ length: 4 }, () => ["answered", "seen"]),
+  );
+  check("clearing the second andon leaves the other project's messages and gates unchanged", snapshotStops(otherProject), otherStop);
 
   check("closing the project succeeds", projectAction("state", { state: "closed" }).project.state, "closed");
   const completed = await waitFor("the completion report", () => view(threads[1]).messages.find((m) => m.body.startsWith("**report-proof is done.**")));
