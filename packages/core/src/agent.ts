@@ -72,7 +72,7 @@ export interface SessionRecorder {
   limited?(until: string | null): void;
   stopRequested?(): boolean;
   switched?(harness: string, model: string | null): void;
-  sandboxProfile?(harness: string, profile: "restricted" | "loopback"): void;
+  sandboxProfile?(harness: string, profile: "restricted" | "loopback" | "full-access"): void;
   hasResult?(): boolean;
 }
 

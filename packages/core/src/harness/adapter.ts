@@ -5,7 +5,7 @@ export interface HarnessRun {
   cwd?: string;
   home?: string;
   role?: string;
-  sandboxProfile?: "restricted" | "loopback";
+  sandboxProfile?: "restricted" | "loopback" | "full-access";
   shellEnv?: readonly string[];
   requiredSkills?: readonly string[];
   bin: string | null;

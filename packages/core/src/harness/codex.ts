@@ -90,26 +90,29 @@ export const codexAdapter: HarnessAdapter = {
     const gitWrites = run.role === "worker" || run.role === "judge";
     const profile = "yagura-project-agent";
     const filesystem = [...(run.home ? [`${JSON.stringify(run.home)}="write"`] : []), ...(gitWrites ? ['":workspace_roots"={".git"="write"}'] : [])];
-    const permissionArgs = [
-      "-c",
-      `default_permissions="${profile}"`,
-      "-c",
-      `permissions.${profile}.extends=":workspace"`,
-      ...(run.sandboxProfile === "loopback" ? ["-c", "features.network_proxy=true"] : []),
-      "-c",
-      `permissions.${profile}.network.enabled=${run.sandboxProfile === "loopback"}`,
-      ...(run.sandboxProfile === "loopback"
-        ? [
+    const permissionArgs =
+      run.sandboxProfile === "full-access"
+        ? ["-c", 'default_permissions=":danger-full-access"']
+        : [
             "-c",
-            `permissions.${profile}.network.domains={"localhost"="allow","127.0.0.1"="allow","::1"="allow"}`,
+            `default_permissions="${profile}"`,
             "-c",
-            `permissions.${profile}.network.allow_upstream_proxy=false`,
+            `permissions.${profile}.extends=":workspace"`,
+            ...(run.sandboxProfile === "loopback" ? ["-c", "features.network_proxy=true"] : []),
             "-c",
-            `permissions.${profile}.network.allow_local_binding=true`,
-          ]
-        : []),
-      ...(filesystem.length ? ["-c", `permissions.${profile}.filesystem={${filesystem.join(",")}}`] : []),
-    ];
+            `permissions.${profile}.network.enabled=${run.sandboxProfile === "loopback"}`,
+            ...(run.sandboxProfile === "loopback"
+              ? [
+                  "-c",
+                  `permissions.${profile}.network.domains={"localhost"="allow","127.0.0.1"="allow","::1"="allow"}`,
+                  "-c",
+                  `permissions.${profile}.network.allow_upstream_proxy=false`,
+                  "-c",
+                  `permissions.${profile}.network.allow_local_binding=true`,
+                ]
+              : []),
+            ...(filesystem.length ? ["-c", `permissions.${profile}.filesystem={${filesystem.join(",")}}`] : []),
+          ];
     const shellEnv = [...new Set([...SHELL_ENV, ...(run.shellEnv ?? [])])];
     const argv = [
       run.bin ?? "codex",

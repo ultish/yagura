@@ -212,7 +212,9 @@ export function attemptDetail(db: Db, paths: { brief: string; handoff: string; l
   const sandboxEvent = db
     .prepare("SELECT data_json FROM events WHERE attempt_id = ? AND type = 'attempt.codex_sandbox_profile' ORDER BY id DESC LIMIT 1")
     .get(attempt.id) as { data_json: string } | undefined;
-  const codexSandboxProfile = sandboxEvent ? ((JSON.parse(sandboxEvent.data_json) as { profile?: "restricted" | "loopback" }).profile ?? null) : null;
+  const codexSandboxProfile = sandboxEvent
+    ? ((JSON.parse(sandboxEvent.data_json) as { profile?: "restricted" | "loopback" | "full-access" }).profile ?? null)
+    : null;
   return {
     attempt,
     codexSandboxProfile,

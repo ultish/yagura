@@ -83,7 +83,7 @@ export const SETTINGS = {
     .describe("Ordered harness preference for project agents"),
   "harness.codex.bin": z.string().default("codex").describe("The Codex executable yagura runs"),
   "harness.codex.extra_args": z.array(z.string()).default([]).describe("Extra arguments added to every Codex run"),
-  "harness.codex.sandbox_profile": z.enum(["restricted", "loopback"]).default("restricted").describe("Codex sandbox profile for project agents"),
+  "harness.codex.sandbox_profile": z.enum(["restricted", "loopback", "full-access"]).default("restricted").describe("Codex sandbox profile for project agents"),
   "harness.claude.bin": z.string().default("claude").describe("The claude executable yagura runs"),
   "harness.claude.permission_mode": z.string().default("bypassPermissions").describe("Permission mode passed to claude"),
   "harness.claude.extra_args": z.array(z.string()).default([]).describe("Extra arguments added to every claude run"),

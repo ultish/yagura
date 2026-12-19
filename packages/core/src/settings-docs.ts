@@ -533,8 +533,8 @@ export const SETTING_DOCS: Record<SettingKey, SettingDoc> = {
   "harness.codex.sandbox_profile": {
     group: "The codex command",
     title: "Codex sandbox profile",
-    help: "Restricted blocks network access. Loopback permits local listeners and allows sandboxed commands to reach localhost, 127.0.0.1, and ::1 through a network allowlist. Codex's local-binding permission is broader than loopback, so tests should bind only to loopback addresses.",
-    options: ["restricted", "loopback"],
+    help: "Restricted blocks network access. Loopback allows local listeners and localhost access. Full access disables Codex's filesystem and network sandbox for project agents.",
+    options: ["restricted", "loopback", "full-access"],
     example: "restricted",
   },
 };
