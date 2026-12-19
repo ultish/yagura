@@ -8,6 +8,7 @@ import { Gates } from "./Gates";
 import { Home } from "./Home";
 import { Project } from "./Project";
 import { Projects } from "./Projects";
+import { Unit } from "./Unit";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
@@ -206,4 +207,64 @@ it("keeps the current and active agents visible in the agent sidebar and remembe
   await toggle("Finished (1)");
   await mount(page);
   expect(link("/a/2", sidebar())).not.toBeNull();
+});
+
+it("keeps active attempts visible on the unit Agents tab and remembers finished attempts for each unit", async () => {
+  const attempt = (attemptId: number, outcome: string, startedAt: string | null) => ({
+    attemptId,
+    outcome,
+    startedAt,
+    agentNo: attemptId,
+    role: "Worker",
+    counted: outcome === "done",
+    costUsd: 0,
+    contextPeak: 0,
+  });
+  const attempts = [
+    attempt(4, "stopped", "2026-09-27T00:04:00Z"),
+    attempt(3, "done", "2026-09-27T00:03:00Z"),
+    attempt(2, "running", "2026-09-27T00:02:00Z"),
+    attempt(1, "queued", null),
+  ];
+  vi.stubGlobal("fetch", async (path: string) => {
+    const seq = Number(/units\/(\d+)\/story/.exec(path)?.[1]);
+    return Response.json({
+      projectId: "live",
+      unit: { ...unit(seq, "building"), acceptance: [], context: [] },
+      now: { headline: "Building", detail: [] },
+      agents: seq === 3 ? attempts.slice(2) : attempts,
+      entries: [],
+      notes: [],
+      gates: [],
+      dependencies: [],
+      proof: [],
+      costUsd: 0,
+      running: null,
+    });
+  });
+  const originalUrl = location.href;
+  const show = async (seq: number) => {
+    history.replaceState(null, "", `/p/live/u/${seq}?tab=agents`);
+    await mount(<Unit projectId="live" seq={seq} />);
+  };
+  const attemptsShown = () => [...host.querySelectorAll('a[href^="/a/"]:not([hidden] a)')].map((a) => a.getAttribute("href"));
+  try {
+    await show(1);
+    expect(heading("Finished (2)")?.getAttribute("aria-expanded")).toBe("false");
+    expect(attemptsShown()).toEqual(["/a/1", "/a/2"]);
+    await toggle("Finished (2)");
+    expect(attemptsShown()).toEqual(["/a/1", "/a/2", "/a/3", "/a/4"]);
+    await toggle("Oldest first ↑");
+    expect(attemptsShown()).toEqual(["/a/2", "/a/1", "/a/4", "/a/3"]);
+    await show(1);
+    expect(heading("Finished (2)")?.getAttribute("aria-expanded")).toBe("true");
+    expect(attemptsShown()).toEqual(["/a/2", "/a/1", "/a/4", "/a/3"]);
+    await show(2);
+    expect(heading("Finished (2)")?.getAttribute("aria-expanded")).toBe("false");
+    await show(3);
+    expect(host.textContent).not.toContain("Finished (");
+    expect(attemptsShown()).toEqual(["/a/2", "/a/1"]);
+  } finally {
+    history.replaceState(null, "", originalUrl);
+  }
 });

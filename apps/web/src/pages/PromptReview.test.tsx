@@ -154,6 +154,62 @@ describe("a project's prompt review", () => {
     expect(button("Accept").disabled).toBe(true);
   });
 
+  it("keeps open suggestions actionable on project Prompts and remembers resolved suggestions for each review", async () => {
+    const accepted = { ...suggestion, id: 10, state: "accepted", why: "Accepted the clearer guidance" };
+    const rejected = { ...suggestion, id: 11, state: "rejected", why: "Rejected a redundant note" };
+    let current = review({ suggestions: [accepted, suggestion, rejected] });
+    const stored = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) });
+    vi.stubGlobal("fetch", async (path: string, init?: { method?: string; body?: string }) => {
+      if (path === "/api/prompts?project=p")
+        return Response.json({
+          allNotes: null,
+          roles: [{ role: "judge", default: suggestion.before, source: "default", project: null, global: null, sha: "default", notes: null, followUps: [] }],
+        });
+      if (path === "/api/projects/p/prompt-reviews") return Response.json([current]);
+      if (init?.method === "POST") sent.push({ path, method: init.method, body: JSON.parse(init.body!) });
+      return Response.json({ guidance: [], notes: [] });
+    });
+    const showPage = async () => {
+      await act(async () => root.render(createElement(Prompts, { projectId: "p" })));
+      await settle();
+    };
+    const remount = async () => {
+      act(() => root.unmount());
+      root = createRoot(host);
+      await showPage();
+    };
+    const visibleText = () =>
+      [...host.querySelectorAll('[aria-label="Prompt review"] :not([hidden], [hidden] *)')]
+        .filter((el) => !el.children.length)
+        .map((el) => el.textContent)
+        .join(" ");
+    await showPage();
+    expect(button("Resolved (2)")?.getAttribute("aria-expanded")).toBe("false");
+    expect(visibleText()).toContain(suggestion.why);
+    expect(visibleText()).toContain("One judge problem.");
+    expect(visibleText()).toContain("no test command");
+    expect(visibleText()).not.toContain(accepted.why);
+    expect(visibleText()).not.toContain(rejected.why);
+    await click("Accept");
+    expect(sent).toEqual([{ path: "/api/prompt-suggestions/9/accept", method: "POST", body: { before: suggestion.before } }]);
+    await click("Resolved (2)");
+    expect(visibleText()).toContain(accepted.why);
+    expect(visibleText()).toContain(rejected.why);
+    await remount();
+    expect(button("Resolved (2)")?.getAttribute("aria-expanded")).toBe("true");
+    expect(visibleText()).toContain(accepted.why);
+    expect(visibleText()).toContain(rejected.why);
+
+    current = { ...current, id: 2 };
+    await remount();
+    expect(button("Resolved (2)")?.getAttribute("aria-expanded")).toBe("false");
+    current = review({ suggestions: [suggestion] });
+    await remount();
+    expect(visibleText()).not.toContain("Resolved (");
+    expect(button("Reject").disabled).toBe(false);
+  });
+
   it("shows what is there now after a decision is refused", async () => {
     await show();
     vi.stubGlobal("fetch", async (_path: string, init?: { method?: string }) => {

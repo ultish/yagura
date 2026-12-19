@@ -23,6 +23,7 @@ import {
   answerGate,
   addRepo,
   addUnit,
+  createAttempt,
   getUnit,
   listUnits,
   openStore,
@@ -83,6 +84,21 @@ afterEach(() => {
 });
 
 describe("unitStory", () => {
+  it("includes a queued attempt before it starts", () => {
+    const unit = addUnit(db, {
+      projectId: project,
+      type: "work",
+      repoId: "testbed" as RepoId,
+      goal: "g",
+      acceptance: ["a"],
+      timeboxSeconds: 60,
+      maxAttempts: 3,
+    });
+    const queued = createAttempt(db, unit.id, "claude", null);
+
+    expect(unitStory(db, boot, unit).agents).toMatchObject([{ attemptId: queued.id, agentNo: queued.agentNo, outcome: "queued", startedAt: null }]);
+  });
+
   it("lists each agent with the context peak stored for its attempt", async () => {
     await new Engine(ctx, { projectId: project, tickMs: 50 }).runUntilIdle();
     const u2 = listUnits(db, project).find((u) => u.type === "work" && u.seq === 2)!;
