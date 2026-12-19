@@ -1,3 +1,4 @@
+import { CollapsibleSection } from "../ui/CollapsibleSection";
 import { useProjectName } from "../lib/project-names";
 import { useState } from "react";
 import { api, useApi, useNow, type AgentRow, type WatchmanTurnRow } from "../api";
@@ -33,6 +34,7 @@ export function Agents() {
   const all = data?.attempts ?? [];
   const running = all.filter((a) => a.state === "running");
   const turns = data?.watchman ?? [];
+  const finishedTurns = turns.filter((t) => t.state !== "running");
   const turnRow = (t: WatchmanTurnRow, withStop = false) => {
     const took = duration((t.endedAt ? Date.parse(t.endedAt) : now) - Date.parse(t.startedAt));
     const result =
@@ -174,27 +176,17 @@ export function Agents() {
           <div className="empty">No agents at work.</div>
         )}
       </section>
-      <section>
-        <div className="gh">
-          <h2 className="h2">Recent</h2>
-          <span className="n">{past.length}</span>
-        </div>
+      <CollapsibleSection storageKey="agents.recent" title="Recent" count={past.length}>
         <Table cols={COLS}>{past.map(row)}</Table>
         {past.length >= limit - running.length && (
           <button className="btn sm" type="button" onClick={() => setLimit((l) => l + 100)} style={{ marginTop: 12 }}>
             Show more
           </button>
         )}
-      </section>
-      {turns.some((t) => t.state !== "running") && (
-        <section>
-          <div className="gh">
-            <h2 className="h2">Watchman turns</h2>
-            <span className="n">{turns.filter((t) => t.state !== "running").length}</span>
-          </div>
-          <Table cols={COLS}>{turns.filter((t) => t.state !== "running").map((t) => turnRow(t))}</Table>
-        </section>
-      )}
+      </CollapsibleSection>
+      <CollapsibleSection storageKey="agents.watchman.finished" title="Watchman turns" count={finishedTurns.length}>
+        <Table cols={COLS}>{finishedTurns.map((t) => turnRow(t))}</Table>
+      </CollapsibleSection>
     </main>
   );
 }

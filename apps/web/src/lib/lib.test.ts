@@ -330,7 +330,7 @@ const summary = (
   }) as ProjectSummary;
 
 describe("layoutScene", () => {
-  it("orders towers by urgency, drops projects closed over a day ago, and labels them", () => {
+  it("orders and labels open towers by urgency and excludes closed projects", () => {
     const all = [
       summary("idle"),
       summary("busy", { running: 2, planning: true }),
@@ -343,7 +343,6 @@ describe("layoutScene", () => {
       ["ringing", "2 need you", true, false],
       ["busy", "2 agents · planning", false, false],
       ["idle", "idle", false, false],
-      ["fresh", "closed", false, true],
     ]);
     expect(quiet).toBe(0);
   });

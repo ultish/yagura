@@ -1,0 +1,147 @@
+// @vitest-environment jsdom
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Gates } from "./Gates";
+import { Home } from "./Home";
+import { Project } from "./Project";
+import { Projects } from "./Projects";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+vi.stubGlobal(
+  "IntersectionObserver",
+  class {
+    observe() {}
+    disconnect() {}
+  },
+);
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    disconnect() {}
+  },
+);
+
+const summary = (id: string, state: string, closedAt: string | null = null) => ({
+  project: { id, name: id, state, goal: "Goal", after: [], mergePolicy: "manual", closedAt },
+  workCounts: {},
+  running: 0,
+  planning: false,
+  maxInFlight: 2,
+  openGates: 0,
+  blocked: 0,
+  lastActivityAt: "2026-09-27T00:00:00Z",
+  costUsd: 0,
+});
+const unit = (seq: number, state: string) => ({ id: seq, seq, type: "work", state, title: `Unit ${seq}`, attempts: [], maxAttempts: 2 });
+const detail = {
+  project: { ...summary("live", "active").project, predicate: "Done", refs: [] },
+  repos: [],
+  units: [unit(1, "ready"), unit(2, "merged"), unit(3, "dropped")],
+  deps: [],
+  gates: [],
+  waiting: [],
+  threads: [],
+  skills: [],
+  maxInFlight: 2,
+  costUsd: 0,
+};
+
+let projects: ReturnType<typeof summary>[];
+let host: HTMLElement;
+let root: Root | undefined;
+const heading = (title: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === title);
+const link = (href: string, scope: ParentNode = host) => scope.querySelector(`a[href="${href}"]`);
+const toggle = (title: string) => act(async () => heading(title)!.click());
+
+async function mount(page: ReactNode) {
+  if (root) act(() => root!.unmount());
+  root = createRoot(host);
+  await act(async () => root!.render(page));
+}
+
+beforeEach(() => {
+  const stored = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) });
+  projects = [summary("live", "active"), summary("recent", "closed", new Date().toISOString()), summary("old", "closed", "2020-01-01")];
+  vi.stubGlobal("fetch", async (path: string) => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      if (path === "/api/projects") return projects;
+      if (path === "/api/projects/live") return detail;
+      if (path === "/api/agents?recent=0") return { attempts: [], caps: { running: 0, maxParallelAgents: 2 } };
+      if (path === "/api/inbox") {
+        return {
+          waiting: [],
+          resolved: [{ id: "answer", projectId: "live", state: "answered", question: "Pick a release", answer: "Stable", unit: { seq: 4 } }],
+        };
+      }
+      return [];
+    },
+  }));
+  host = document.body.appendChild(document.createElement("div"));
+});
+afterEach(() => {
+  if (root) act(() => root!.unmount());
+  root = undefined;
+  host.remove();
+});
+
+it("groups closed projects on the projects list and home, with independent preferences across remounts", async () => {
+  for (const page of [<Projects />, <Home />]) {
+    await mount(page);
+    expect(link("/p/live")).not.toBeNull();
+    expect(link("/p/recent")).toBeNull();
+    expect(link("/p/old")).toBeNull();
+    expect(heading("Closed (2)")?.getAttribute("aria-expanded")).toBe("false");
+    await toggle("Closed (2)");
+    expect(link("/p/recent")).not.toBeNull();
+    expect(link("/p/old")).not.toBeNull();
+    await mount(page);
+    expect(heading("Closed (2)")?.getAttribute("aria-expanded")).toBe("true");
+    expect(link("/p/old")).not.toBeNull();
+  }
+
+  await toggle("Closed (2)");
+  await mount(<Home />);
+  expect(link("/p/old")).toBeNull();
+  await mount(<Projects />);
+  expect(link("/p/old")).not.toBeNull();
+});
+
+it("omits the closed heading on both project lists when every project is open", async () => {
+  projects = [summary("live", "active")];
+  for (const page of [<Projects />, <Home />]) {
+    await mount(page);
+    expect(link("/p/live")).not.toBeNull();
+    expect(host.textContent).not.toMatch(/Closed \(\d+\)/);
+  }
+});
+
+it("keeps active unit rows visible and remembers the merged and dropped groups independently", async () => {
+  const page = <Project id="live" />;
+  await mount(page);
+  const row = (seq: number) => link(`/p/live/u/${seq}`, host.querySelector("main > section:last-of-type")!);
+  expect(row(1)).not.toBeNull();
+  expect(row(2)).toBeNull();
+  expect(row(3)).toBeNull();
+  expect(heading("Merged (1)")?.getAttribute("aria-expanded")).toBe("false");
+  expect(heading("Dropped (1)")?.getAttribute("aria-expanded")).toBe("false");
+  await toggle("Merged (1)");
+  await mount(page);
+  expect(row(2)).not.toBeNull();
+  expect(row(3)).toBeNull();
+  await toggle("Dropped (1)");
+  expect(row(3)).not.toBeNull();
+});
+
+it("keeps recently resolved gates in a counted disclosure", async () => {
+  await mount(<Gates />);
+  expect(heading("Resolved recently (1)")?.getAttribute("aria-expanded")).toBe("false");
+  expect(link("/p/live/u/4")).toBeNull();
+  await toggle("Resolved recently (1)");
+  expect(link("/p/live/u/4")).not.toBeNull();
+});

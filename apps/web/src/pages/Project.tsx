@@ -1,3 +1,4 @@
+import { CollapsibleSection } from "../ui/CollapsibleSection";
 import { ProjectTitle } from "../ui/ProjectTitle";
 import { useProjectName } from "../lib/project-names";
 import { answerLabels, answerMeans, numberedAnswers } from "../lib/gates";
@@ -271,7 +272,6 @@ export function Project({ id }: { id: string }) {
   const { data: d, error, reload } = useApi<ProjectDetail>(`/api/projects/${id}`);
   const action = useAction();
   const [andon, setAndon] = useState(false);
-  const [open, setOpen] = useState<Record<string, boolean>>({});
   if (error)
     return (
       <main style={{ padding: 36 }} className="s-bell">
@@ -408,7 +408,15 @@ export function Project({ id }: { id: string }) {
           const units = byGroup(g.key);
           const extras = g.key === "bell" ? d.gates.filter((x) => x.state === "open" && !x.unitId).length : 0;
           if (!units.length && !extras) return null;
-          const shown = !g.collapsed || open[g.key];
+          const rows = units.map((u) => <UnitRow key={u.id} d={d} u={u} now={now} />);
+          if (g.collapsed) {
+            const key = `project.${id}.units.${g.key}`;
+            return (
+              <CollapsibleSection key={key} storageKey={key} title={g.title} count={units.length}>
+                {rows}
+              </CollapsibleSection>
+            );
+          }
           return (
             <div key={g.key}>
               <div className="gh">
@@ -416,20 +424,9 @@ export function Project({ id }: { id: string }) {
                   {g.title}
                 </h2>
                 <span className="n">{units.length + extras}</span>
-                {g.collapsed && (
-                  <button
-                    type="button"
-                    className="mono"
-                    onClick={() => setOpen((o) => ({ ...o, [g.key]: !o[g.key] }))}
-                    style={{ fontSize: 12, background: "none", border: 0, color: "var(--amber)", cursor: "pointer" }}
-                    aria-expanded={shown}
-                  >
-                    {shown ? "hide" : "show"}
-                  </button>
-                )}
               </div>
               {g.key === "bell" && <ProjectGates d={d} />}
-              {shown && units.map((u) => <UnitRow key={u.id} d={d} u={u} now={now} />)}
+              {rows}
             </div>
           );
         })}

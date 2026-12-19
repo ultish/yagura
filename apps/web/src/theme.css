@@ -3521,3 +3521,43 @@ input:not([type="checkbox"], [type="radio"]) {
     padding-inline: 14px;
   }
 }
+
+.disclosure-heading {
+  margin: 0;
+}
+.disclosure-heading > button {
+  display: block;
+  background: none;
+  border: 0;
+  padding: 6px 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.disclosure-heading > button:hover {
+  color: var(--amber-text);
+}
+.talk-list .disclosure-heading,
+.talk-bare .disclosure-heading {
+  padding-inline: 8px;
+}
+.home-closed-projects {
+  padding: 0 var(--page-pad) 12px;
+}
+.home-list-link {
+  display: block;
+  padding: 9px 0;
+  border-top: 1px solid var(--line2);
+  color: var(--text);
+  text-decoration: none;
+}
+.disclosure-marker::before {
+  content: "▸ ";
+}
+[aria-expanded="true"] > .disclosure-marker::before {
+  content: "▾ ";
+}
+.project-links .disclosure-heading {
+  font: inherit;
+}

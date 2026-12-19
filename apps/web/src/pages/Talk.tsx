@@ -1,3 +1,4 @@
+import { CollapsibleSection } from "../ui/CollapsibleSection";
 import { useProjectName } from "../lib/project-names";
 import { useEffect, useState, type ReactNode } from "react";
 import { MessagesSquare, PanelRight } from "lucide-react";
@@ -98,14 +99,14 @@ function ThreadList({ current, bare }: { current: number | null; bare?: boolean 
           {open.map((t) => row(t))}
         </>
       )}
-      {closed.length > 0 && (
-        <>
-          <div className="mono muted" style={{ fontSize: 11.5, padding: "12px 8px 6px" }}>
-            CLOSED · {closed.length}
-          </div>
-          {closed.map((t) => row(t))}
-        </>
-      )}
+      <CollapsibleSection
+        key={current === null ? "list" : "sidebar"}
+        storageKey={current === null ? "conversations.closed" : "talk.conversations.closed"}
+        title="Closed"
+        count={closed.length}
+      >
+        {closed.map((t) => row(t))}
+      </CollapsibleSection>
       <ConfirmDialog
         open={confirming}
         title="Close all open conversations"
@@ -276,35 +277,41 @@ function Ledger({ v, controls, bare }: { v: ThreadView; controls: ReactNode; bar
     .filter((u, i, all) => all.findIndex((x) => x.project === u.project && x.seq === u.seq) === i);
   const dot = (s: ProjectSummary) =>
     needsYou(s) ? "var(--bell)" : s.running || s.planning ? "var(--lamp)" : s.project.state === "closed" ? "var(--pine)" : "var(--beacon-off-line)";
+  const projectRow = (s: ProjectSummary) => (
+    <Link
+      key={s.project.id}
+      to={`/p/${s.project.id}`}
+      style={{
+        display: "flex",
+        gap: 10,
+        alignItems: "center",
+        padding: "8px 0",
+        borderTop: "1px solid var(--line2)",
+        textDecoration: "none",
+        color: "var(--text)",
+      }}
+    >
+      <span style={{ width: 10, height: 10, borderRadius: 5, background: dot(s), flexShrink: 0 }} />
+      <span className="mono" style={{ fontSize: 13 }}>
+        {s.project.name}
+      </span>
+      <span className="muted" style={{ fontSize: 12.5 }}>
+        {s.project.state === "active" ? `${s.running} running · ${s.workCounts.landed ?? 0} landed` : s.project.state}
+      </span>
+    </Link>
+  );
+  const closed = v.projects.filter((s) => s.project.state === "closed");
+  const key = `talk.${v.thread.id}.projects.closed`;
   return (
     <aside aria-label="Thread records" className={bare ? "talk-bare talk-bare-ledger" : "talk-side talk-ledger"}>
       {controls}
       <div>
         <h2 className="h2">Projects</h2>
         {v.projects.length === 0 && <div className="empty">None yet. Say Go on a proposal.</div>}
-        {v.projects.map((s) => (
-          <Link
-            key={s.project.id}
-            to={`/p/${s.project.id}`}
-            style={{
-              display: "flex",
-              gap: 10,
-              alignItems: "center",
-              padding: "8px 0",
-              borderTop: "1px solid var(--line2)",
-              textDecoration: "none",
-              color: "var(--text)",
-            }}
-          >
-            <span style={{ width: 10, height: 10, borderRadius: 5, background: dot(s), flexShrink: 0 }} />
-            <span className="mono" style={{ fontSize: 13 }}>
-              {s.project.name}
-            </span>
-            <span className="muted" style={{ fontSize: 12.5 }}>
-              {s.project.state === "active" ? `${s.running} running · ${s.workCounts.landed ?? 0} landed` : s.project.state}
-            </span>
-          </Link>
-        ))}
+        {v.projects.filter((s) => s.project.state !== "closed").map(projectRow)}
+        <CollapsibleSection key={key} storageKey={key} title="Closed" count={closed.length}>
+          {closed.map(projectRow)}
+        </CollapsibleSection>
       </div>
       {started.length > 0 && (
         <div>

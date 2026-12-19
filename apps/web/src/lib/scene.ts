@@ -17,7 +17,6 @@ export interface Arc {
   units: string[];
 }
 
-const DAY = 24 * 3600 * 1000;
 const MAX_TOWERS = 6;
 
 export const needsYou = (s: ProjectSummary) => s.openGates + s.blocked + (s.project.andonReason ? 1 : 0);
@@ -49,7 +48,7 @@ export function subLabel(s: ProjectSummary, all: ProjectSummary[]): string {
 }
 
 export function layoutScene(all: ProjectSummary[], now: number, width = 1440): { towers: PlacedTower[]; quiet: number; arcs: Arc[] } {
-  const visible = all.filter((s) => s.project.state !== "closed" || !s.project.closedAt || now - Date.parse(s.project.closedAt) < DAY);
+  const visible = all.filter((s) => s.project.state !== "closed");
   const sorted = [...visible].sort(
     (a, b) => rank(a) - rank(b) || b.lastActivityAt.localeCompare(a.lastActivityAt) || a.project.createdAt.localeCompare(b.project.createdAt),
   );
