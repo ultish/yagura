@@ -94,9 +94,10 @@ export interface UnitStory {
   notes: DeveloperNote[];
   takesNotes: boolean;
 }
-// Every session that worked on a unit: the planner run that planned it (shared with the units planned beside it) and its own attempts.
+// The unit's attempts, including queued ones, and the shared planner run that planned it.
 export interface StoryAgent {
   attemptId: number;
+  state: Attempt["state"];
   role: string;
   unitSeq: number;
   n: number;
@@ -663,23 +664,14 @@ function nowOf(
 function agentsOf(db: Db, unit: Unit, attempts: Attempt[], planner: { unit: Unit; attempt: Attempt } | null): StoryAgent[] {
   const rows: StoryAgent[] = [];
   const add = (u: Unit, a: Attempt, shared: boolean) => {
-    if (!a.startedAt) return;
+    if (!a.startedAt && a.state !== "queued") return;
     const h = a.role === "worker" ? getRecord(db, a.id, "handoff") : null;
     const judge = a.role === "judge" ? getRecord(db, a.id, "judge") : null;
     const decision = a.role === "lead" ? getRecord(db, a.id, "decision") : null;
     const counted = a.state === "handed_off" && spendsAttempt(a);
-    const outcome = judge
-      ? judge.verdict
-      : decision
-        ? decision.action
-        : a.state === "handed_off"
-          ? (h?.status ?? "handed off")
-          : a.state === "running"
-            ? "running"
-            : a.state === "stopped"
-              ? "stopped"
-              : "failed";
-    const tone = outcome === "running" ? "amber" : !counted ? "bell" : outcome === "done" || outcome === "approve" ? "pine" : "amber";
+    const outcome = judge ? judge.verdict : decision ? decision.action : a.state === "handed_off" ? (h?.status ?? "handed off") : a.state;
+    const tone =
+      outcome === "queued" ? "muted" : outcome === "running" ? "amber" : !counted ? "bell" : outcome === "done" || outcome === "approve" ? "pine" : "amber";
     const note = h
       ? (h.did[0] ?? h.reason)
       : judge
@@ -700,6 +692,7 @@ function agentsOf(db: Db, unit: Unit, attempts: Attempt[], planner: { unit: Unit
       : [a.harness];
     rows.push({
       attemptId: a.id,
+      state: a.state,
       role: roleName(a),
       unitSeq: u.seq,
       n: a.n,

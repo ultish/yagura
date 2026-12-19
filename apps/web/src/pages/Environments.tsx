@@ -1,3 +1,4 @@
+import { ProjectLinks } from "../ui/ProjectLinks";
 import { useProjectName } from "../lib/project-names";
 import { useState } from "react";
 import { api, useApi, useNow, type EnvironmentView } from "../api";
@@ -310,7 +311,6 @@ function Holders({ v }: { v: EnvironmentView }) {
 }
 
 export function Environments() {
-  const projectName = useProjectName();
   const { data, error, reload } = useApi<EnvironmentView[]>("/api/environments");
   const [editing, setEditing] = useState<string | null>(null);
   return (
@@ -355,19 +355,7 @@ export function Environments() {
                 facts={
                   <>
                     {settingsOf(v) && <span>{settingsOf(v)}</span>}
-                    {v.projects.length ? (
-                      <span>
-                        {v.projects.map((p, i) => (
-                          <span key={p.id}>
-                            {i ? ", " : ""}
-                            <Link to={`/p/${p.id}`}>{projectName(p.id)}</Link>
-                            {p.state === "closed" ? " (closed)" : ""}
-                          </span>
-                        ))}
-                      </span>
-                    ) : (
-                      <span>no projects</span>
-                    )}
+                    <ProjectLinks projects={v.projects} storageKey={`environments.${e.id}.projects.closed`} />
                   </>
                 }
                 extra={

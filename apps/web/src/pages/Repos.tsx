@@ -1,3 +1,4 @@
+import { ProjectLinks } from "../ui/ProjectLinks";
 import { useProjectName } from "../lib/project-names";
 import { upkeepMessage, type UpkeepAnswer } from "../lib/upkeep";
 import { useEffect, useState } from "react";
@@ -195,19 +196,7 @@ export function Repos() {
                         · {clock(v.lastLanded.at)}
                       </span>
                     )}
-                    {v.projects.length ? (
-                      <span>
-                        {v.projects.map((p, i) => (
-                          <span key={p.id}>
-                            {i ? ", " : ""}
-                            <Link to={`/p/${p.id}`}>{projectName(p.id)}</Link>
-                            {p.state === "closed" ? " (closed)" : ""}
-                          </span>
-                        ))}
-                      </span>
-                    ) : (
-                      <span>no projects</span>
-                    )}
+                    <ProjectLinks projects={v.projects} storageKey={`repos.${v.repo.id}.projects.closed`} />
                   </>
                 }
                 actions={

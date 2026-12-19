@@ -1,3 +1,4 @@
+import { CollapsibleSection } from "../ui/CollapsibleSection";
 import { useProjectName } from "../lib/project-names";
 import { useEffect, useRef, useState } from "react";
 import { api, navigate, useApi, useNow, type AgentRow, type BellItem, type ProjectSummary, type Thread } from "../api";
@@ -128,7 +129,17 @@ function Lanterns({ now }: { now: number }) {
 function Conversations() {
   const projectName = useProjectName();
   const threads = useApi<(Thread & { busy: boolean })[]>("/api/threads");
-  const list = (threads.data ?? []).filter((t) => t.state === "open").slice(0, 4);
+  const list = threads.data ?? [];
+  const open = list.filter((t) => t.state === "open").slice(0, 4);
+  const closed = list.filter((t) => t.state === "closed");
+  const row = (t: (typeof list)[number]) => (
+    <Link key={t.id} to={`/talk/${t.id}`} className="home-list-link">
+      <span style={{ fontSize: 14.5 }}>{t.title}</span>
+      <span className="mono muted" style={{ display: "block", fontSize: 12 }}>
+        {t.busy ? "watchman is replying…" : t.projects.map(projectName).join(", ") || "no projects yet"}
+      </span>
+    </Link>
+  );
   return (
     <section aria-labelledby="convos">
       <div className="gh">
@@ -140,18 +151,10 @@ function Conversations() {
         </Link>
       </div>
       {list.length === 0 && <div className="empty">None yet.</div>}
-      {list.map((t) => (
-        <Link
-          key={t.id}
-          to={`/talk/${t.id}`}
-          style={{ display: "block", padding: "9px 0", borderTop: "1px solid var(--line2)", color: "var(--text)", textDecoration: "none" }}
-        >
-          <span style={{ fontSize: 14.5 }}>{t.title}</span>
-          <span className="mono muted" style={{ display: "block", fontSize: 12 }}>
-            {t.busy ? "watchman is replying…" : t.projects.map(projectName).join(", ") || "no projects yet"}
-          </span>
-        </Link>
-      ))}
+      {open.map(row)}
+      <CollapsibleSection storageKey="home.conversations.closed" title="Closed" count={closed.length}>
+        {closed.map(row)}
+      </CollapsibleSection>
     </section>
   );
 }
@@ -170,6 +173,7 @@ export function Home() {
     return () => io.disconnect();
   }, []);
   const items = bell.data ?? [];
+  const closed = (projects.data ?? []).filter((s) => s.project.state === "closed").reverse();
   // On a narrow screen what needs the developer comes before the scene.
   const narrow = useMediaQuery(PANELS);
   const bellFirst = narrow && items.length > 0;
@@ -199,6 +203,17 @@ export function Home() {
         {projects.data ? <Watch projects={projects.data} now={now} /> : <div style={{ height: 286 }} />}
       </div>
       <Legend narrow={narrow} />
+      {closed.length > 0 && (
+        <section className="home-closed-projects" aria-label="Closed projects">
+          <CollapsibleSection storageKey="home.projects.closed" title="Closed" count={closed.length}>
+            {closed.map(({ project }) => (
+              <Link key={project.id} to={`/p/${project.id}`} className="home-list-link">
+                {project.name}
+              </Link>
+            ))}
+          </CollapsibleSection>
+        </section>
+      )}
       <div
         style={{
           display: "flex",

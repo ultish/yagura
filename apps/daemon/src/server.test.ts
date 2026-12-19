@@ -985,7 +985,16 @@ describe("watchman API", () => {
     const app = createApp({ db, boot, token: "secret" });
     const hits = (await (await app.request("/api/mentions/shop/messages", { headers: auth })).json()) as { body: string }[];
     expect(hits.map((h) => h.body)).toEqual(["how is @shop/U1 going?"]);
-    expect(await (await app.request("/api/projects/shop", { headers: auth })).json()).toMatchObject({ originThreadId: null, threads: [thread.id] });
+    const closed = createThread(db, { title: "Finished conversation" });
+    addMessage(db, { threadId: closed.id, role: "human", body: "done with @shop" });
+    expect((await app.request(`/api/threads/${closed.id}/state`, { method: "POST", headers: auth, body: JSON.stringify({ state: "closed" }) })).status).toBe(
+      200,
+    );
+    expect(await (await app.request("/api/projects/shop", { headers: auth })).json()).toMatchObject({
+      originThreadId: null,
+      threads: [thread.id, closed.id],
+      closedThreadIds: [closed.id],
+    });
   });
 
   describe("pasted images", () => {

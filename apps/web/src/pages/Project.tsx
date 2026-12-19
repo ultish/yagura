@@ -1,3 +1,4 @@
+import { CollapsibleSection } from "../ui/CollapsibleSection";
 import { ProjectTitle } from "../ui/ProjectTitle";
 import { useProjectName } from "../lib/project-names";
 import { answerLabels, answerMeans, numberedAnswers } from "../lib/gates";
@@ -237,20 +238,23 @@ function ProjectGates({ d }: { d: ProjectDetail }) {
 
 const RECENT_THREADS = 6;
 
-function Conversations({ threads }: { threads: number[] }) {
+function Conversations({ projectId, threads, closedThreadIds }: { projectId: string; threads: number[]; closedThreadIds?: number[] }) {
   const [all, setAll] = useState(false);
-  if (!threads.length) return null;
+  const closedIds = new Set(closedThreadIds);
   const newest = threads.toReversed();
-  const shown = all ? newest : newest.slice(0, RECENT_THREADS);
+  const closed = newest.filter((t) => closedIds.has(t));
+  const open = newest.filter((t) => !closedIds.has(t));
+  const shown = all ? open : open.slice(0, RECENT_THREADS);
+  const link = (t: number) => (
+    <Link key={t} to={`/talk/${t}`}>
+      thread {t}
+    </Link>
+  );
   return (
     <nav aria-label="Conversations" className="mono" style={{ fontSize: 12, display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px 14px" }}>
       <span className="muted">conversations</span>
-      {shown.map((t) => (
-        <Link key={t} to={`/talk/${t}`}>
-          thread {t}
-        </Link>
-      ))}
-      {threads.length > RECENT_THREADS && (
+      {shown.map(link)}
+      {open.length > RECENT_THREADS && (
         <button
           type="button"
           className="mono"
@@ -258,9 +262,12 @@ function Conversations({ threads }: { threads: number[] }) {
           onClick={() => setAll((v) => !v)}
           style={{ fontSize: 12, background: "none", border: 0, padding: 0, color: "var(--amber)", cursor: "pointer" }}
         >
-          {all ? `show latest ${RECENT_THREADS}` : `show all ${threads.length}`}
+          {all ? `show latest ${RECENT_THREADS}` : `show all ${open.length}`}
         </button>
       )}
+      <CollapsibleSection storageKey={`project.${projectId}.conversations.closed`} title="Closed" count={closed.length}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px" }}>{closed.map(link)}</div>
+      </CollapsibleSection>
     </nav>
   );
 }
@@ -271,7 +278,7 @@ export function Project({ id }: { id: string }) {
   const { data: d, error, reload } = useApi<ProjectDetail>(`/api/projects/${id}`);
   const action = useAction();
   const [andon, setAndon] = useState(false);
-  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [open, setOpen] = useState({ options: false, settings: false });
   if (error)
     return (
       <main style={{ padding: 36 }} className="s-bell">
@@ -389,7 +396,7 @@ export function Project({ id }: { id: string }) {
           <Link to={`/p/${d.project.id}/graph`}>all units as a graph →</Link>
           <Link to={`/p/${d.project.id}/prompts`}>prompts: what its agents are told →</Link>
         </nav>
-        <Conversations threads={d.threads} />
+        {d.threads.length > 0 && <Conversations key={id} projectId={id} threads={d.threads} closedThreadIds={d.closedThreadIds} />}
       </section>
       <Beacons d={d} now={now} />
       <section
@@ -408,7 +415,15 @@ export function Project({ id }: { id: string }) {
           const units = byGroup(g.key);
           const extras = g.key === "bell" ? d.gates.filter((x) => x.state === "open" && !x.unitId).length : 0;
           if (!units.length && !extras) return null;
-          const shown = !g.collapsed || open[g.key];
+          const rows = units.map((u) => <UnitRow key={u.id} d={d} u={u} now={now} />);
+          if (g.collapsed) {
+            const key = `project.${id}.units.${g.key}`;
+            return (
+              <CollapsibleSection key={key} storageKey={key} title={g.title} count={units.length}>
+                {rows}
+              </CollapsibleSection>
+            );
+          }
           return (
             <div key={g.key}>
               <div className="gh">
@@ -416,20 +431,9 @@ export function Project({ id }: { id: string }) {
                   {g.title}
                 </h2>
                 <span className="n">{units.length + extras}</span>
-                {g.collapsed && (
-                  <button
-                    type="button"
-                    className="mono"
-                    onClick={() => setOpen((o) => ({ ...o, [g.key]: !o[g.key] }))}
-                    style={{ fontSize: 12, background: "none", border: 0, color: "var(--amber)", cursor: "pointer" }}
-                    aria-expanded={shown}
-                  >
-                    {shown ? "hide" : "show"}
-                  </button>
-                )}
               </div>
               {g.key === "bell" && <ProjectGates d={d} />}
-              {shown && units.map((u) => <UnitRow key={u.id} d={d} u={u} now={now} />)}
+              {rows}
             </div>
           );
         })}

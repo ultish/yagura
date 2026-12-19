@@ -1,4 +1,5 @@
-import { useProjectName } from "../lib/project-names";
+import { CollapsibleSection } from "../ui/CollapsibleSection";
+import { ProjectLinks } from "../ui/ProjectLinks";
 import { useState } from "react";
 import type { DoctorRun } from "@yagura/core";
 import { DoctorReportList } from "./DoctorRun";
@@ -288,27 +289,34 @@ function ActionsTab({ envId, actions, repos, reload }: { envId: string; actions:
   );
 }
 
-function DoctorTab({ runs }: { runs: DoctorRun[] }) {
+function DoctorTab({ id, runs }: { id: string; runs: DoctorRun[] }) {
   if (!runs.length)
     return <p className="muted">No doctor has run here yet. One runs on each repo when a project is set up on this environment, or when you ask.</p>;
+  const running = runs.filter((r) => r.state === "running");
+  const finished = runs.filter((r) => r.state !== "running");
+  const row = (r: DoctorRun) => (
+    <section key={r.id}>
+      <h3>
+        <Link to={`/d/${r.id}`} className="mono">
+          D{r.id}
+        </Link>
+        <span className="mono">{r.repoId}</span>
+        <span className="muted hub-small">
+          {r.state === "running" && <RunningDot />}
+          {r.state === "running" ? "looking now" : r.state} · {clock(r.startedAt)} · woken because {TRIGGER[r.trigger]} · ${r.costUsd.toFixed(2)}
+        </span>
+      </h3>
+      {r.state !== "running" && !r.report && <p className="s-bell">This run ended without a report.</p>}
+      {r.report && <DoctorReportList report={r.report} />}
+    </section>
+  );
+  const key = `environment.${id}.doctor.finished`;
   return (
-    <div className="env-doctor">
-      {runs.map((r) => (
-        <section key={r.id}>
-          <h3>
-            <Link to={`/d/${r.id}`} className="mono">
-              D{r.id}
-            </Link>
-            <span className="mono">{r.repoId}</span>
-            <span className="muted hub-small">
-              {r.state === "running" && <RunningDot />}
-              {r.state === "running" ? "looking now" : r.state} · {clock(r.startedAt)} · woken because {TRIGGER[r.trigger]} · ${r.costUsd.toFixed(2)}
-            </span>
-          </h3>
-          {r.state !== "running" && !r.report && <p className="s-bell">This run ended without a report.</p>}
-          {r.report && <DoctorReportList report={r.report} />}
-        </section>
-      ))}
+    <div>
+      <div className="env-doctor">{running.map(row)}</div>
+      <CollapsibleSection key={key} storageKey={key} title="Finished" count={finished.length}>
+        <div className="env-doctor">{finished.map(row)}</div>
+      </CollapsibleSection>
     </div>
   );
 }
@@ -379,7 +387,6 @@ function StatusCard({ id, actions, runs, reload }: { id: string; actions: Action
 }
 
 export function Environment({ id }: { id: string }) {
-  const projectName = useProjectName();
   const detail = useApi<EnvironmentDetail>(`/api/environments/${id}`);
   const actions = useApi<ActionView[]>(`/api/environments/${id}/actions`);
   const doctor = useApi<DoctorRun[]>(`/api/environments/${id}/doctor`);
@@ -422,15 +429,7 @@ export function Environment({ id }: { id: string }) {
         <div className="wide">
           <dt>Projects</dt>
           <dd>
-            {detail.data.projects.length
-              ? detail.data.projects.map((p, i) => (
-                  <span key={p.id}>
-                    {i ? ", " : ""}
-                    <Link to={`/p/${p.id}`}>{projectName(p.id)}</Link>
-                    {p.state === "closed" ? " (closed)" : ""}
-                  </span>
-                ))
-              : "none"}
+            <ProjectLinks projects={detail.data.projects} storageKey={`environment.${id}.projects.closed`} empty="none" />
           </dd>
         </div>
       </dl>
@@ -445,7 +444,7 @@ export function Environment({ id }: { id: string }) {
       <div className="env-tab">
         {tab === "answers" && <AnswersTab key={JSON.stringify(env.answers)} id={id} answers={env.answers} reload={reload} />}
         {tab === "actions" && <ActionsTab envId={id} actions={actions.data} repos={repoIds} reload={reload} />}
-        {tab === "doctor" && <DoctorTab runs={doctor.data} />}
+        {tab === "doctor" && <DoctorTab id={id} runs={doctor.data} />}
         {tab === "values" && <EnvironmentValues id={id} onChanged={reload} />}
         {tab === "settings" && <ScopedSettings scope="environment" id={id} />}
       </div>

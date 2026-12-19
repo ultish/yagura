@@ -33,9 +33,15 @@ vi.stubGlobal("fetch", async (path: string, init: { method: string; body?: strin
     json = {};
   } else if (path === "/api/threads")
     json = Object.entries(states).map(([id, state]) => ({ id: Number(id), title: `Thread ${id}`, state, projects: [], busy: false }));
-  else if (path === "/api/threads/1")
+  else if (/^\/api\/threads\/\d+$/.test(path))
     json = {
-      thread: { id: 1, title: "Thread 1", state: states[1], autonomy: "propose", projects: [] },
+      thread: {
+        id: Number(path.split("/").at(-1)),
+        title: `Thread ${path.split("/").at(-1)}`,
+        state: states[Number(path.split("/").at(-1))],
+        autonomy: "propose",
+        projects: [],
+      },
       busy: false,
       turnId: null,
       projects: [],
@@ -63,6 +69,8 @@ const click = async (el: Element | undefined) => {
 };
 
 beforeEach(async () => {
+  const stored = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) });
   states = { 1: "open", 2: "open", 3: "open", 4: "closed" };
   posts = [];
   host = document.body.appendChild(document.createElement("div"));
@@ -83,7 +91,7 @@ describe("closing conversations in bulk", () => {
     await click(button("Close selected"));
     expect(states).toEqual({ 1: "open", 2: "closed", 3: "closed", 4: "closed" });
     expect(nav().textContent).toContain("OPEN · 1");
-    expect(nav().textContent).toContain("CLOSED · 3");
+    expect(nav().textContent).toContain("Closed (3)");
     expect(button("Close selected")).toBeUndefined();
   });
 
@@ -110,4 +118,33 @@ describe("closing conversations in bulk", () => {
     await click(button("Cancel"));
     expect(posts).toEqual([]);
   });
+});
+
+it("collapses closed conversations in the list and sidebar and keeps a closed thread directly reachable", async () => {
+  const mount = async (threadId: number | null) => {
+    act(() => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(createElement(Talk, { threadId })));
+    await flush();
+  };
+  const link = (id: number) => nav().querySelector(`a[href="/talk/${id}"]`);
+  expect(link(1)).not.toBeNull();
+  expect(link(4)).toBeNull();
+  await click(button("Closed (1)"));
+  expect(link(4)).not.toBeNull();
+  await mount(1);
+  expect(link(4)).not.toBeNull();
+
+  await mount(null);
+  expect(link(4)).toBeNull();
+  await click(button("Closed (1)"));
+  expect(link(4)).not.toBeNull();
+  await mount(null);
+  expect(link(4)).not.toBeNull();
+
+  await mount(1);
+  await click(button("Closed (1)"));
+  await mount(4);
+  expect(link(4)).toBeNull();
+  expect(host.querySelector("h1")?.textContent).toBe("Thread 4");
 });

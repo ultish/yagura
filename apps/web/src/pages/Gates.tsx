@@ -1,3 +1,4 @@
+import { CollapsibleSection } from "../ui/CollapsibleSection";
 import { useProjectName } from "../lib/project-names";
 import { useApi, type BellItem, type Gate } from "../api";
 import { clock } from "../lib/format";
@@ -56,11 +57,7 @@ export function Gates() {
           );
         })}
       {data && data.resolved.length > 0 && (
-        <section>
-          <div className="gh">
-            <h2 className="h2">Resolved recently</h2>
-            <span className="n">{data.resolved.length}</span>
-          </div>
+        <CollapsibleSection storageKey="gates.resolved" title="Resolved recently" count={data.resolved.length}>
           <Table cols={RESOLVED}>
             {data.resolved.map((g) => {
               const to = g.unit ? `/p/${g.projectId}/u/${g.unit.seq}` : `/p/${g.projectId}`;
@@ -80,7 +77,7 @@ export function Gates() {
               );
             })}
           </Table>
-        </section>
+        </CollapsibleSection>
       )}
     </main>
   );
