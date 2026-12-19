@@ -1,3 +1,4 @@
+import { harnessPolicy, preferredHarness } from "./harness/policy.js";
 import { isGuideCreate } from "./guide.js";
 import { isUpkeep } from "./upkeep.js";
 import { markNewPages, readVerifyGuides, verifySection } from "./verify-guide.js";
@@ -100,7 +101,8 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
   const repo = getRepo(db, unit.repoId!);
   const sctx = { projectId: project.id, repoId: repo.id };
   const setting = <K extends Parameters<typeof resolveSetting>[1]>(k: K) => resolveSetting(db, k, sctx).value;
-  const harnessId = setting("role.worker.harness");
+  const policy = harnessPolicy(db, "worker", sctx);
+  const harnessId = preferredHarness(db, policy);
   const adapter = ctx.adapters[harnessId];
   if (!adapter) throw new Error(`no adapter for harness ${harnessId}`);
   const paths = layout(boot);
@@ -132,6 +134,7 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
       ? chooseResume(listAttempts(db, unit.id), {
           enabled: setting("work.resume_on_rejection"),
           canResume: adapter.canResume,
+          harness: harnessId,
           maxContext: setting("work.resume_max_context"),
           windows: setting("model.context_windows"),
           escalating,
@@ -230,7 +233,10 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
         inheritedSkills: reminder ? getAttempt(db, attempt.id).skills : from?.skills,
         projectSkills,
       }),
-      adapter,
+      adapter: reminder ? ctx.adapters[getAttempt(db, attempt.id).harness]! : adapter,
+      policy,
+      projectSkills,
+      freshPrompt: () => (from ? renderBrief({ ...brief, standing: briefStanding(db, project.id, "worker", attempt.id) }) : briefText),
       run: {
         prompt,
         bin: harnessId === "claude" ? setting("harness.claude.bin") : null,
@@ -313,14 +319,15 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
       trigger: round.kind === "conflict" ? "conflict" : "worker-stuck",
     });
   if (session.missingSkills.length && setting("method.enforce_required_skills")) {
-    const unavailable = unavailableSkills(session.missingSkills, getAttempt(db, attempt.id).pluginVersions);
+    const finished = getAttempt(db, attempt.id);
+    const unavailable = finished.harness === "codex" ? session.missingSkills : unavailableSkills(session.missingSkills, finished.pluginVersions);
     const skipped = session.missingSkills.filter((s) => !unavailable.includes(s));
     addUnitNote(
       db,
       unit.id,
       [
         unavailable.length
-          ? `Attempt ${attempt.n} could not load ${unavailable.join(", ")}: the plugin is not installed where agents run. Install it in the harness (claude plugin list shows what is there).`
+          ? `Attempt ${attempt.n} could not load ${unavailable.join(", ")}: the plugin is not installed where agents run. Install the required skills on the daemon machine.`
           : "",
         skipped.length ? `Attempt ${attempt.n} skipped required skills (${skipped.join(", ")}). Load each of them with the Skill tool first.` : "",
       ]

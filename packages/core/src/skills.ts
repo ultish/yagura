@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { resolveSetting, type Bootstrap } from "./config.js";
+import { harnessPolicy } from "./harness/policy.js";
 import type { ProjectId, Role, Unit } from "./domain.js";
 import { getProject, projectRepos, type Db } from "./store.js";
 
@@ -13,19 +14,37 @@ export const claudeConfigDir = (env: NodeJS.ProcessEnv = process.env) => env.CLA
 // Skill folders are often symlinks into another checkout, so an entry counts when its SKILL.md resolves.
 const skillNames = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter((name) => existsSync(join(dir, name, "SKILL.md"))) : []);
 
-// What a Claude session started by yagura can load: the developer's user skills, every installed plugin's skills, and yagura's own overlay plugin.
-export function installedSkills(boot: Bootstrap, claudeDir = claudeConfigDir()): Set<string> {
-  const names = new Set<string>(skillNames(join(claudeDir, "skills")));
-  const add = (plugin: string, dir: string) => {
-    for (const name of skillNames(join(dir, "skills"))) names.add(`${plugin}:${name}`);
-  };
-  const manifest = join(claudeDir, "plugins", "installed_plugins.json");
-  if (existsSync(manifest)) {
-    const parsed = JSON.parse(readFileSync(manifest, "utf8")) as { plugins?: Record<string, { installPath: string }[]> };
-    for (const [key, installs] of Object.entries(parsed.plugins ?? {})) for (const i of installs) add(key.split("@")[0]!, i.installPath);
+function installedClaudePlugins(claude: string) {
+  const manifest = join(claude, "plugins", "installed_plugins.json");
+  if (!existsSync(manifest)) return [];
+  const parsed = JSON.parse(readFileSync(manifest, "utf8")) as { plugins?: Record<string, { installPath: string }[]> };
+  return Object.entries(parsed.plugins ?? {}).flatMap(([id, installs]) => installs.map(({ installPath }) => ({ name: id.split("@")[0]!, path: installPath })));
+}
+
+export function installedSkills(boot: Bootstrap, claude = claudeConfigDir()): Set<string> {
+  const names = new Set<string>(skillNames(join(claude, "skills")));
+  for (const plugin of [...installedClaudePlugins(claude), { name: "yagura", path: boot.skillsDir }]) {
+    for (const name of skillNames(join(plugin.path, "skills"))) names.add(`${plugin.name}:${name}`);
   }
-  add("yagura", boot.skillsDir);
   return names;
+}
+
+export function codexSkillFiles(refs: readonly string[], yaguraDirs: readonly string[], claude = claudeConfigDir()) {
+  if (!refs.length) return [];
+  const plugins = installedClaudePlugins(claude);
+  return refs.flatMap((ref) => {
+    const [plugin, name = plugin!] = ref.split(":");
+    if (!name || !/^[\w-]+$/.test(name)) return [];
+    const roots = [
+      ...(plugin === "yagura" ? yaguraDirs : []),
+      process.env.CODEX_HOME ?? join(homedir(), ".codex"),
+      join(homedir(), ".agents"),
+      ...plugins.filter((p) => p.name === plugin || !ref.includes(":")).map((p) => p.path),
+      claude,
+    ];
+    const file = roots.map((root) => join(root, "skills", name, "SKILL.md")).find(existsSync);
+    return file ? [{ ref, file }] : [];
+  });
 }
 
 export const isInstalled = (installed: Set<string>, skill: string) =>
@@ -58,7 +77,12 @@ export function projectSkillChecks(db: Db, boot: Bootstrap, projectId: ProjectId
       }
   if (!found.size) return [];
   const installed = installedSkills(boot, claudeDir);
-  return [...found.values()].map((c) => ({ ...c, installed: isInstalled(installed, c.skill) }));
+  const codex = new Set(
+    harnessPolicy(db, "worker", { projectId }).ids.includes("codex")
+      ? codexSkillFiles([...found.keys()], [boot.skillsDir], claudeDir).map(({ ref }) => ref)
+      : [],
+  );
+  return [...found.values()].map((c) => ({ ...c, installed: isInstalled(installed, c.skill) || codex.has(c.skill) }));
 }
 
 export function skillMethod(skills: string[]): string {

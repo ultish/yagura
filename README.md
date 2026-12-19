@@ -85,7 +85,23 @@ Log in with `glab auth login --hostname <host>`, then add the host to the `forge
 
 ### Models and budget
 
-All settings are on the Settings page. Models default to the `claude` default. To pick one per role, set `role.worker.model`, `role.judge.model`, `role.lead.model`, `role.planner.model` and `role.doctor.model`. `project.budget_usd` caps what one project can spend. `model.context_windows` maps model names to context window sizes, one `pattern=tokens` entry each (`*` matches any text, the most specific entry wins, for example `my-llm-*=500000` with `my-llm-small=128000` on the next line, where the second entry wins for `my-llm-small`); yagura uses it to decide whether a sent-back worker has room to resume. A model that matches nothing is guessed as 1M if its name has `1m`, else 200k.
+### Use Claude Code and Codex together
+
+Install and sign in to both CLIs on the machine that runs the daemon. Set the order for all projects, then override it where needed.
+
+```sh
+yagura set harness.order '["claude","codex"]'
+yagura set harness.order '["codex","claude"]' --scope project --id my-project
+yagura set harness.order '["claude"]' --scope project --id claude-only
+```
+
+The first available harness runs each project agent. An account usage limit holds that harness until its reset while other harnesses keep running. A context limit affects the current run. A backup starts a fresh session with the full brief and continues in the same checkout. Newly scheduled work prefers the first harness again when its hold clears.
+
+Each list replaces the inherited order. When neither scope sets a list, the existing `role.*.harness` settings apply. With an explicit order, role models apply to the first harness, or to the harness named explicitly in the corresponding `role.*.harness` setting. Backups otherwise use their own default model. Set `harness.codex.bin` if the daemon needs an absolute executable path.
+
+Codex runs project agents through `codex exec` using a named permissions profile and can resume between runs. Live steering and the Talk watchman's tool policy still use Claude Code.
+
+All settings are on the Settings page. Models default to the selected harness’s default. To pick one per role, set `role.worker.model`, `role.judge.model`, `role.lead.model`, `role.planner.model` and `role.doctor.model`. `project.budget_usd` caps what one project can spend. `model.context_windows` maps model names to context window sizes, one `pattern=tokens` entry each (`*` matches any text, the most specific entry wins, for example `my-llm-*=500000` with `my-llm-small=128000` on the next line, where the second entry wins for `my-llm-small`); yagura uses it to decide whether a sent-back worker has room to resume. A model that matches nothing is guessed as 1M if its name has `1m`, else 200k.
 
 ### Reaching the dashboard from another machine
 

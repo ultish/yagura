@@ -82,3 +82,6 @@ export * from "./settings-docs.js";
 export * from "./upkeep.js";
 export * from "./repo-move.js";
 export * from "./automerge.js";
+
+export { builtinAdapters } from "./harness/registry.js";
+export { parseHarnessLogLine } from "./harness/log.js";

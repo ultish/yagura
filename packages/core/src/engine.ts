@@ -1,3 +1,5 @@
+import { harnessHasRoom, harnessPolicy, preferredHarness, type ProjectAgent } from "./harness/policy.js";
+import type { SettingsContext } from "./config.js";
 import { debug } from "./debug.js";
 import { stopAttempt, type RunContext } from "./agent.js";
 import { resolveSetting } from "./config.js";
@@ -222,10 +224,15 @@ export class Engine {
 
   // Under the caps across yagura and on the harness.
   private agentFree(harness: string): boolean {
+    if (activeHold(this.db, harness)) return false;
     // Doctor runs and prompt reviews belong to no unit, and count toward both caps.
     const doctors = runningDoctorRuns(this.db) + runningPromptReviews(this.db);
     if (runningAttempts(this.db) + doctors + this.pendingStarts() >= resolveSetting(this.db, "max_parallel_agents").value) return false;
-    return runningAttempts(this.db, { harness }) + doctors < resolveSetting(this.db, "max_parallel_per_harness").value;
+    return harnessHasRoom(this.db, harness);
+  }
+
+  private harnessFor(role: ProjectAgent, context: SettingsContext): string {
+    return preferredHarness(this.db, harnessPolicy(this.db, role, context));
   }
 
   // Leads run beside a worker or judge, so they are kept under their own key and count only toward the cap across yagura.
@@ -288,11 +295,11 @@ export class Engine {
       // A question to the developer, or a scope change the planner has yet to cover, holds the unit; an agent already running is left to finish.
       if ((u.state === "building" || u.state === "judging") && (openLeadGate(this.db, u.id) || scopePending(this.db, u.id))) continue;
       if ((u.state === "waiting" && startable.has(u.id)) || u.state === "building") {
-        if (!this.slotFree(project, resolveSetting(this.db, "role.worker.harness", at(u)).value)) continue;
+        if (!this.slotFree(project, this.harnessFor("worker", at(u)))) continue;
         if (u.state === "waiting") transitionUnit(this.db, u.id, "building", { round: this.roundFromWaiting(u) });
         this.unitTask(u.id, `worker ${label}`, () => runWorkerRound(this.ctx, u.id));
       } else if (u.state === "judging") {
-        if (!this.slotFree(project, resolveSetting(this.db, "role.judge.harness", at(u)).value)) continue;
+        if (!this.slotFree(project, this.harnessFor("judge", at(u)))) continue;
         this.unitTask(u.id, `judge ${label}`, () => runJudgeRound(this.ctx, u.id));
       } else if (u.state === "ready" && this.readyDue(u)) {
         this.readyCheckedAt.set(u.id, Date.now());
@@ -324,7 +331,7 @@ export class Engine {
     for (const env of this.environments())
       for (const wake of doctorWakes(this.db, env)) {
         const key = `doctor:${env}:${wake.repoId}`;
-        if (this.inflight.has(key) || !this.agentFree(resolveSetting(this.db, "role.doctor.harness", { environmentId: env }).value)) continue;
+        if (this.inflight.has(key) || !this.agentFree(this.harnessFor("doctor", { environmentId: env, projectId: wake.projectId }))) continue;
         this.start(
           key,
           `doctor ${env}/${wake.repoId} (${wake.trigger})`,
@@ -338,7 +345,7 @@ export class Engine {
     for (const r of queuedPromptReviews(this.db)) {
       const key = `review:${r.id}`;
       if (this.opts.projectId && r.projectId !== this.opts.projectId) continue;
-      if (this.inflight.has(key) || !this.agentFree(resolveSetting(this.db, "role.planner.harness", { projectId: r.projectId }).value)) continue;
+      if (this.inflight.has(key) || !this.agentFree(this.harnessFor("planner", { projectId: r.projectId }))) continue;
       this.start(
         key,
         `prompt review ${r.projectId}`,
@@ -595,11 +602,11 @@ export class Engine {
             true,
           );
     }
-    // While the account's usage limit holds, sessions already running wait it out and nothing new starts.
+    // Holds apply to the harness that reported the limit.
     const hold = activeHold(this.db);
     if (hold && hold.until !== this.holdSaid) {
       this.holdSaid = hold.until;
-      this.log(`  usage limit on ${hold.harness}: no new agents until ${new Date(hold.until).toLocaleString()}`);
+      this.log(`  usage limit on ${hold.harness}: no new ${hold.harness} agents until ${new Date(hold.until).toLocaleString()}`);
     }
     for (const project of this.scope().filter((p) => p.state === "active")) {
       const missing = projectSkillChecks(this.db, this.ctx.boot, project.id).filter((c) => !c.installed);
@@ -640,8 +647,7 @@ export class Engine {
       }
       if (this.maybeClose(project)) continue;
       if (project.andonReason) continue;
-      if (hold) continue;
-      if (this.planNeeded(project))
+      if (this.planNeeded(project) && !activeHold(this.db, this.harnessFor("planner", { projectId: project.id })))
         this.start(
           `plan:${project.id}`,
           `plan ${project.id}`,
@@ -654,10 +660,8 @@ export class Engine {
       this.spawn(project);
       this.publishes(project);
     }
-    if (!hold) {
-      this.doctors();
-      this.reviews();
-    }
+    this.doctors();
+    this.reviews();
     this.baseMoves();
     this.report(this.scope());
   }
@@ -666,23 +670,26 @@ export class Engine {
     if (this.inflight.size) return false;
     const projects = this.scope();
     if (projects.some((p) => this.activationDue(p)) || this.dueReports(projects).length) return false;
-    const held = activeHold(this.db) !== null;
-    if (!held && this.environments().some((env) => doctorWakes(this.db, env).length)) return false;
-    if (!held && queuedPromptReviews(this.db).some((r) => projects.some((p) => p.id === r.projectId))) return false;
+    const available = (role: ProjectAgent, context: SettingsContext) => !activeHold(this.db, this.harnessFor(role, context));
+    if (this.environments().some((env) => doctorWakes(this.db, env).some((w) => available("doctor", { environmentId: env, projectId: w.projectId }))))
+      return false;
+    if (queuedPromptReviews(this.db).some((r) => projects.some((p) => p.id === r.projectId) && available("planner", { projectId: r.projectId }))) return false;
     return projects.every((p) => {
-      if (p.state !== "active") return true;
-      if (p.andonReason || held) return true;
-      if (this.planNeeded(p)) return false;
+      if (p.state !== "active" || p.andonReason) return true;
+      if (this.planNeeded(p) && available("planner", { projectId: p.id })) return false;
       if (publishDue(this.db, p.id).length) return false;
-      if (readiness(this.db, p.id).ready.some((u) => !u.heldAt && this.mayStart(p, u))) return false;
+      const at = (u: Unit) => ({ projectId: p.id, repoId: u.repoId });
+      if (readiness(this.db, p.id).ready.some((u) => !u.heldAt && available("worker", at(u)) && this.mayStart(p, u))) return false;
       // A ready unit is settled only while it waits for the developer's go.
       const waitsForYou = (u: Unit) => listGates(this.db, p.id, "open").some((g) => g.unitId === u.id);
       return !listUnits(this.db, p.id).some(
         (u) =>
           !u.heldAt &&
-          (((u.state === "building" || u.state === "judging") && !openLeadGate(this.db, u.id)) ||
+          (((u.state === "building" || u.state === "judging") &&
+            !openLeadGate(this.db, u.id) &&
+            available(u.state === "building" ? "worker" : "judge", at(u))) ||
             (u.state === "ready" && !waitsForYou(u)) ||
-            (u.state === "stuck" && pendingWake(this.db, u))),
+            (u.state === "stuck" && pendingWake(this.db, u) && available("lead", at(u)))),
       );
     });
   }

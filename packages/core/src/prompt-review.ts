@@ -1,3 +1,4 @@
+import { harnessPolicy, preferredHarness } from "./harness/policy.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -321,6 +322,10 @@ function end(db: Db, id: number, state: "done" | "failed", error: string | null)
 function reviewRecorder(db: Db, id: number, token: string): SessionRecorder {
   return {
     env: { YAGURA_REVIEW: String(id), YAGURA_REVIEW_TOKEN: token, YAGURA_ROLE: "reviewer" },
+    switched: (harness, model) =>
+      db.prepare("UPDATE prompt_reviews SET harness = ?, model = ?, session_id = NULL, pid = NULL, context_peak = 0 WHERE id = ?").run(harness, model, id),
+    stopRequested: () => reviewRow(db, id).state !== "running",
+    hasResult: () => reviewRow(db, id).summary !== null,
     started: (pid) => db.prepare("UPDATE prompt_reviews SET pid = ? WHERE id = ?").run(pid, id),
     session: (e) => db.prepare("UPDATE prompt_reviews SET model = ?, session_id = ? WHERE id = ?").run(e.model, e.sessionId, id),
     usage: (contextPeak) => db.prepare("UPDATE prompt_reviews SET context_peak = MAX(context_peak, ?) WHERE id = ?").run(contextPeak, id),
@@ -341,7 +346,8 @@ export async function runPromptReview(ctx: RunContext, id: number): Promise<void
       return end(db, id, "done", null);
     }
     const setting = <K extends Parameters<typeof resolveSetting>[1]>(k: K) => resolveSetting(db, k, { projectId }).value;
-    const harnessId = setting("role.planner.harness");
+    const policy = harnessPolicy(db, "planner", { projectId });
+    const harnessId = preferredHarness(db, policy);
     const adapter = ctx.adapters[harnessId];
     if (!adapter) throw new Error(`no adapter for harness ${harnessId}`);
     const token = randomBytes(24).toString("hex");
@@ -362,7 +368,9 @@ export async function runPromptReview(ctx: RunContext, id: number): Promise<void
     const session = (prompt: string, resume: string | undefined, log: string) =>
       runAgentSession(ctx, {
         recorder: reviewRecorder(db, id, token),
-        adapter,
+        adapter: resume ? ctx.adapters[reviewRow(db, id).harness as string]! : adapter,
+        policy,
+        freshPrompt: () => brief,
         run: {
           prompt,
           bin: harnessId === "claude" ? setting("harness.claude.bin") : null,

@@ -2,6 +2,10 @@ import type { HarnessEvent } from "../domain.js";
 
 export interface HarnessRun {
   prompt: string;
+  home?: string;
+  role?: string;
+  shellEnv?: readonly string[];
+  requiredSkills?: readonly string[];
   bin: string | null;
   model: string | null;
   permissionMode: string;
@@ -20,10 +24,13 @@ export interface HarnessRun {
 export interface HarnessAdapter {
   id: string;
   canResume: boolean;
+  // A project adapter needs a separate policy to run the read-only watchman.
+  canRunWatchman?: false;
   // Set in the session's environment after the daemon's own, before the run's.
   env?: Record<string, string>;
-  command(run: HarnessRun): { argv: string[]; stdin: string };
+  command(run: HarnessRun): { argv: string[]; stdin: string; skills?: string[] };
   // Present when the harness keeps reading stdin: encodes a message the developer sends mid-run. The session must close stdin itself.
   message?(text: string): string;
+  createParser?(): HarnessAdapter["parse"];
   parse(line: string): HarnessEvent[];
 }

@@ -54,6 +54,8 @@ describe("setting docs", () => {
     const globals = keys.filter((k) => SETTING_LAYERS[k].length === 0);
     const listed = describeSettings(db).map((s) => s.key);
     for (const k of globals) expect(listed, k).toContain(k);
+    expect(listed).toContain("harness.order");
+    expect(SETTING_LAYERS["harness.order"]).toContain("project");
     expect(describeSettings(db, {}, "repo").every((s) => s.layers.includes("repo"))).toBe(true);
   });
 

@@ -285,7 +285,7 @@ export async function answerIssue(ctx: RunContext, repo: Repo, number: number): 
   const forge = forgeFor(db, repo);
   let row = getIssue(db, repo.id, number);
   if (!forge || !row) return;
-  if (queuedMessages(db, row.threadId).length && !runningTurn(db, row.threadId) && !activeHold(db)) {
+  if (queuedMessages(db, row.threadId).length && !runningTurn(db, row.threadId) && !activeHold(db, resolveSetting(db, "role.watchman.harness").value)) {
     const cap = resolveSetting(db, "issues.max_turns_per_day", { repoId: repo.id }).value;
     const repoCap = resolveSetting(db, "issues.max_repo_turns_per_day", { repoId: repo.id }).value;
     if (turnsToday(db, row.threadId) >= cap) recordEvent(db, "issue.turn_cap", {}, { repo: repo.id, number, cap });

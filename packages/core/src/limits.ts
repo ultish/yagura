@@ -1,5 +1,7 @@
 import { now, recordEvent, type Db } from "./store.js";
 
+export const contextLimit = /context[_ ](?:window|length)(?:[_ ]exceeded)?|prompt is too long|input is too long|too many input tokens/i;
+
 // A refusal that does not say when the window resets (an API key's rate limit, a gateway's) is tried again after this long.
 export const LIMIT_FALLBACK_MS = 15 * 60_000;
 
