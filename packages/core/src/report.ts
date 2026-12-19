@@ -3,12 +3,24 @@ import { isBuild, type ProjectId, type Unit } from "./domain.js";
 import { ensureMirror } from "./git.js";
 import { layout } from "./paths.js";
 import { latestDelta } from "./planner.js";
-import { addGate, getProject, listGates, listUnits, projectRepos, type Db } from "./store.js";
+import { addGate, answerGate, getProject, listGates, listUnits, projectRepos, type Db } from "./store.js";
 import { addMessage, getThread, listQuestions, setThreadReported } from "./threads.js";
 
-export type ReportKind = { kind: "closed" } | { kind: "andon"; reason: string } | { kind: "stalled"; blocked: number[] };
+export type ReportKind = { kind: "closed" } | { kind: "andon"; reason: string };
 
-export const reportKey = (r: ReportKind) => (r.kind === "closed" ? "closed" : r.kind === "andon" ? `andon:${r.reason}` : `stalled:${r.blocked.join(",")}`);
+export const reportKey = (r: ReportKind) => (r.kind === "closed" ? "closed" : `andon:${r.reason}`);
+
+export function resolveLegacyStalledReportGates(db: Db): void {
+  db.transaction(() => {
+    for (const gate of listGates(db, null, "open")) {
+      if (gate.kind !== "report" || gate.unitId !== null || gate.defaultOption !== "seen" || gate.options.length !== 1 || gate.options[0] !== "seen") continue;
+      const prefix = `${gate.projectId} is stuck; report in thread `;
+      if (gate.question.startsWith(prefix) && /^[1-9]\d* \(message [1-9]\d*\)$/.test(gate.question.slice(prefix.length))) {
+        answerGate(db, gate.id, "seen");
+      }
+    }
+  })();
+}
 
 function blockedReason(db: Db, u: Unit): string {
   const row = db
@@ -25,9 +37,7 @@ export async function renderReport(ctx: { db: Db; boot: Bootstrap }, threadId: n
   const headline =
     r.kind === "closed"
       ? `**${project.id} is done.** ${latestDelta(db, projectId)?.summary ?? ""}`.trim()
-      : r.kind === "andon"
-        ? `**${project.id} has stopped (andon):** ${r.reason}`
-        : `**${project.id} is stuck:** ${r.blocked.map((s) => `U${s}`).join(", ")} blocked and the planner has nothing further to try.`;
+      : `**${project.id} has stopped (andon):** ${r.reason}`;
 
   const landed = work
     .filter((u) => u.state === "merged")
@@ -63,7 +73,7 @@ export async function postReport(ctx: { db: Db; boot: Bootstrap }, threadId: num
     const message = addMessage(db, { threadId, role: "system", body });
     const thread = getThread(db, threadId);
     setThreadReported(db, threadId, { ...thread.reported, [projectId]: reportKey(r) });
-    const verb = r.kind === "closed" ? "is done" : r.kind === "andon" ? "has stopped" : "is stuck";
+    const verb = r.kind === "closed" ? "is done" : "has stopped";
     addGate(db, {
       projectId,
       kind: "report",
