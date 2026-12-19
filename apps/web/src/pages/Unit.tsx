@@ -25,6 +25,7 @@ import { DropButton } from "../ui/DropButton";
 import { Link } from "../ui/Link";
 import { PageHead, usePinnedHeight } from "../ui/PageHead";
 import { RunningDot } from "../ui/Running";
+import { CollapsibleSection } from "../ui/CollapsibleSection";
 import { DisagreeButton, DisagreeForm as Disagreement } from "../ui/Disagree";
 import { DismissGate, NoteForm, useAction } from "../ui/rows";
 import { useLog } from "./Agent";
@@ -221,8 +222,11 @@ function Timeline({
   );
 }
 
-function AgentsTab({ story, order }: { story: UnitStory; order: TimeOrder }) {
-  if (!story.agents.length) return <div className="muted">No agent has worked on U{story.unit.seq} yet.</div>;
+function activeAttempt(attempt: UnitStory["agents"][number]) {
+  return attempt.outcome === "running" || attempt.outcome === "queued";
+}
+
+function AgentTable({ agents }: { agents: UnitStory["agents"] }) {
   return (
     <div className="hub-table-wrap">
       <table className="hub-table hub-cards">
@@ -239,8 +243,8 @@ function AgentsTab({ story, order }: { story: UnitStory; order: TimeOrder }) {
           </tr>
         </thead>
         <tbody>
-          {byTime(story.agents, (a) => a.startedAt, order).map((a) => (
-            <tr key={a.attemptId} className={a.counted || a.outcome === "running" ? undefined : "dim"}>
+          {agents.map((a) => (
+            <tr key={a.attemptId} className={a.counted || activeAttempt(a) ? undefined : "dim"}>
               <td data-label="Agent">
                 <Link className="agent-link" to={`/a/${a.attemptId}`}>
                   A{a.agentNo}
@@ -254,7 +258,7 @@ function AgentsTab({ story, order }: { story: UnitStory; order: TimeOrder }) {
               <td data-label="Outcome">
                 <span className={`chip story-${a.tone}`}>
                   {a.outcome === "running" && <RunningDot />}
-                  {a.counted || a.outcome === "running" ? a.outcome : `${a.outcome} · not counted`}
+                  {a.counted || activeAttempt(a) ? a.outcome : `${a.outcome} · not counted`}
                 </span>
                 {a.note && (
                   <div className="muted hub-small">
@@ -277,13 +281,27 @@ function AgentsTab({ story, order }: { story: UnitStory; order: TimeOrder }) {
             </tr>
           ))}
         </tbody>
-        <tfoot>
-          <tr>
-            <td colSpan={7}>Total</td>
-            <td className="num mono">${story.agents.reduce((n, a) => n + a.costUsd, 0).toFixed(2)}</td>
-          </tr>
-        </tfoot>
       </table>
+    </div>
+  );
+}
+
+function AgentsTab({ story, order }: { story: UnitStory; order: TimeOrder }) {
+  if (!story.agents.length) return <div className="muted">No agent has worked on U{story.unit.seq} yet.</div>;
+  const ordered = byTime(story.agents, (a) => a.startedAt, order);
+  const active = ordered.filter(activeAttempt);
+  const finished = ordered.filter((a) => !activeAttempt(a));
+  const storageKey = `unit-agents.${story.projectId}.${story.unit.seq}.finished`;
+  const total = story.agents.reduce((cost, a) => cost + a.costUsd, 0);
+  return (
+    <div>
+      {active.length > 0 && <AgentTable agents={active} />}
+      <CollapsibleSection key={storageKey} storageKey={storageKey} title="Finished" count={finished.length}>
+        <AgentTable agents={finished} />
+      </CollapsibleSection>
+      <p className="muted hub-small">
+        Total <span className="mono">${total.toFixed(2)}</span>
+      </p>
       <p className="muted hub-small">Dimmed rows did not count against the unit's tries.</p>
     </div>
   );

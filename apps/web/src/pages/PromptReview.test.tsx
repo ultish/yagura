@@ -179,11 +179,11 @@ describe("a project's prompt review", () => {
       root = createRoot(host);
       await showPage();
     };
-    const visibleText = () =>
-      [...host.querySelectorAll('[aria-label="Prompt review"] :not([hidden], [hidden] *)')]
-        .filter((el) => !el.children.length)
-        .map((el) => el.textContent)
-        .join(" ");
+    const visibleText = () => {
+      const panel = host.querySelector('[aria-label="Prompt review"]')!.cloneNode(true) as HTMLElement;
+      panel.querySelectorAll("[hidden]").forEach((el) => el.remove());
+      return panel.textContent;
+    };
     await showPage();
     expect(button("Resolved (2)")?.getAttribute("aria-expanded")).toBe("false");
     expect(visibleText()).toContain(suggestion.why);

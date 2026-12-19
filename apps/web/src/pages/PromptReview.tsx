@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, useApi } from "../api";
+import { CollapsibleSection } from "../ui/CollapsibleSection";
 import { Link } from "../ui/Link";
 import { useAction } from "../ui/rows";
 import { Diff } from "./PromptVersions";
@@ -151,6 +152,14 @@ function Result({ projectId, review, reload, onChange }: { projectId: string; re
   const action = useAction();
   const units = `${review.units.length} unit${review.units.length === 1 ? "" : "s"}`;
   const under = review.state === "queued" || review.state === "running";
+  const open = review.suggestions.filter((s) => s.state === "open");
+  const resolved = review.suggestions.filter((s) => s.state !== "open");
+  const storageKey = `prompt-review.${projectId}.${review.id}.resolved`;
+  const decided = () => {
+    reload();
+    onChange();
+  };
+  const card = (s: Suggestion) => <SuggestionCard key={s.id} projectId={projectId} s={s} decided={decided} />;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
       <div className="mono muted" style={{ fontSize: 12 }}>
@@ -180,17 +189,10 @@ function Result({ projectId, review, reload, onChange }: { projectId: string; re
       {review.error && <div className="s-bell">{review.error}</div>}
       {review.summary && <div style={{ fontSize: 14, overflowWrap: "anywhere" }}>{review.summary}</div>}
       {review.state === "done" && !review.suggestions.length && <div className="muted">No suggestions.</div>}
-      {review.suggestions.map((s) => (
-        <SuggestionCard
-          key={s.id}
-          projectId={projectId}
-          s={s}
-          decided={() => {
-            reload();
-            onChange();
-          }}
-        />
-      ))}
+      {open.map(card)}
+      <CollapsibleSection key={storageKey} storageKey={storageKey} title="Resolved" count={resolved.length}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>{resolved.map(card)}</div>
+      </CollapsibleSection>
       {review.findings.length > 0 && (
         <div>
           <h3 className="h2">Causes found</h3>
