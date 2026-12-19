@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -168,10 +169,12 @@ try {
     );
     const newGates = snapshot.gates.filter((g) => g.kind === "report" && g.id > leadGate);
     check(
-      `${label} creates no stalled report gates`,
+      `${label} creates no new report gates`,
       newGates.map((g) => g.question),
       [],
     );
+    const legacyGate = snapshot.gates.find((g) => g.id === legacy);
+    check(`${label} answers the legacy report gate`, [legacyGate?.state, legacyGate?.answer], ["answered", "seen"]);
     check(
       `${label} clears only the legacy gate from the bell`,
       snapshot.bell.map((item) => item.id),
@@ -201,24 +204,31 @@ try {
     if (label === "first-start") await stop();
   }
 
-  projectAction("andon", { reason: "Review the stop" });
+  check("ringing andon sets the project reason", projectAction("andon", { reason: "Review the stop" }).andonReason, "Review the stop");
   const stopHeadline = "**report-proof has stopped (andon):** Review the stop";
   const stopMessage = await waitFor("the andon report", () => view(threads[1]).messages.find((m) => m.body.startsWith(stopHeadline)));
   const stopQuestion = `${projectId} has stopped; report in thread ${threads[1]} (message ${stopMessage.id})`;
   const stopGate = bellGates().find((g) => g.question === stopQuestion);
   capture("andon-open", { message: stopMessage, gate: stopGate });
   check("andon opens a seen report gate", [stopMessage.role, stopGate?.kind, stopGate?.options], ["system", "report", ["seen"]]);
-  projectAction("andon", { reason: null });
+  check("clearing andon removes the project reason", projectAction("andon", { reason: null }).andonReason, null);
   const cleared = capture("andon-cleared", { bell: request("/bell"), gates: request("/gates"), messages: view(threads[1]).messages });
+  const stopGateIds = [priorStop, stopGate?.id];
   check(
-    "clearing the andon answers its gate",
-    cleared.gates.filter((g) => g.id === stopGate?.id).map((g) => [g.state, g.answer]),
-    [["answered", "seen"]],
+    "clearing the andon answers the seeded and new stop gates",
+    stopGateIds.map((id) => {
+      const gate = cleared.gates.find((g) => g.id === id);
+      return [gate?.state, gate?.answer];
+    }),
+    [
+      ["answered", "seen"],
+      ["answered", "seen"],
+    ],
   );
   check(
-    "clearing the andon removes its gate from the bell",
-    cleared.bell.some((item) => item.gate?.id === stopGate?.id),
-    false,
+    "clearing the andon removes both stop gates from the bell",
+    cleared.bell.filter((item) => item.kind === "gate" && stopGateIds.includes(item.gate.id)).map((item) => item.id),
+    [],
   );
   check("the andon report stays readable", cleared.messages.find((m) => m.id === stopMessage.id)?.body, stopMessage.body);
 
