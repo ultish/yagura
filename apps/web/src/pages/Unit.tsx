@@ -230,6 +230,7 @@ function AgentsTab({ story, order }: { story: UnitStory; order: TimeOrder }) {
           <tr>
             <th>Agent</th>
             <th>Role</th>
+            <th>Harness</th>
             <th>Outcome</th>
             <th>Started</th>
             <th>Took</th>
@@ -247,6 +248,9 @@ function AgentsTab({ story, order }: { story: UnitStory; order: TimeOrder }) {
                 {a.shared && <div className="muted hub-small">also planned other units</div>}
               </td>
               <td data-label="Role">{a.role}</td>
+              <td className="mono" data-label="Harness">
+                {a.harnesses?.join(" → ") ?? "—"}
+              </td>
               <td data-label="Outcome">
                 <span className={`chip story-${a.tone}`}>
                   {a.outcome === "running" && <RunningDot />}
@@ -275,7 +279,7 @@ function AgentsTab({ story, order }: { story: UnitStory; order: TimeOrder }) {
         </tbody>
         <tfoot>
           <tr>
-            <td colSpan={6}>Total</td>
+            <td colSpan={7}>Total</td>
             <td className="num mono">${story.agents.reduce((n, a) => n + a.costUsd, 0).toFixed(2)}</td>
           </tr>
         </tfoot>

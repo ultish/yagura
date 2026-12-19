@@ -101,6 +101,7 @@ export interface StoryAgent {
   unitSeq: number;
   n: number;
   agentNo: number;
+  harnesses?: string[];
   model: string | null;
   startedAt: IsoTime | null;
   endedAt: IsoTime | null;
@@ -688,12 +689,22 @@ function agentsOf(db: Db, unit: Unit, attempts: Attempt[], planner: { unit: Unit
           : a.failureMode
             ? `failed: ${a.failureMode}`
             : null;
+    const switches = db.prepare("SELECT data_json FROM events WHERE attempt_id = ? AND type = 'attempt.harness_switched' ORDER BY id").all(a.id) as {
+      data_json: string;
+    }[];
+    const harnesses = switches.length
+      ? [
+          String((JSON.parse(switches[0]!.data_json) as { from?: string }).from ?? a.harness),
+          ...switches.map((x) => String((JSON.parse(x.data_json) as { to?: string }).to ?? a.harness)),
+        ]
+      : [a.harness];
     rows.push({
       attemptId: a.id,
       role: roleName(a),
       unitSeq: u.seq,
       n: a.n,
       agentNo: a.agentNo,
+      harnesses,
       model: a.model,
       startedAt: a.startedAt,
       endedAt: a.endedAt,

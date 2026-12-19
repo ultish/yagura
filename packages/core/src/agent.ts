@@ -8,7 +8,7 @@ import { stopProcessGroup } from "./cleanup.js";
 import { resolveSetting, type Bootstrap } from "./config.js";
 import type { Attempt, HarnessEvent, ProjectId, Role, Unit } from "./domain.js";
 import type { HarnessAdapter, HarnessRun } from "./harness/adapter.js";
-import { harnessHasRoom, type HarnessPolicy } from "./harness/policy.js";
+import { harnessHasRoom, modelForHarness, type HarnessPolicy } from "./harness/policy.js";
 import { activeHold, contextLimit, holdHarness, limitUntil } from "./limits.js";
 import { missingSkills, REQUIRED_SKILLS } from "./skills.js";
 import { steerChannel, type SteerChannel } from "./steer.js";
@@ -72,6 +72,7 @@ export interface SessionRecorder {
   limited?(until: string | null): void;
   stopRequested?(): boolean;
   switched?(harness: string, model: string | null): void;
+  sandboxProfile?(harness: string, profile: "restricted" | "loopback" | "full-access"): void;
   hasResult?(): boolean;
 }
 
@@ -98,7 +99,9 @@ export function attemptRecorder(
       YAGURA_UNIT: `U${s.unit.seq}`,
       YAGURA_ROLE: s.role,
     },
-    switched: (harness, model) =>
+    switched: (harness, model) => {
+      const previous = getAttempt(db, s.attempt.id).harness;
+      if (previous !== harness) recordEvent(db, "attempt.harness_switched", refs, { from: previous, to: harness, model });
       updateAttempt(db, s.attempt.id, {
         harness,
         model,
@@ -108,7 +111,11 @@ export function attemptRecorder(
         pluginVersions: {},
         contextPeak: 0,
         limitedUntil: null,
-      }),
+      });
+    },
+    sandboxProfile: (harness, profile) => {
+      recordEvent(db, "attempt.codex_sandbox_profile", refs, { harness, profile });
+    },
     hasResult: () => missingRecords(db, s.attempt.id, s.role).length === 0,
     started: (pid) => {
       updateAttempt(db, s.attempt.id, { pid, role: s.role });
@@ -139,6 +146,8 @@ type SessionSpec = {
   recorder: SessionRecorder;
   adapter: HarnessAdapter;
   policy?: HarnessPolicy;
+  modelKind?: "model" | "expert_model";
+  legacyModel?: string | null;
   freshPrompt?: () => string;
   projectSkills?: readonly string[];
   run: HarnessRun;
@@ -170,18 +179,27 @@ export async function runAgentSession(ctx: RunContext, s: SessionSpec): Promise<
   }
   let sourceRun = s.run;
   const configuredRun = (next: HarnessAdapter): HarnessRun => {
-    if (!s.policy) return sourceRun;
-    const { context, modelHarness } = s.policy;
+    const context = s.policy?.context ?? {};
+    const modelHarness = s.policy?.modelHarness ?? s.adapter.id;
+    const role = s.recorder.env.YAGURA_ROLE ?? sourceRun.role ?? "";
     return {
       ...sourceRun,
-      model: next.id === modelHarness ? s.run.model : null,
+      cwd: s.cwd,
+      role,
+      sandboxProfile: next.id === "codex" ? resolveSetting(ctx.db, "harness.codex.sandbox_profile", context).value : undefined,
+      model: modelForHarness(ctx.db, role, next.id, context, s.legacyModel !== undefined ? s.legacyModel : s.run.model, modelHarness, s.modelKind),
       bin:
         next.id === "claude"
           ? resolveSetting(ctx.db, "harness.claude.bin", context).value
           : next.id === "codex"
             ? resolveSetting(ctx.db, "harness.codex.bin", context).value
             : null,
-      extraArgs: next.id === "claude" ? resolveSetting(ctx.db, "harness.claude.extra_args", context).value : [],
+      extraArgs:
+        next.id === "claude"
+          ? resolveSetting(ctx.db, "harness.claude.extra_args", context).value
+          : next.id === "codex"
+            ? resolveSetting(ctx.db, "harness.codex.extra_args", context).value
+            : [],
       home: ctx.boot.home,
       requiredSkills: [...(REQUIRED_SKILLS[s.recorder.env.YAGURA_ROLE as keyof typeof REQUIRED_SKILLS] ?? []), ...(s.projectSkills ?? [])],
     };
@@ -285,6 +303,7 @@ async function runOnce(
     ...s.recorder.env,
     ...(bin ? { YAGURA_CLI: join(bin, "yagura"), PATH: `${bin}:${process.env.PATH ?? ""}` } : {}),
   };
+  if (s.adapter.id === "codex") s.recorder.sandboxProfile?.(s.adapter.id, run.sandboxProfile ?? "restricted");
   const {
     argv,
     stdin,

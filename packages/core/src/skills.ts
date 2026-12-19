@@ -29,7 +29,7 @@ export function installedSkills(boot: Bootstrap, claude = claudeConfigDir()): Se
   return names;
 }
 
-export function codexSkillFiles(refs: readonly string[], yaguraDirs: readonly string[], claude = claudeConfigDir()) {
+export function codexSkillFiles(refs: readonly string[], yaguraDirs: readonly string[], claude = claudeConfigDir(), projectCwd?: string) {
   if (!refs.length) return [];
   const plugins = installedClaudePlugins(claude);
   return refs.flatMap((ref) => {
@@ -37,6 +37,7 @@ export function codexSkillFiles(refs: readonly string[], yaguraDirs: readonly st
     if (!name || !/^[\w-]+$/.test(name)) return [];
     const roots = [
       ...(plugin === "yagura" ? yaguraDirs : []),
+      ...(projectCwd ? [join(projectCwd, ".agents"), join(projectCwd, ".claude")] : []),
       process.env.CODEX_HOME ?? join(homedir(), ".codex"),
       join(homedir(), ".agents"),
       ...plugins.filter((p) => p.name === plugin || !ref.includes(":")).map((p) => p.path),

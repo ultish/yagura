@@ -1,4 +1,4 @@
-import { harnessPolicy, preferredHarness } from "./harness/policy.js";
+import { harnessPolicy, modelForHarness, preferredHarness } from "./harness/policy.js";
 import { isGuideCreate } from "./guide.js";
 import { isUpkeep } from "./upkeep.js";
 import { markNewPages, readVerifyGuides, verifySection } from "./verify-guide.js";
@@ -22,7 +22,7 @@ import { forgeFor, getMergeRequest, saveMergeRequest } from "./forge.js";
 import { addDetachedWorktree, discardLeftovers, ensureMirror, git, headSha, remoteBranch, resolveRef } from "./git.js";
 import { layout } from "./paths.js";
 import { describeRecords } from "./records.js";
-import { escalatedAt, judgeRejections, workerModel } from "./escalation.js";
+import { judgeRejections, workerModel } from "./escalation.js";
 import { installRelay, PUSH_BRANCH_VAR } from "./relay.js";
 import { chooseResume, renderResumePrompt, roundText, type WorkerRound } from "./resume.js";
 import { failurePolicy } from "./schedule.js";
@@ -124,11 +124,14 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
   const round = currentRound(db, unitId);
   const models = { model: setting("role.worker.model"), expert: setting("role.worker.expert_model"), after: setting("worker.expert_after_rejections") };
   const rejections = judgeRejections(db, unit.id);
-  const workerModelNow = workerModel(rejections, models);
+  const expertConfigured = models.expert !== null || setting("role.worker.expert_model.claude") !== null || setting("role.worker.expert_model.codex") !== null;
+  const expertNow = expertConfigured && rejections >= models.after;
+  const legacyWorkerModel = workerModel(rejections, models);
+  const workerModelNow = modelForHarness(db, "worker", harnessId, sctx, legacyWorkerModel, policy.modelHarness, expertNow ? "expert_model" : "model");
   const lastWorker = listAttempts(db, unit.id)
     .filter((a) => a.role === "worker")
     .at(-1);
-  const escalating = escalatedAt(rejections, models) && !!lastWorker && !escalatedAt(judgeRejections(db, unit.id, lastWorker.n), models);
+  const escalating = expertNow && !!lastWorker && judgeRejections(db, unit.id, lastWorker.n) < models.after;
   const choice =
     round.kind === "changes" || round.kind === "conflict" || round.kind === "lead"
       ? chooseResume(listAttempts(db, unit.id), {
@@ -235,6 +238,8 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
       }),
       adapter: reminder ? ctx.adapters[getAttempt(db, attempt.id).harness]! : adapter,
       policy,
+      modelKind: expertNow ? "expert_model" : "model",
+      legacyModel: legacyWorkerModel,
       projectSkills,
       freshPrompt: () => (from ? renderBrief({ ...brief, standing: briefStanding(db, project.id, "worker", attempt.id) }) : briefText),
       run: {
