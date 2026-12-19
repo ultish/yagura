@@ -13,7 +13,7 @@ Use pnpm 11 and Node 22.16 or newer. Run `pnpm install --frozen-lockfile` and
 
 ```sh
 proof_home=$(mktemp -d)
-YAGURA_HOME="$proof_home" YAGURA_BIND=127.0.0.1 YAGURA_PORT="$proof_port" node apps/cli/dist/main.js daemon &
+env -u YAGURA_ROLE YAGURA_HOME="$proof_home" YAGURA_BIND=127.0.0.1 YAGURA_PORT="$proof_port" node apps/cli/dist/main.js daemon &
 proof_pid=$!
 curl -fsS "http://127.0.0.1:$proof_port/api/health"
 ```

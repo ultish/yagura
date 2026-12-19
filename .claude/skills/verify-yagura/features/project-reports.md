@@ -11,7 +11,7 @@
 Open **Projects** and select a project to see its units and linked conversations.
 Open a linked conversation to read its reports. Open the bell to see its pending
 report gates. Use the project's andon control to stop or resume the project.
-Use the project menu to close it.
+Select **Close project** to close it.
 
 ## Driving it with curl
 
@@ -31,7 +31,7 @@ JSON responses with these values.
   stuck and U2 dropped. Three fresh linked conversations each have zero
   messages. The history conversation has the original system message and
   the unanswered developer question. The gate list contains zero new stuck
-  reports, and the bell contains only the seeded completion, andon, unit,
+  reports, and the bell contains only the seeded completion, andon, manual report, unit,
   and lead gates alongside the blocked-unit notification.
 - `andon-open.json` shows a system report beginning
   `**report-proof has stopped (andon):** Review the stop` and a bell

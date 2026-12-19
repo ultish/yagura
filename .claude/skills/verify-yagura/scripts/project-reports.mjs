@@ -57,8 +57,17 @@ assert.notEqual(port, 7300);
 
 const home = mkdtempSync(join(tmpdir(), "yagura-project-reports-"));
 const env = { ...process.env, YAGURA_HOME: home, YAGURA_BIND: "127.0.0.1", YAGURA_PORT: String(port), YAGURA_SKILLS_DIR: join(home, "skills") };
-delete env.YAGURA_HTTPS_CERT;
-delete env.YAGURA_HTTPS_KEY;
+for (const key of [
+  "YAGURA_ROLE",
+  "YAGURA_ATTEMPT",
+  "YAGURA_EVIDENCE_TOKEN",
+  "YAGURA_DOCTOR_RUN",
+  "YAGURA_DOCTOR_TOKEN",
+  "YAGURA_HTTPS_CERT",
+  "YAGURA_HTTPS_KEY",
+]) {
+  delete env[key];
+}
 let daemon;
 let exited;
 
@@ -129,10 +138,11 @@ try {
   const legacy = addGate(db, { ...seen, question: legacyQuestion });
   const completion = addGate(db, { ...seen, question: `${projectId} is done; report in thread ${history} (message 100)` });
   const priorStop = addGate(db, { ...seen, question: `${projectId} has stopped; report in thread ${history} (message 101)` });
+  const otherReport = addGate(db, { ...seen, question: `${legacyQuestion} (manual follow-up)` });
   const unitGate = addGate(db, { ...seen, unitId: stuck.id, question: legacyQuestion });
   const leadGate = addGate(db, { projectId, unitId: stuck.id, kind: "lead", question: "Which requirement should change?", options: ["Scope"] });
   const question = addQuestion(db, { threadId: history, text: "Which requirement matters most?", sourceMessageId: null });
-  const retained = [completion, priorStop, unitGate, leadGate];
+  const retained = [completion, priorStop, otherReport, unitGate, leadGate];
 
   const engine = new Engine({ db, boot, adapters: {}, cli: [] }, { projectId, tickMs: 10 });
   for (let tick = 0; tick < 3; tick++) await engine.tick();
@@ -153,8 +163,8 @@ try {
     const [historic, ...fresh] = snapshot.conversations;
     check(
       `${label} appends no messages to three linked conversations`,
-      fresh.map((t) => t.messages.map((m) => m.body)),
-      [[], [], []],
+      fresh.map((t) => t.messages.length),
+      [0, 0, 0],
     );
     const newGates = snapshot.gates.filter((g) => g.kind === "report" && g.id > leadGate);
     check(
@@ -179,8 +189,14 @@ try {
     );
     check(
       `${label} project page data shows stuck work`,
-      [snapshot.project.project.state, snapshot.project.units.map((u) => u.state)],
-      ["active", ["stuck", "dropped"]],
+      [snapshot.project.project.state, snapshot.project.units.map((u) => [u.state, u.blockedReason])],
+      [
+        "active",
+        [
+          ["stuck", "fixture blocker"],
+          ["dropped", null],
+        ],
+      ],
     );
     if (label === "first-start") await stop();
   }
