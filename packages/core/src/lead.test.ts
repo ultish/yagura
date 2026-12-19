@@ -3,7 +3,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { spawn } from "node:child_process";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "./agent.js";
 import { setSetting, type Bootstrap } from "./config.js";
 import { recordDisagreement } from "./disagreements.js";
@@ -14,7 +15,7 @@ import { commitAll, git } from "./git.js";
 import type { HarnessAdapter } from "./harness/adapter.js";
 import { parseClaudeLine } from "./harness/claude.js";
 import { askLead, pendingWake, runLeadRound, type LeadTrigger } from "./lead.js";
-import { addDeveloperNote, notesForBrief, unreadNotes } from "./notes.js";
+import { addDeveloperNote, notesForBrief, tellLead, unreadNotes } from "./notes.js";
 import { layout } from "./paths.js";
 import { getRecord } from "./records.js";
 import { unitStory } from "./story.js";
@@ -24,6 +25,7 @@ import {
   addUnit,
   answerGate,
   createAttempt,
+  getAttempt,
   getUnit,
   lastTransition,
   listAttempts,
@@ -310,6 +312,111 @@ describe("the unit lead", () => {
     expect(wake).toEqual({ trigger: "developer", detail: "this is no longer needed" });
     await runLeadRound(ctx, id, wake);
     expect(getUnit(db, id).state).toBe("dropped");
+  });
+
+  describe("while a worker or judge runs", () => {
+    const spawned: ReturnType<typeof spawn>[] = [];
+    afterEach(() => {
+      for (const c of spawned.splice(0))
+        if (c.pid)
+          try {
+            process.kill(-c.pid, "SIGKILL");
+          } catch {}
+      delete process.env.FAKE_DELAY_MS;
+    });
+    // A building unit with a worker attempt whose process really runs.
+    function building(): { id: UnitId; worker: number; pid: number } {
+      const id = unit();
+      transitionUnit(db, id, "building");
+      const child = spawn("sleep", ["60"], { detached: true, stdio: "ignore" });
+      spawned.push(child);
+      const worker = createAttempt(db, id, "claude", null);
+      db.prepare("UPDATE attempts SET role = 'worker', state = 'running', pid = ?, started_at = ? WHERE id = ?").run(
+        child.pid,
+        new Date().toISOString(),
+        worker.id,
+      );
+      return { id, worker: worker.id as number, pid: child.pid! };
+    }
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    it("wakes the lead for a message to a building unit, and tells it a worker is running", async () => {
+      process.env.FAKE_LEAD = "reply";
+      const { id } = building();
+      expect(askLead(db, getUnit(db, id), "look at this now")).toBeNull();
+      const wake = pendingWake(db, getUnit(db, id))!;
+      expect(wake).toEqual({ trigger: "message", detail: "look at this now" });
+      await runLeadRound(ctx, id, wake);
+      const lead = leadsOf(id).at(-1)!;
+      const brief = readFileSync(layout(ctx.boot).brief(project, getUnit(db, id).seq, lead.n), "utf8");
+      expect(brief).toMatch(/A worker \(A\d+\) is running on this unit right now/);
+      expect(lead.state).toBe("handed_off");
+    });
+
+    it("does not tell the lead a worker runs when none does", async () => {
+      process.env.FAKE_LEAD = "reply";
+      const id = stuck(["building"], { reason: "stuck", trigger: "worker-stuck" });
+      askLead(db, getUnit(db, id), "look");
+      await runLeadRound(ctx, id, pendingWake(db, getUnit(db, id))!);
+      const brief = readFileSync(layout(ctx.boot).brief(project, getUnit(db, id).seq, leadsOf(id).at(-1)!.n), "utf8");
+      expect(brief).not.toContain("is running on this unit right now");
+    });
+
+    it("stops the running worker when the lead drops the unit", async () => {
+      process.env.FAKE_LEAD = "drop";
+      const { id, worker, pid } = building();
+      expect(alive(pid)).toBe(true);
+      tellLead(db, getUnit(db, id), "we no longer need this");
+      await runLeadRound(ctx, id, pendingWake(db, getUnit(db, id))!);
+      expect(getUnit(db, id).state).toBe("dropped");
+      expect(getAttempt(db, worker as never).stopNote).not.toBeNull();
+      await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 5000 });
+    });
+
+    it("stops the running worker when the lead proposes to narrow the unit", async () => {
+      process.env.FAKE_LEAD = "rescope";
+      const { id, pid } = building();
+      db.prepare("UPDATE units SET acceptance_json = ? WHERE id = ?").run(JSON.stringify(["1.005 rounds to 1.01", "2.675 rounds to 2.68"]), id);
+      tellLead(db, getUnit(db, id), "narrow it", true);
+      await runLeadRound(ctx, id, pendingWake(db, getUnit(db, id))!);
+      await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 5000 });
+    });
+
+    it("starts the lead beside a running worker in a project with a single slot", async () => {
+      process.env.FAKE_LEAD = "reply";
+      process.env.FAKE_DELAY_MS = "1500";
+      setSetting(db, "project", project, "project.max_in_flight", 1);
+      setSetting(db, "global", "", "max_parallel_agents", 2);
+      const id = unit();
+      setProjectState(db, project, "active");
+      const engine = new Engine(ctx, { projectId: project, tickMs: 20 });
+      const workerRunning = () => listAttempts(db, id).some((a) => a.role === "worker" && a.state === "running");
+      await vi.waitFor(
+        async () => {
+          await engine.tick();
+          expect(workerRunning()).toBe(true);
+        },
+        { timeout: 15_000, interval: 50 },
+      );
+      tellLead(db, getUnit(db, id), "a word for the lead");
+      await vi.waitFor(
+        async () => {
+          await engine.tick();
+          expect(leadsOf(id).length).toBe(1);
+        },
+        { timeout: 15_000, interval: 50 },
+      );
+      expect(workerRunning()).toBe(true);
+      expect(leadsOf(id)[0]!.state).toBe("running");
+      while (engine.busy) await new Promise((r) => setTimeout(r, 20));
+    }, 60_000);
   });
 
   it("does not repeat the comments an older yagura's lead was already woken for", () => {

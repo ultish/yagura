@@ -39,8 +39,8 @@ const HARNESS = "The harness for this role when there is no explicit project age
 export const SETTING_DOCS: Record<SettingKey, SettingDoc> = {
   "harness.order": {
     group: "Agents and models",
-    title: "Project agent harness order",
-    help: "Project agents prefer the first available harness and use the next when it reaches a limit. The project list replaces the global list.",
+    title: "Agent harness order",
+    help: "Agents prefer the first available harness and use the next when it reaches a limit. Set a global default here, then override it per project when needed.",
     example: "claude, codex",
   },
   "harness.codex.bin": {

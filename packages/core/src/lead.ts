@@ -5,7 +5,7 @@ import { environmentSection } from "./actions.js";
 import { mkdirSync } from "node:fs";
 import { attemptRecorder, runAgentSession, write, type RunContext } from "./agent.js";
 import { resolveSetting } from "./config.js";
-import { closeDroppedRequest, isDropped } from "./drop.js";
+import { closeDroppedRequest, endRunningAgents, isDropped } from "./drop.js";
 import { HOLD_STOP_NOTE, isHeld } from "./hold.js";
 import { LEAD_ACTIONS, type Attempt, type Unit, type UnitId } from "./domain.js";
 import { listEvidenceRuns } from "./evidence.js";
@@ -163,10 +163,9 @@ function wakeReason(db: Db, unit: Unit, since: string, notesAfter = ""): LeadWak
   );
   const unread = unit.state === "ready" ? unreadNotes(db, unit) : [];
   const newNotes = unread.filter((n) => n.createdAt > notesAfter);
-  // A message reaches the lead in any state once no agent is working on the unit; the lead tells the worker or judge what matters.
-  const idle = !listAttempts(db, unit.id).some((a) => a.state === "running" || a.state === "queued");
+  // A message reaches the lead in any state, even while a worker or judge runs; the lead tells it what matters or ends it.
   const atRest = unit.state === "stuck" || unit.state === "ready";
-  const wakes = atRest || ((unit.state === "building" || unit.state === "judging" || unit.state === "waiting") && idle);
+  const wakes = atRest || unit.state === "building" || unit.state === "judging" || unit.state === "waiting";
   if ((notes.length || answers.length || newNotes.length) && wakes) {
     const late = unread
       .filter((n) => !notes.includes(n.body))
@@ -228,7 +227,7 @@ export function recordNewComments(db: Db, unit: Unit, threads: PrThread[]): numb
 
 // The developer asks a unit's lead to look now, with a note it reads first; the reason it cannot, or null once asked.
 export function askLead(db: Db, unit: Unit, note: string): string | null {
-  if (unit.state !== "stuck" && unit.state !== "ready") return `U${unit.seq} is ${unit.state}; the unit lead looks at a stuck or ready unit`;
+  if (unit.state === "merged" || unit.state === "dropped") return `U${unit.seq} is ${unit.state}; its unit lead has nothing left to decide`;
   const last = leadAttempts(db, unit.id).at(-1);
   if (last && (last.state === "running" || last.state === "queued")) return `U${unit.seq}'s unit lead is already deciding`;
   recordEvent(db, "lead.wake", { projectId: unit.projectId, unitId: unit.id }, { note });
@@ -262,6 +261,7 @@ function renderLeadBrief(db: Db, unit: Unit, wake: LeadWake, checkout: string | 
   const project = getProject(db, unit.projectId);
   const attempts = listAttempts(db, unit.id);
   const mr = getMergeRequest(db, unit.id);
+  const running = attempts.filter((a) => a.state === "running" && (a.role === "worker" || a.role === "judge"));
   const record = attempts.flatMap((a) => {
     const said = describeRecords(db, a.id);
     const runs = listEvidenceRuns(db, a.id).map(
@@ -277,7 +277,7 @@ You own this unit from start to merge, and you were woken because it needs a dec
 ${LEAD_TRIGGERS[wake.trigger]}
 
 ${wake.detail}
-
+${running.length ? `\nA ${running.map((a) => `${a.role} (A${a.agentNo})`).join(" and ")} is running on this unit right now. Telling it something reaches it only in its next round; dropping or narrowing the unit stops it, and yagura does that when it applies your decision.\n` : ""}
 ## THE UNIT
 - goal: ${unit.goal}
 - acceptance:
@@ -428,6 +428,9 @@ export async function applyDecision(ctx: RunContext, unit: Unit, attempt: Attemp
   if (isDropped(db, unit.id)) return;
   recordEvent(db, "lead.decided", refs, { action: d.action, reason: d.reason, trigger: wake.trigger });
   cancelOpenGates(db, unit.id, ["lead"], "the unit lead decided again");
+  const running = listAttempts(db, unit.id).some((a) => a.state === "running" && (a.role === "worker" || a.role === "judge"));
+  // The lead may only drop or narrow a unit with a worker or judge running (the record refuses the rest), and yagura ends that agent with the decision.
+  if (running && d.action === "rescope") endRunningAgents(db, unit.id, null);
   switch (d.action) {
     case "resume":
       return transitionUnit(db, unit.id, "building", { round: { kind: "lead", note: d.note! } satisfies WorkerRound, by: "lead" });
@@ -452,6 +455,7 @@ export async function applyDecision(ctx: RunContext, unit: Unit, attempt: Attemp
       return;
     case "drop":
       transitionUnit(db, unit.id, "dropped", { reason: `${LEAD_ACTION_TEXT.drop}: ${d.reason}`, by: "lead" });
+      endRunningAgents(db, unit.id, null);
       return closeDroppedRequest(db, unit.id);
   }
 }

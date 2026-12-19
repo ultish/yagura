@@ -828,8 +828,23 @@ export function projectCost(db: Db, projectId: ProjectId): number {
 }
 
 export function setAndon(db: Db, projectId: ProjectId, reason: string | null): void {
-  db.prepare("UPDATE projects SET andon_reason = ? WHERE id = ?").run(reason, projectId);
-  recordEvent(db, reason ? "project.andon" : "project.andon_cleared", { projectId }, { reason });
+  db.transaction(() => {
+    db.prepare("UPDATE projects SET andon_reason = ? WHERE id = ?").run(reason, projectId);
+    recordEvent(db, reason ? "project.andon" : "project.andon_cleared", { projectId }, { reason });
+    if (!reason) resolveStopReports(db, projectId);
+  })();
+}
+
+function resolveStopReports(db: Db, projectId: ProjectId): void {
+  const open = db
+    .prepare(
+      "SELECT id, kind, unit_id FROM gates WHERE project_id = ? AND kind = 'report' AND state = 'open' AND question LIKE '% has stopped; report in thread %'",
+    )
+    .all(projectId) as { id: number; kind: string; unit_id: UnitId | null }[];
+  for (const g of open) {
+    db.prepare("UPDATE gates SET state = 'answered', answer = 'seen', resolved_at = ? WHERE id = ?").run(now(), g.id);
+    recordEvent(db, "gate.answered", { projectId, unitId: g.unit_id }, { gate: g.id, kind: g.kind, answer: "seen", by: "andon cleared" });
+  }
 }
 
 const PROJECT_NAME_MAX = 100;

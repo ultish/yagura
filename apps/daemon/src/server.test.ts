@@ -150,12 +150,16 @@ describe("daemon API", () => {
 
   it("wakes a stuck unit's lead with the developer's note, says why when it cannot, and retries a stuck unit", async () => {
     const url = `/api/projects/${project}/units/1/wake`;
+    db.prepare("UPDATE units SET state = 'dropped' WHERE seq = 1").run();
     const refused = await post(url, { note: "look" });
     expect(refused.status).toBe(409);
-    expect(((await refused.json()) as { error: string }).error).toBe("U1 is building; the unit lead looks at a stuck or ready unit");
-    db.prepare("UPDATE units SET state = 'stuck' WHERE seq = 1").run();
+    expect(((await refused.json()) as { error: string }).error).toBe("U1 is dropped; its unit lead has nothing left to decide");
+    db.prepare("UPDATE units SET state = 'building' WHERE seq = 1").run();
     expect((await post(url, { note: "I want emojis" })).status).toBe(200);
     expect(db.prepare("SELECT json_extract(data_json, '$.note') AS note FROM events WHERE type = 'lead.wake'").all()).toEqual([{ note: "I want emojis" }]);
+    db.prepare("DELETE FROM events WHERE type = 'lead.wake'").run();
+    db.prepare("UPDATE units SET state = 'stuck' WHERE seq = 1").run();
+    expect((await post(url, { note: "I want emojis" })).status).toBe(200);
     const lead = createAttempt(db, 1 as never, "claude", null);
     updateAttempt(db, lead.id, { state: "running", role: "lead" });
     const twice = await post(url, {});
