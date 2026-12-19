@@ -230,7 +230,7 @@ it("keeps active attempts visible on the unit Agents tab and remembers finished 
     const seq = Number(/units\/(\d+)\/story/.exec(path)?.[1]);
     return Response.json({
       projectId: "live",
-      unit: { ...unit(seq, "building"), acceptance: [], context: [] },
+      unit: { ...unit(seq, "building"), goal: "Build the unit", acceptance: [], context: [] },
       now: { headline: "Building", detail: [] },
       agents: seq === 3 ? attempts.slice(2) : attempts,
       entries: [],
