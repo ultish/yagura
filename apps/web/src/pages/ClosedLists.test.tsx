@@ -2,6 +2,7 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Agents } from "./Agents";
 import { Gates } from "./Gates";
 import { Home } from "./Home";
 import { Project } from "./Project";
@@ -72,6 +73,21 @@ beforeEach(() => {
     json: async () => {
       if (path === "/api/projects") return projects;
       if (path === "/api/projects/live") return detail;
+      if (path === "/api/agents?recent=50") {
+        const attempt = (id: number, state: string) => ({
+          id,
+          state,
+          agentNo: id,
+          missingSkills: [],
+          costUsd: 0,
+          unit: { id, seq: id, type: "work", title: `Unit ${id}`, projectId: "live" },
+        });
+        return {
+          attempts: [attempt(3, "queued"), attempt(2, "running"), attempt(1, "handed_off")],
+          watchman: [],
+          caps: { running: 1, maxParallelAgents: 2 },
+        };
+      }
       if (path === "/api/agents?recent=0") return { attempts: [], caps: { running: 0, maxParallelAgents: 2 } };
       if (path === "/api/inbox") {
         return {
@@ -144,4 +160,15 @@ it("keeps recently resolved gates in a counted disclosure", async () => {
   expect(link("/p/live/u/4")).toBeNull();
   await toggle("Resolved recently (1)");
   expect(link("/p/live/u/4")).not.toBeNull();
+});
+
+it("shows queued and running attempts while Recent counts only finished attempts", async () => {
+  await mount(<Agents />);
+  expect(link("/a/3")?.closest("tr")?.textContent).toContain("Queued");
+  expect(link("/a/2")).not.toBeNull();
+  expect(link("/a/1")).toBeNull();
+  expect(heading("Recent (1)")?.getAttribute("aria-expanded")).toBe("false");
+  await toggle("Recent (1)");
+  expect(link("/a/1")).not.toBeNull();
+  expect(host.querySelectorAll('a[href="/a/3"]')).toHaveLength(1);
 });
