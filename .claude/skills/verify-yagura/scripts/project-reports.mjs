@@ -24,6 +24,7 @@ const {
   loadBootstrap,
   openStore,
   recordEvent,
+  setAndon,
   setThreadReported,
   transitionUnit,
 } = await import(pathToFileURL(resolve("packages/core/dist/index.js")));
@@ -119,7 +120,7 @@ try {
   execFileSync("git", ["init", "--quiet", "--bare", "-b", "main", origin]);
   addRepo(db, { id: "local", url: origin, defaultBranch: "main" });
   addProject(db, { id: projectId, name: "Report proof", goal: "Verify reports", predicate: "Reports are scoped", repos: ["local"] });
-  addProject(db, { id: otherProject, name: "Other proof", goal: "Verify isolation", predicate: "Reports are scoped", repos: [] });
+  addProject(db, { id: otherProject, name: "Other proof", goal: "Verify isolation", predicate: "Reports are scoped", repos: ["local"] });
   const unit = (goal) => addUnit(db, { projectId, type: "work", repoId: "local", goal, acceptance: [], timeboxSeconds: 60, maxAttempts: 1 });
   const stuck = unit("Blocked work");
   transitionUnit(db, stuck.id, "building");
@@ -134,10 +135,13 @@ try {
     return id;
   });
   const history = threads[0];
-  linkThreadProject(db, threads[1], otherProject);
+  linkThreadProject(db, history, otherProject);
+  setAndon(db, otherProject, reason);
   const legacyBody = "**report-proof is stuck:** U1 blocked and the planner has nothing further to try.";
   const { id: message } = addMessage(db, { threadId: history, role: "system", body: legacyBody });
-  setThreadReported(db, history, { [projectId]: "stalled:1" });
+  const otherBody = `**${otherProject} has stopped (andon):** ${reason}`;
+  const { id: otherMessage } = addMessage(db, { threadId: history, role: "system", body: otherBody });
+  setThreadReported(db, history, { [projectId]: "stalled:1", [otherProject]: `andon:${reason}` });
   const legacyQuestion = `${projectId} is stuck; report in thread ${history} (message ${message})`;
   const seen = { projectId, kind: "report", options: ["seen"], defaultOption: "seen" };
   const legacy = addGate(db, { ...seen, question: legacyQuestion });
@@ -147,7 +151,12 @@ try {
   const unitGate = addGate(db, { ...seen, unitId: stuck.id, question: legacyQuestion });
   const leadGate = addGate(db, { projectId, unitId: stuck.id, kind: "lead", question: "Which requirement should change?", options: ["Scope"] });
   const question = addQuestion(db, { threadId: history, text: "Which requirement matters most?", sourceMessageId: null });
-  const retained = [completion, priorStop, otherReport, unitGate, leadGate];
+  const otherGate = addGate(db, {
+    ...seen,
+    projectId: otherProject,
+    question: `${otherProject} has stopped; report in thread ${history} (message ${otherMessage})`,
+  });
+  const retained = [completion, priorStop, otherReport, unitGate, leadGate, otherGate];
 
   const engine = new Engine({ db, boot, adapters: {}, cli: [] }, { projectId, tickMs: 10 });
   for (let tick = 0; tick < 3; tick++) await engine.tick();
@@ -171,7 +180,7 @@ try {
       fresh.map((t) => t.messages.length),
       [0, 0, 0],
     );
-    const newGates = snapshot.gates.filter((g) => g.kind === "report" && g.id > leadGate);
+    const newGates = snapshot.gates.filter((g) => g.kind === "report" && g.id > otherGate);
     check(
       `${label} creates no new report gates`,
       newGates.map((g) => g.question),
@@ -187,7 +196,10 @@ try {
     check(
       `${label} retains the legacy message`,
       historic.messages.map((m) => [m.id, m.role, m.body]),
-      [[message, "system", legacyBody]],
+      [
+        [message, "system", legacyBody],
+        [otherMessage, "system", otherBody],
+      ],
     );
     check(
       `${label} retains the developer question`,
@@ -215,10 +227,9 @@ try {
     gates: request("/gates").filter((g) => g.projectId === id && g.kind === "report" && g.question.startsWith(`${id} has stopped;`)),
     bell: bellGates().filter((g) => g.projectId === id && g.kind === "report" && g.question.startsWith(`${id} has stopped;`)),
   });
-  check("ringing the other project's andon succeeds", request(`/projects/${otherProject}/andon`, { reason }).andonReason, reason);
-  await waitFor("the other project's stop gate", () => snapshotStops(otherProject).bell.length === 1);
   const otherStop = capture("other-andon", snapshotStops(otherProject));
-  check("the other project reports only in the shared conversation", otherStop.messages.map((m) => m.length), [0, 1, 0, 0]);
+  check("the other project reports only in the shared conversation", otherStop.messages.map((m) => m.length), [1, 0, 0, 0]);
+  check("the existing active stop keeps its original bell gate", otherStop.bell.map((g) => g.id), [otherGate]);
 
   check("ringing andon sets the project reason", projectAction("andon", { reason }).andonReason, reason);
   const stopHeadline = "**report-proof has stopped (andon):** Review the stop";
