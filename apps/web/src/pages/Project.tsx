@@ -272,6 +272,7 @@ export function Project({ id }: { id: string }) {
   const { data: d, error, reload } = useApi<ProjectDetail>(`/api/projects/${id}`);
   const action = useAction();
   const [andon, setAndon] = useState(false);
+  const [open, setOpen] = useState({ options: false, settings: false });
   if (error)
     return (
       <main style={{ padding: 36 }} className="s-bell">
