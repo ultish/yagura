@@ -210,8 +210,9 @@ it("keeps the current and active agents visible in the agent sidebar and remembe
 });
 
 it("keeps active attempts visible on the unit Agents tab and remembers finished attempts for each unit", async () => {
-  const attempt = (attemptId: number, outcome: string, startedAt: string | null) => ({
+  const attempt = (attemptId: number, state: string, outcome: string, startedAt: string | null) => ({
     attemptId,
+    state,
     outcome,
     startedAt,
     agentNo: attemptId,
@@ -221,10 +222,10 @@ it("keeps active attempts visible on the unit Agents tab and remembers finished 
     contextPeak: 0,
   });
   const attempts = [
-    attempt(4, "stopped", "2026-09-27T00:04:00Z"),
-    attempt(3, "done", "2026-09-27T00:03:00Z"),
-    attempt(2, "running", "2026-09-27T00:02:00Z"),
-    attempt(1, "queued", null),
+    attempt(4, "stopped", "stopped", "2026-09-27T00:04:00Z"),
+    attempt(3, "handed_off", "done", "2026-09-27T00:03:00Z"),
+    { ...attempt(2, "running", "changes", "2026-09-27T00:02:00Z"), role: "Judge", endedAt: null },
+    attempt(1, "queued", "queued", null),
   ];
   vi.stubGlobal("fetch", async (path: string) => {
     const seq = Number(/units\/(\d+)\/story/.exec(path)?.[1]);
@@ -250,8 +251,11 @@ it("keeps active attempts visible on the unit Agents tab and remembers finished 
   const attemptsShown = () => [...host.querySelectorAll('a[href^="/a/"]:not([hidden] a)')].map((a) => a.getAttribute("href"));
   try {
     await show(1);
-    expect(heading("Finished (2)")?.getAttribute("aria-expanded")).toBe("false");
     expect(attemptsShown()).toEqual(["/a/1", "/a/2"]);
+    const judge = link("/a/2")!.closest("tr")!;
+    expect(judge.textContent).toContain("Judge");
+    expect(judge.querySelector('[data-label="Outcome"]')?.textContent).toBe("changes");
+    expect(heading("Finished (2)")?.getAttribute("aria-expanded")).toBe("false");
     await toggle("Finished (2)");
     expect(attemptsShown()).toEqual(["/a/1", "/a/2", "/a/3", "/a/4"]);
     await toggle("Oldest first ↑");
