@@ -16,6 +16,7 @@ import { commitAll, git } from "./git.js";
 import type { HarnessAdapter } from "./harness/adapter.js";
 import { parseClaudeLine } from "./harness/claude.js";
 import { layout } from "./paths.js";
+import { createThread, linkThreadProject, listMessages } from "./threads.js";
 import {
   addEnvironment,
   addProject,
@@ -441,6 +442,33 @@ describe("Engine", () => {
     setAndon(db, project, "investigating a bad deploy");
     await new Engine(ctx, { projectId: project, tickMs: 50 }).runUntilIdle();
     expect(listUnits(db, project)).toEqual([]);
+  });
+
+  it("reports the same andon reason again when cleared and re-rung between ticks", async () => {
+    const { id } = createThread(db, { title: "Watch project" });
+    linkThreadProject(db, id, project);
+    const engine = new Engine(ctx, { projectId: project, tickMs: 10 });
+    const reason = "investigating a bad deploy";
+    const headline = `**p has stopped (andon):** ${reason}`;
+    const stopReports = () => listMessages(db, id).map((message) => [message.role, message.body.split("\n")[0]]);
+    const gates = () => listGates(db, project).filter((gate) => gate.kind === "report");
+
+    setAndon(db, project, reason);
+    await engine.runUntilIdle();
+    expect(stopReports()).toEqual([["system", headline]]);
+    expect(gates().map((gate) => [gate.state, gate.options])).toEqual([["open", ["seen"]]]);
+
+    setAndon(db, project, null);
+    setAndon(db, project, reason);
+    await engine.runUntilIdle();
+    expect(stopReports()).toEqual([
+      ["system", headline],
+      ["system", headline],
+    ]);
+    expect(gates().map((gate) => [gate.state, gate.answer, gate.options])).toEqual([
+      ["answered", "seen", ["seen"]],
+      ["open", null, ["seen"]],
+    ]);
   });
 
   it("starts project work on the configured backup during a Claude usage hold", async () => {
