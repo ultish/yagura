@@ -526,23 +526,12 @@ export class Engine {
     this.log(`▲ project ${project.id} activated (after ${project.after.join(", ")})`);
   }
 
-  private stalled(project: Project): number[] | null {
-    if (project.state !== "active" || project.andonReason) return null;
-    if ([...this.inflight.keys()].some((k) => k === `plan:${project.id}`)) return null;
-    const units = listUnits(this.db, project.id);
-    if (units.some((u) => this.unitBusy(u.id) || ["waiting", "building", "judging", "ready"].includes(u.state))) return null;
-    const blocked = units.filter((u) => isBuild(u) && u.state === "stuck").map((u) => u.seq);
-    return blocked.length && !this.planNeeded(project) ? blocked : null;
-  }
-
   private dueReports(projects: Project[]): { threadId: number; projectId: ProjectId; kind: ReportKind }[] {
     const due: { threadId: number; projectId: ProjectId; kind: ReportKind }[] = [];
     for (const thread of listThreads(this.db).filter((t) => t.state === "open")) {
       for (const project of projects.filter((p) => thread.projects.includes(p.id))) {
         const p = getProject(this.db, project.id);
-        const blocked = this.stalled(p);
-        const kind: ReportKind | null =
-          p.state === "closed" ? { kind: "closed" } : p.andonReason ? { kind: "andon", reason: p.andonReason } : blocked ? { kind: "stalled", blocked } : null;
+        const kind: ReportKind | null = p.state === "closed" ? { kind: "closed" } : p.andonReason ? { kind: "andon", reason: p.andonReason } : null;
         if (kind && thread.reported[p.id] !== reportKey(kind)) due.push({ threadId: thread.id, projectId: p.id, kind });
       }
     }

@@ -17,6 +17,7 @@ import {
   importStandingFiles,
   importTemplateFiles,
   moveHomeLayout,
+  resolveLegacyStalledReportGates,
 } from "@yagura/core";
 import { daemonLog } from "./log.js";
 import { resolveAuth } from "./auth.js";
@@ -35,6 +36,7 @@ export async function startDaemon(cli: string[], opts: { debug?: boolean } = {})
     throw e;
   }))
     console.log(`moved ${line}`);
+  resolveLegacyStalledReportGates(db);
   const { token, warning } = resolveAuth(boot);
   const log = daemonLog(layout(boot).daemonLog);
   if (warning) log(warning);

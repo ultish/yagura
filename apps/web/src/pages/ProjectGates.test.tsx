@@ -81,6 +81,11 @@ const click = (e: Element, label: string) =>
       .click(),
   );
 
+it("shows stuck work in the project unit list", () => {
+  expect(entry("U1").textContent).toContain("Unit 1");
+  expect(entry("U1").textContent).toContain("Stuck; it asks you: Question 22?");
+});
+
 describe.each([
   { name: "a project-level gate", seq: "project", gateId: 21, expected: ["Answer 1", "Answer 2", "Dismiss"], full: [FIRST, SECOND] },
   { name: "a unit row's gate", seq: "U1", gateId: 22, expected: ["Answer 1", "Answer 2", "Hold", "Dismiss"], full: [SECOND, FIRST] },
