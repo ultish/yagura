@@ -220,16 +220,23 @@ try {
     if (label === "first-start") await stop();
   }
 
-  const reportMessages = (id, verb) =>
-    threads.map((thread) => view(thread).messages.filter((m) => m.body.startsWith(`**${id} ${verb}`)));
+  const reportMessages = (id, verb) => threads.map((thread) => view(thread).messages.filter((m) => m.body.startsWith(`**${id} ${verb}`)));
   const snapshotStops = (id) => ({
     messages: reportMessages(id, "has stopped (andon):"),
     gates: request("/gates").filter((g) => g.projectId === id && g.kind === "report" && g.question.startsWith(`${id} has stopped;`)),
     bell: bellGates().filter((g) => g.projectId === id && g.kind === "report" && g.question.startsWith(`${id} has stopped;`)),
   });
   const otherStop = capture("other-andon", snapshotStops(otherProject));
-  check("the other project reports only in the shared conversation", otherStop.messages.map((m) => m.length), [1, 0, 0, 0]);
-  check("the existing active stop keeps its original bell gate", otherStop.bell.map((g) => g.id), [otherGate]);
+  check(
+    "the other project reports only in the shared conversation",
+    otherStop.messages.map((m) => m.length),
+    [1, 0, 0, 0],
+  );
+  check(
+    "the existing active stop keeps its original bell gate",
+    otherStop.bell.map((g) => g.id),
+    [otherGate],
+  );
 
   check("ringing andon sets the project reason", projectAction("andon", { reason }).andonReason, reason);
   const stopHeadline = "**report-proof has stopped (andon):** Review the stop";
@@ -272,7 +279,11 @@ try {
   }
   await start("andon-rerung-daemon");
   const secondStop = capture("andon-rerung", snapshotStops(projectId));
-  check("the same reason delivers exactly two stop reports per conversation", secondStop.messages.map((m) => m.length), [2, 2, 2, 2]);
+  check(
+    "the same reason delivers exactly two stop reports per conversation",
+    secondStop.messages.map((m) => m.length),
+    [2, 2, 2, 2],
+  );
   check(
     "each second stop is a fresh system message with the same reason",
     secondStop.messages.map(([first, second]) => [first, second?.id > first?.id, second?.role, second?.body.split("\n")[0]]),
@@ -283,7 +294,11 @@ try {
     secondStop.bell.map((g) => [g.question, g.options, firstStop.gates.some((old) => old.id === g.id)]).sort(),
     secondStop.messages.map(([, second], i) => [`${projectId} has stopped; report in thread ${threads[i]} (message ${second?.id})`, ["seen"], false]).sort(),
   );
-  check("the four new bell gates are open", secondStop.gates.filter((g) => g.state === "open").map((g) => [g.id, g.options]), secondStop.bell.map((g) => [g.id, ["seen"]]).sort(([a], [b]) => a - b));
+  check(
+    "the four new bell gates are open",
+    secondStop.gates.filter((g) => g.state === "open").map((g) => [g.id, g.options]),
+    secondStop.bell.map((g) => [g.id, ["seen"]]).sort(([a], [b]) => a - b),
+  );
   check("two stops create eight report gates plus the seeded gate", secondStop.gates.length, 9);
   check("reactivation leaves the other project's messages and gates unchanged", snapshotStops(otherProject), otherStop);
 
