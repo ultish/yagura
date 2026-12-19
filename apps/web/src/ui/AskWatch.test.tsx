@@ -87,6 +87,8 @@ vi.stubGlobal("fetch", async (path: string, init: { method: string; body?: strin
     say(9, "human", body.message);
     say(9, "watchman", "Looking at it now.");
     json = view(9);
+  } else if (path === "/api/threads") {
+    json = shop().threads.map((id) => view(id).thread);
   } else if ((m = /^\/api\/threads\/(\d+)\/messages$/.exec(path))) {
     say(Number(m[1]), "human", body.message);
     say(Number(m[1]), "watchman", "Noted.");

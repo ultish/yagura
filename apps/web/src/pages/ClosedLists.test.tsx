@@ -164,7 +164,8 @@ it("keeps recently resolved gates in a counted disclosure", async () => {
 
 it("shows queued and running attempts while Recent counts only finished attempts", async () => {
   await mount(<Agents />);
-  expect(link("/a/3")?.closest("tr")?.textContent).toContain("Queued");
+  expect(link("/a/3")).not.toBeNull();
+  expect(link("/a/3")!.closest("tr")!.textContent).toContain("Queued");
   expect(link("/a/2")).not.toBeNull();
   expect(link("/a/1")).toBeNull();
   expect(heading("Recent (1)")?.getAttribute("aria-expanded")).toBe("false");

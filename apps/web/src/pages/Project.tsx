@@ -3,7 +3,7 @@ import { ProjectTitle } from "../ui/ProjectTitle";
 import { useProjectName } from "../lib/project-names";
 import { answerLabels, answerMeans, numberedAnswers } from "../lib/gates";
 import { Fragment, useState } from "react";
-import { api, useApi, useNow, type ProjectDetail, type UnitView } from "../api";
+import { api, useApi, useNow, type ProjectDetail, type Thread, type UnitView } from "../api";
 import { modelName, sha, spend, tokens } from "../lib/format";
 import { type Group, groupOf, isBuild, jobName, latestAttempt, openGateFor, roleOf, statusLine, unitActions } from "../lib/units";
 import { Inline } from "../lib/markdown";
@@ -238,20 +238,25 @@ function ProjectGates({ d }: { d: ProjectDetail }) {
 
 const RECENT_THREADS = 6;
 
-function Conversations({ threads }: { threads: number[] }) {
+function Conversations({ projectId, threads }: { projectId: string; threads: number[] }) {
   const [all, setAll] = useState(false);
-  if (!threads.length) return null;
+  const { data } = useApi<Thread[]>("/api/threads");
+  if (!data) return null;
+  const closedIds = new Set(data.filter((t) => t.state === "closed").map((t) => t.id));
   const newest = threads.toReversed();
-  const shown = all ? newest : newest.slice(0, RECENT_THREADS);
+  const closed = newest.filter((t) => closedIds.has(t));
+  const open = newest.filter((t) => !closedIds.has(t));
+  const shown = all ? open : open.slice(0, RECENT_THREADS);
+  const link = (t: number) => (
+    <Link key={t} to={`/talk/${t}`}>
+      thread {t}
+    </Link>
+  );
   return (
     <nav aria-label="Conversations" className="mono" style={{ fontSize: 12, display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "4px 14px" }}>
       <span className="muted">conversations</span>
-      {shown.map((t) => (
-        <Link key={t} to={`/talk/${t}`}>
-          thread {t}
-        </Link>
-      ))}
-      {threads.length > RECENT_THREADS && (
+      {shown.map(link)}
+      {open.length > RECENT_THREADS && (
         <button
           type="button"
           className="mono"
@@ -259,9 +264,12 @@ function Conversations({ threads }: { threads: number[] }) {
           onClick={() => setAll((v) => !v)}
           style={{ fontSize: 12, background: "none", border: 0, padding: 0, color: "var(--amber)", cursor: "pointer" }}
         >
-          {all ? `show latest ${RECENT_THREADS}` : `show all ${threads.length}`}
+          {all ? `show latest ${RECENT_THREADS}` : `show all ${open.length}`}
         </button>
       )}
+      <CollapsibleSection storageKey={`project.${projectId}.conversations.closed`} title="Closed" count={closed.length}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px" }}>{closed.map(link)}</div>
+      </CollapsibleSection>
     </nav>
   );
 }
@@ -390,7 +398,7 @@ export function Project({ id }: { id: string }) {
           <Link to={`/p/${d.project.id}/graph`}>all units as a graph →</Link>
           <Link to={`/p/${d.project.id}/prompts`}>prompts: what its agents are told →</Link>
         </nav>
-        <Conversations threads={d.threads} />
+        {d.threads.length > 0 && <Conversations key={id} projectId={id} threads={d.threads} />}
       </section>
       <Beacons d={d} now={now} />
       <section

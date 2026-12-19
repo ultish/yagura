@@ -85,7 +85,9 @@ export function Agents() {
   const projects = [...new Set(all.map((a) => a.unit.projectId))].sort();
   const roles = [...new Set(all.map((a) => roleOf(a.unit.type, a.harness, a.n, a.role)))].sort();
   const outcomes = [...new Set(all.map(outcomeOf))].sort();
-  const past = all.filter((a) => a.state !== "running" && shown(a));
+  const queued = all.filter((a) => a.state === "queued" && shown(a));
+  const past = all.filter((a) => a.state !== "running" && a.state !== "queued" && shown(a));
+  const more = past.length + queued.length >= limit - running.length;
   const row = (a: AgentRow) => {
     const took = a.startedAt ? duration((a.endedAt ? Date.parse(a.endedAt) : now) - Date.parse(a.startedAt)) : "";
     const outcome =
@@ -176,14 +178,27 @@ export function Agents() {
           <div className="empty">No agents at work.</div>
         )}
       </section>
-      <CollapsibleSection storageKey="agents.recent" title="Recent" count={past.length}>
-        <Table cols={COLS}>{past.map(row)}</Table>
-        {past.length >= limit - running.length && (
-          <button className="btn sm" type="button" onClick={() => setLimit((l) => l + 100)} style={{ marginTop: 12 }}>
-            Show more
-          </button>
-        )}
-      </CollapsibleSection>
+      {queued.length > 0 && (
+        <section>
+          <div className="gh">
+            <h2 className="h2">Queued</h2>
+            <span className="n">{queued.length}</span>
+          </div>
+          <Table cols={COLS}>{queued.map(row)}</Table>
+        </section>
+      )}
+      {(past.length > 0 || more) && (
+        <div>
+          <CollapsibleSection storageKey="agents.recent" title="Recent" count={past.length}>
+            <Table cols={COLS}>{past.map(row)}</Table>
+          </CollapsibleSection>
+          {more && (
+            <button className="btn sm" type="button" onClick={() => setLimit((l) => l + 100)} style={{ marginTop: 12 }}>
+              Show more
+            </button>
+          )}
+        </div>
+      )}
       <CollapsibleSection storageKey="agents.watchman.finished" title="Watchman turns" count={finishedTurns.length}>
         <Table cols={COLS}>{finishedTurns.map((t) => turnRow(t))}</Table>
       </CollapsibleSection>
