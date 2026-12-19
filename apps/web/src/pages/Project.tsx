@@ -3,7 +3,7 @@ import { ProjectTitle } from "../ui/ProjectTitle";
 import { useProjectName } from "../lib/project-names";
 import { answerLabels, answerMeans, numberedAnswers } from "../lib/gates";
 import { Fragment, useState } from "react";
-import { api, useApi, useNow, type ProjectDetail, type Thread, type UnitView } from "../api";
+import { api, useApi, useNow, type ProjectDetail, type UnitView } from "../api";
 import { modelName, sha, spend, tokens } from "../lib/format";
 import { type Group, groupOf, isBuild, jobName, latestAttempt, openGateFor, roleOf, statusLine, unitActions } from "../lib/units";
 import { Inline } from "../lib/markdown";
@@ -238,11 +238,9 @@ function ProjectGates({ d }: { d: ProjectDetail }) {
 
 const RECENT_THREADS = 6;
 
-function Conversations({ projectId, threads }: { projectId: string; threads: number[] }) {
+function Conversations({ projectId, threads, closedThreadIds }: { projectId: string; threads: number[]; closedThreadIds?: number[] }) {
   const [all, setAll] = useState(false);
-  const { data } = useApi<Thread[]>("/api/threads");
-  if (!data) return null;
-  const closedIds = new Set(data.filter((t) => t.state === "closed").map((t) => t.id));
+  const closedIds = new Set(closedThreadIds);
   const newest = threads.toReversed();
   const closed = newest.filter((t) => closedIds.has(t));
   const open = newest.filter((t) => !closedIds.has(t));
@@ -398,7 +396,7 @@ export function Project({ id }: { id: string }) {
           <Link to={`/p/${d.project.id}/graph`}>all units as a graph →</Link>
           <Link to={`/p/${d.project.id}/prompts`}>prompts: what its agents are told →</Link>
         </nav>
-        {d.threads.length > 0 && <Conversations key={id} projectId={id} threads={d.threads} />}
+        {d.threads.length > 0 && <Conversations key={id} projectId={id} threads={d.threads} closedThreadIds={d.closedThreadIds} />}
       </section>
       <Beacons d={d} now={now} />
       <section

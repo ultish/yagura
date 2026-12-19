@@ -168,6 +168,7 @@ export interface ProjectDetail extends ProjectSummary {
   queue: UnitView["id"][];
   slotsFull: boolean;
   threads: number[];
+  closedThreadIds?: number[];
   originThreadId: number | null;
   skills: { skill: string; purposes: string[]; repos: string[]; installed: boolean }[];
 }

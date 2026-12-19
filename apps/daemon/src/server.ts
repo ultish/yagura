@@ -33,7 +33,7 @@ import {
   getMessage,
   readTurnCalls,
   logTimesPath,
-  threadsForProject,
+  projectThreadStates,
   projectGraph,
   projectOrigin,
   messagesMentioning,
@@ -356,11 +356,13 @@ export function createApp(opts: ServerOptions): Hono {
   app.get("/api/projects/:id", (c) => {
     const id = c.req.param("id") as ProjectId;
     const r = readiness(db, id);
+    const threads = projectThreadStates(db, id);
     return c.json({
       ...projectSummary(db, id),
       repos: projectRepos(db, id),
       units: listUnits(db, id).map((u) => unitView(db, u)),
-      threads: threadsForProject(db, id),
+      threads: threads.map((t) => t.id),
+      closedThreadIds: threads.filter((t) => t.state === "closed").map((t) => t.id),
       originThreadId: projectOrigin(db, id),
       deps: listDeps(db, id),
       elsewhere: listDeps(db, id).flatMap((d) => {
