@@ -32,9 +32,10 @@ const detail = {
   summary: null,
 };
 let closed: number[];
+let threadsUnavailable: boolean;
 vi.stubGlobal("fetch", async (path: string) => ({
-  ok: true,
-  status: 200,
+  ok: path !== "/api/threads" || !threadsUnavailable,
+  status: path === "/api/threads" && threadsUnavailable ? 503 : 200,
   json: async () =>
     path === "/api/threads"
       ? [...threads, 99].map((id) => ({ id, state: closed.includes(id) || id === 99 ? "closed" : "open" }))
@@ -59,6 +60,7 @@ async function mount(id: string) {
 
 beforeEach(async () => {
   closed = [];
+  threadsUnavailable = false;
   const stored = new Map<string, string>();
   vi.stubGlobal("localStorage", { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) });
   host = document.body.appendChild(document.createElement("div"));
@@ -112,4 +114,15 @@ it("paginates open threads and remembers closed threads independently for each p
   expect(hrefs(conversations())).not.toContain("/talk/72");
   await mount("yagura");
   expect(hrefs(conversations())).toContain("/talk/72");
+});
+
+it("keeps project conversation links and pagination when the global thread list is unavailable", async () => {
+  threadsUnavailable = true;
+  await mount("yagura");
+  expect(conversations()).not.toBeNull();
+  expect(hrefs(conversations())).toEqual(["/talk/72", "/talk/71", "/talk/70", "/talk/69", "/talk/68", "/talk/67"]);
+  const more = [...conversations().querySelectorAll("button")].find((b) => b.textContent === "show all 45")!;
+  await act(async () => more.click());
+  expect(hrefs(conversations())).toHaveLength(45);
+  expect(hrefs(conversations())).toContain("/talk/28");
 });
