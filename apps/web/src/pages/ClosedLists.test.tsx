@@ -209,7 +209,26 @@ it("keeps the current and active agents visible in the agent sidebar and remembe
   expect(link("/a/2", sidebar())).not.toBeNull();
 });
 
-it("keeps active attempts visible on the unit Agents tab and remembers finished attempts for each unit", async () => {
+it.each([
+  {
+    label: "mixed",
+    seq: 1,
+    rows: [
+      ["/a/1", "queued"],
+      ["/a/2", "changes"],
+      ["/a/3", "done"],
+      ["/a/4", "stopped · not counted"],
+    ],
+  },
+  {
+    label: "finished-only",
+    seq: 3,
+    rows: [
+      ["/a/3", "done"],
+      ["/a/4", "stopped · not counted"],
+    ],
+  },
+])("shows all runs immediately on the Agents tab for a $label unit", async ({ seq, rows }) => {
   const attempt = (attemptId: number, state: string, outcome: string, startedAt: string | null) => ({
     attemptId,
     state,
@@ -233,7 +252,7 @@ it("keeps active attempts visible on the unit Agents tab and remembers finished 
       projectId: "live",
       unit: { ...unit(seq, "building"), goal: "Build the unit", acceptance: [], context: [] },
       now: { headline: "Building", detail: [] },
-      agents: seq === 3 ? attempts.slice(2) : attempts,
+      agents: seq === 3 ? attempts.slice(0, 2) : attempts,
       entries: [],
       notes: [],
       gates: [],
@@ -244,30 +263,19 @@ it("keeps active attempts visible on the unit Agents tab and remembers finished 
     });
   });
   const originalUrl = location.href;
-  const show = async (seq: number) => {
+  const rowsShown = () =>
+    [...host.querySelectorAll('a[href^="/a/"]:not([hidden] a)')].map((a) => [
+      a.getAttribute("href"),
+      a.closest("tr")?.querySelector('[data-label="Outcome"]')?.textContent,
+    ]);
+  try {
+    localStorage.setItem(`yagura.disclosure.unit-agents.live.${seq}.finished`, "closed");
     history.replaceState(null, "", `/p/live/u/${seq}?tab=agents`);
     await mount(<Unit projectId="live" seq={seq} />);
-  };
-  const attemptsShown = () => [...host.querySelectorAll('a[href^="/a/"]:not([hidden] a)')].map((a) => a.getAttribute("href"));
-  try {
-    await show(1);
-    expect(attemptsShown()).toEqual(["/a/1", "/a/2"]);
-    const judge = link("/a/2")!.closest("tr")!;
-    expect(judge.textContent).toContain("Judge");
-    expect(judge.querySelector('[data-label="Outcome"]')?.textContent).toBe("changes");
-    expect(heading("Finished (2)")?.getAttribute("aria-expanded")).toBe("false");
-    await toggle("Finished (2)");
-    expect(attemptsShown()).toEqual(["/a/1", "/a/2", "/a/3", "/a/4"]);
+    expect(rowsShown()).toEqual(rows);
+    expect(heading("Finished (2)")).toBeUndefined();
     await toggle("Oldest first ↑");
-    expect(attemptsShown()).toEqual(["/a/2", "/a/1", "/a/4", "/a/3"]);
-    await show(1);
-    expect(heading("Finished (2)")?.getAttribute("aria-expanded")).toBe("true");
-    expect(attemptsShown()).toEqual(["/a/2", "/a/1", "/a/4", "/a/3"]);
-    await show(2);
-    expect(heading("Finished (2)")?.getAttribute("aria-expanded")).toBe("false");
-    await show(3);
-    expect(host.textContent).not.toContain("Finished (");
-    expect(attemptsShown()).toEqual(["/a/2", "/a/1"]);
+    expect(rowsShown()).toEqual([...rows].reverse());
   } finally {
     history.replaceState(null, "", originalUrl);
   }
