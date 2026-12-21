@@ -25,7 +25,6 @@ import { DropButton } from "../ui/DropButton";
 import { Link } from "../ui/Link";
 import { PageHead, usePinnedHeight } from "../ui/PageHead";
 import { RunningDot } from "../ui/Running";
-import { CollapsibleSection } from "../ui/CollapsibleSection";
 import { DisagreeButton, DisagreeForm as Disagreement } from "../ui/Disagree";
 import { DismissGate, NoteForm, useAction } from "../ui/rows";
 import { useLog } from "./Agent";
@@ -289,16 +288,10 @@ function AgentTable({ agents }: { agents: UnitStory["agents"] }) {
 function AgentsTab({ story, order }: { story: UnitStory; order: TimeOrder }) {
   if (!story.agents.length) return <div className="muted">No agent has worked on U{story.unit.seq} yet.</div>;
   const ordered = byTime(story.agents, (a) => a.startedAt, order);
-  const active = ordered.filter(activeAttempt);
-  const finished = ordered.filter((a) => !activeAttempt(a));
-  const storageKey = `unit-agents.${story.projectId}.${story.unit.seq}.finished`;
   const total = story.agents.reduce((cost, a) => cost + a.costUsd, 0);
   return (
     <div>
-      {active.length > 0 && <AgentTable agents={active} />}
-      <CollapsibleSection key={storageKey} storageKey={storageKey} title="Finished" count={finished.length}>
-        <AgentTable agents={finished} />
-      </CollapsibleSection>
+      <AgentTable agents={ordered} />
       <p className="muted hub-small">
         Total <span className="mono">${total.toFixed(2)}</span>
       </p>
