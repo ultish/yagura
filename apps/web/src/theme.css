@@ -469,6 +469,27 @@ textarea {
   background: none;
   padding: 0;
 }
+.md-table {
+  overflow-x: auto;
+  margin: 0 0 10px;
+}
+.md-table table {
+  border-collapse: collapse;
+}
+.md-table table:has(th:nth-child(3)) {
+  min-width: 480px;
+}
+.md-table :is(th, td) {
+  min-width: 5em;
+  padding: 6px 16px 6px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.md-table th {
+  color: var(--muted);
+  font-weight: 500;
+}
 .md h3,
 .md h4 {
   font-family: "Shippori Mincho", serif;

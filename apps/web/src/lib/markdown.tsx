@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Link } from "../ui/Link";
 import { mentionHref } from "./mention";
 
@@ -46,6 +46,21 @@ function inline(text: string, known: ReadonlySet<string> | null, key: string): R
   return out;
 }
 
+const cells = (row: string) =>
+  row
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/(?<!\\)\|$/, "")
+    .split(/(?<!\\)\|/)
+    .map((c) => c.trim().replace(/\\\|/g, "|"));
+
+function tableColumns(header: string, rule: string | undefined): CSSProperties[] | null {
+  if (!header.includes("|") || !rule?.includes("|")) return null;
+  const marks = cells(rule);
+  if (marks.length !== cells(header).length || !marks.every((c) => /^:?-+:?$/.test(c))) return null;
+  return marks.map((c) => (c.endsWith(":") ? { textAlign: c.startsWith(":") ? "center" : "right" } : {}));
+}
+
 // `breaks` keeps the writer's single line breaks and indentation; the caller's CSS must set `white-space: pre-wrap`.
 export function Markdown({ text, known = null, breaks = false }: { text: string; known?: ReadonlySet<string> | null; breaks?: boolean }) {
   const joiner = breaks ? "\n" : " ";
@@ -78,6 +93,42 @@ export function Markdown({ text, known = null, breaks = false }: { text: string;
       flush();
       blocks.push(<h4 key={`h${blocks.length}`}>{inline(heading[1]!, known, `h${blocks.length}`)}</h4>);
       i++;
+      continue;
+    }
+    const columns = tableColumns(line, lines[i + 1]);
+    if (columns) {
+      flush();
+      const k = `t${blocks.length}`;
+      const head = cells(line);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length && lines[i]!.includes("|")) rows.push(cells(lines[i++]!));
+      blocks.push(
+        <div key={k} className="md-table">
+          <table>
+            <thead>
+              <tr>
+                {columns.map((style, c) => (
+                  <th key={c} style={style}>
+                    {inline(head[c]!, known, `${k}-h${c}`)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, r) => (
+                <tr key={r}>
+                  {columns.map((style, c) => (
+                    <td key={c} style={style}>
+                      {inline(row[c] ?? "", known, `${k}-${r}-${c}`)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
       continue;
     }
     if (/^\s*([-*]|\d+\.)\s+/.test(line)) {
