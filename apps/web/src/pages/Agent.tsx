@@ -596,7 +596,11 @@ export function Agent({ attemptId }: { attemptId: number }) {
             try {a.n} of {u.maxAttempts}
           </span>
           {a.branch && <span>{a.branch}</span>}
-          {a.skills.length > 0 && <span>skills: {a.skills.join(", ")}</span>}
+          {a.skills.length > 0 && (
+            <span>
+              {a.harness === "codex" ? "skills supplied" : "skills loaded"}: {a.skills.join(", ")}
+            </span>
+          )}
           {a.guidanceSha && (
             <span title="The version of this role's guidance this run got; the Prompts page shows each version">
               guidance <Link to={`/p/${u.projectId}/prompts?role=${a.role ?? PROMPT_ROLE[u.type] ?? u.type}`}>{a.guidanceSha}</Link>

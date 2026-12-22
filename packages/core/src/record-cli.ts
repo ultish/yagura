@@ -170,7 +170,7 @@ const remaining = (db: Db, attemptId: AttemptId, role: Role) => {
 
 export const MAX_HOOK_BLOCKS = 2;
 
-// As a Claude Code Stop hook: block the stop while something is missing, at most MAX_HOOK_BLOCKS times per attempt, so it cannot loop.
+// As a Stop hook: block the stop while something is missing, at most MAX_HOOK_BLOCKS times per attempt, so it cannot loop.
 // The daemon runs the same check after the session; this only lets the agent fix it while it still has its context.
 function checkDone(db: Db, attemptId: AttemptId, role: Role, hookInput: (() => string) | null): RecordCliResult {
   const missing = missingRecords(db, attemptId, role);

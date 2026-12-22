@@ -151,6 +151,20 @@ describe("a watchman turn under debug logging", () => {
     expect(all()).not.toMatch(/zebra|stions/);
   });
 
+  it("does not quote the reply when the retry ends in a question to the developer", async () => {
+    const file = join(root, "retry.jsonl");
+    const proposal = { summary: "s", amend: [{ project: "zebrasecret", units: [{ key: "k", repo: "r", title: "t", goal: "g", acceptance: ["a"] }] }] };
+    const reply = (block: string) =>
+      `${JSON.stringify({ type: "system", subtype: "init", session_id: "s1", model: "m", plugins: [] })}\n${JSON.stringify({ type: "result", is_error: false, result: "the reply\n```yagura\n" + block + "\n```" })}\n`;
+    writeFileSync(`${file}.1`, reply("not json"));
+    writeFileSync(`${file}.2`, reply(JSON.stringify({ proposal })));
+    harness(`if [ -e "${file}.seen" ]; then cat "${file}.2"; else touch "${file}.seen"; cat "${file}.1"; fi`);
+    const out = await runWatchmanTurn(ctx, thread, "hi");
+    expect(out.reply?.body).toMatch(/Which project should I use/);
+    expect(all()).toMatch(/records rejected again: the proposal needs an answer from the developer/);
+    expect(all()).not.toContain("zebrasecret");
+  });
+
   it("masks environment values the harness repeats on stderr, whatever their names", async () => {
     const inherited = {
       DATABASE_URL: "postgres://app:hunter2pass@db.internal/yagura",

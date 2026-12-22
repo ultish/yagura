@@ -21,7 +21,7 @@ export interface HarnessRun {
   pushes?: boolean;
   // Extra Claude Code settings as JSON (hooks yagura needs), merged over the developer's own.
   settings?: string;
-  hooks?: Record<string, unknown>;
+  codexGuardCommand?: string;
 }
 
 export interface HarnessAdapter {

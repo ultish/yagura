@@ -41,6 +41,7 @@ import {
   inspectProposalRepos,
   ProposalBody,
   ProposalInvalid,
+  ProposalNeedsInput,
   validateProposal,
   type ApplyProposalResult,
 } from "./proposal.js";
@@ -260,6 +261,7 @@ ${b.message.body}
 
 ## METHOD
 Load the yagura-watchman skill first and follow it.
+Before proposing work, check PROJECTS IN THIS THREAD. If the thread has no linked project and the developer hasn’t asked to create one, ask which project to use. Tell them to reply with an @project-id mention so Yagura can link it. A repository name or URL alone does not select a project. Ask which environment to use when creating a project if none was specified and several are available.
 
 ## REPORT
 Reply to the developer in plain prose. Then end your final message with exactly one fenced \`yagura\` block holding this turn's records (omit any key you do not need; \`{}\` is valid). Put \`spec\` edits in only when the developer asked you to change an existing project's spec or accepted your offer to; the detail of a task you propose goes in the unit's goal and context. Spec edits beside a \`proposal\` wait for Go with it. When a proposal revises a pending one (the developer writes "About proposal N: …", asks for a change, or a comment on the issue changes it), name it in the new proposal's \`replaces\` as [N] and restate everything that should still happen: yagura discards the named one. A pending proposal you do not name keeps waiting.
@@ -559,6 +561,8 @@ export function renderWatchmanUpdate(u: { changes: string; mentioned: string; me
 
 This session continues. Below is only what changed in yagura's records since your last turn, including what yagura recorded from your last reply (with the ids it gave them); everything else you were shown earlier in this session still holds. METHOD and REPORT are unchanged: reply in plain prose, then end with exactly one fenced \`yagura\` block (\`{}\` is valid).
 
+If a request for work has no linked project and the developer hasn’t asked to create one, ask them to mention the project with @project-id.
+
 ## CHANGED SINCE YOUR LAST TURN
 ${u.changes || "(nothing)"}
 
@@ -617,6 +621,7 @@ export function storeTurn(
     try {
       validateProposal(db, boot, threadId, proposalBody);
     } catch (e) {
+      if (e instanceof ProposalNeedsInput) throw e;
       if (e instanceof ProposalInvalid) throw new RecordsRejected(`proposal: ${e.message}`);
       throw e;
     }
@@ -873,7 +878,7 @@ async function watchmanTurn(ctx: RunContext, threadId: number, text: string, exi
         allowedTools: setting("watchman.allowed_tools"),
         disallowedTools: WATCHMAN_DENIED_TOOLS,
         settings: guard.claudeSettings,
-        hooks: guard.codexHooks,
+        codexGuardCommand: guard.codexGuardCommand,
       },
       cwd,
       env: {},
@@ -902,7 +907,7 @@ async function watchmanTurn(ctx: RunContext, threadId: number, text: string, exi
   const attemptStore = async (
     text: string,
     log: string,
-  ): Promise<{ stored: ReturnType<typeof storeTurn> | null; body: string; problem: string | null; summary?: string }> => {
+  ): Promise<{ stored: ReturnType<typeof storeTurn> | null; body: string; problem: string | null; summary?: string; question?: string }> => {
     const parsed = parseReply(text);
     if (!parsed.records) return { stored: null, body: parsed.body, problem: parsed.error, summary: parsed.summary };
     try {
@@ -913,6 +918,14 @@ async function watchmanTurn(ctx: RunContext, threadId: number, text: string, exi
       if (withdrawn()) return { stored: null, body: parsed.body, problem: WITHDRAWN };
       return { stored: storeTurn(ctx, threadId, { body: parsed.body, records: parsed.records, turnLog: log }), body: parsed.body, problem: null };
     } catch (e) {
+      if (e instanceof ProposalNeedsInput)
+        return {
+          stored: null,
+          body: parsed.body,
+          problem: `proposal: ${e.message}`,
+          summary: "the proposal needs an answer from the developer",
+          question: e.question,
+        };
       if (e instanceof ProposalInvalid) return { stored: null, body: parsed.body, problem: `proposal: ${e.message}`, summary: "the proposal was refused" };
       if (!(e instanceof RecordsRejected)) throw e;
       return { stored: null, body: parsed.body, problem: e.message, summary: "a record was refused" };
@@ -944,26 +957,45 @@ async function watchmanTurn(ctx: RunContext, threadId: number, text: string, exi
   let log = logPath;
   const why = (r: { problem: string | null; summary?: string }) => clip(r.summary ?? r.problem ?? "unknown", 300);
   let result = await attemptStore(first.text, log);
+  const firstProblem = result.problem;
+  let retryProblem: string | null = null;
   if (withdrawn()) return discard();
   if (!result.stored) {
     recordEvent(db, "watchman.records_rejected", {}, { thread: threadId, message: human.id, reason: result.problem });
+  }
+  if (!result.stored && !result.question) {
     const retryLog = paths.turnLog(threadId, human.id).replace(/\.jsonl$/, ".retry.jsonl");
     trace(`records rejected: ${why(result)}; retrying; log ${retryLog}`);
     const retry = harnessSession
       ? await ask(renderRetryInSession(result.problem!), retryLog, harnessSession)
       : await ask(renderRetry(brief.text, first.text, result.problem!), retryLog);
     if (retry.text) [result, log] = [await attemptStore(retry.text, retryLog), retryLog];
-    else trace(`turn failed: the retry gave no reply: ${retry.problem}; log ${retryLog}`);
+    else {
+      retryProblem = retry.problem ?? "the watchman did not reply";
+      trace(`turn failed: the retry gave no reply: ${retryProblem}; log ${retryLog}`);
+    }
     if (retry.text && !result.stored) trace(`records rejected again: ${why(result)}; nothing stored; log ${retryLog}`);
   }
   if (withdrawn()) return discard();
   if (result.stored) {
     out.reply = result.stored.message;
     out.proposal = result.stored.proposal;
+  } else if (result.question) {
+    const question = result.question;
+    out.reply = db.transaction(() => {
+      const message = addMessage(db, { threadId, role: "watchman", body: question, turnLog: log });
+      if (!listQuestions(db, threadId, { openOnly: true }).some((q) => q.text === question)) {
+        addQuestion(db, { threadId, text: question, sourceMessageId: message.id });
+      }
+      return message;
+    })();
   } else {
     out.problem = result.problem;
     out.reply = addMessage(db, { threadId, role: "watchman", body: result.body, turnLog: log });
-    addMessage(db, { threadId, role: "system", body: `yagura rejected this turn's records twice, so nothing was stored or proposed: ${out.problem}` });
+    const message = retryProblem
+      ? `Yagura rejected this turn's records: ${firstProblem}. The retry did not produce a reply: ${retryProblem}. No proposal was saved.`
+      : `yagura rejected this turn's records twice, so nothing was stored or proposed: ${out.problem}${firstProblem !== out.problem ? `\n\nFirst rejection: ${firstProblem}` : ""}`;
+    addMessage(db, { threadId, role: "system", body: message, turnLog: log });
   }
   const undelivered = queuedMessages(db, threadId).find((m) => m.id > human.id);
   if (live) markSeen(db, live, { ...brief.seen, lastMessageId: undelivered ? undelivered.id - 1 : out.reply.id });

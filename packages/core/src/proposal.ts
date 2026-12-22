@@ -96,6 +96,15 @@ export type ProposalBody = z.output<typeof ProposalBody>;
 
 export class ProposalInvalid extends Error {}
 
+export class ProposalNeedsInput extends ProposalInvalid {
+  constructor(
+    message: string,
+    readonly question: string,
+  ) {
+    super(message);
+  }
+}
+
 // A project with no done condition never closes; one with a done condition closes itself when it is met, unless it is marked standing.
 export const proposedStanding = (p: { standing?: boolean; predicate?: string }): boolean => p.standing ?? !p.predicate;
 
@@ -107,7 +116,11 @@ function defaultEnvironment(db: Db, proposed: string[]): string {
   const envs = [...(db.prepare("SELECT id FROM environments ORDER BY id").all() as { id: string }[]).map((e) => e.id), ...proposed];
   if (envs.length === 1) return envs[0]!;
   if (envs.length === 0) return DEFAULT_ENVIRONMENT;
-  throw new ProposalInvalid(`environment is empty and several exist (${envs.join(", ")}); ask the developer which one to set`);
+  const choices = envs.join(", ");
+  throw new ProposalNeedsInput(
+    `environment is empty and several exist (${choices}); ask the developer which one to set`,
+    `Which environment should the new project use? Available environments: ${choices}. No project was created.`,
+  );
 }
 
 function draftOf(db: Db, e: ProposedEnvironment): EnvironmentDraft {
@@ -274,7 +287,13 @@ export function validateProposal(db: Db, boot: Bootstrap, threadId: number, p: P
   checkCrossRefs(db, p);
   const linked = new Set(getThread(db, threadId).projects as string[]);
   for (const a of p.amend) {
-    if (!linked.has(a.project)) throw new ProposalInvalid(`amend: project ${a.project} is not part of this thread`);
+    if (!linked.has(a.project)) {
+      const known = db.prepare("SELECT 1 FROM projects WHERE id = ?").get(a.project);
+      const question = known
+        ? `Which project should I use? This thread isn’t linked to @${a.project}. Reply with @${a.project} to use it, mention a different project, or ask me to create one. No proposal was saved.`
+        : "Which project should I use? Mention an existing project with @project-id, or ask me to create one. No proposal was saved.";
+      throw new ProposalNeedsInput(`amend: project ${a.project} is not part of this thread`, question);
+    }
     const state = getProject(db, a.project as ProjectId).state;
     if (state === "closed" && !a.reopen) throw new ProposalInvalid(`amend: project ${a.project} is closed; set reopen to add units`);
   }

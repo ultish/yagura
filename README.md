@@ -99,7 +99,7 @@ The first available harness runs each project agent. An account usage limit hold
 
 Each list replaces the inherited order. When neither scope sets a list, the existing `role.*.harness` settings apply. With an explicit order, role models apply to the first harness, or to the harness named explicitly in the corresponding `role.*.harness` setting. Backups otherwise use their own default model. Set `harness.codex.bin` if the daemon needs an absolute executable path.
 
-Codex runs project agents through `codex exec` using a named permissions profile and can resume between runs. Live steering and the Talk watchman's tool policy still use Claude Code.
+Codex runs project agents and the Talk watchman through `codex exec` and can resume between runs. Both harnesses check for required records before an agent stops. The Codex watchman uses a read-only permissions profile with local SQLite access for Yagura queries. Live steering uses Claude Code.
 
 All settings are on the Settings page. Models default to the selected harness’s default. To pick one per role, set `role.worker.model`, `role.judge.model`, `role.lead.model`, `role.planner.model` and `role.doctor.model`. `project.budget_usd` caps what one project can spend. `model.context_windows` maps model names to context window sizes, one `pattern=tokens` entry each (`*` matches any text, the most specific entry wins, for example `my-llm-*=500000` with `my-llm-small=128000` on the next line, where the second entry wins for `my-llm-small`); yagura uses it to decide whether a sent-back worker has room to resume. A model that matches nothing is guessed as 1M if its name has `1m`, else 200k.
 

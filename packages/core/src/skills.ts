@@ -86,8 +86,11 @@ export function projectSkillChecks(db: Db, boot: Bootstrap, projectId: ProjectId
   return [...found.values()].map((c) => ({ ...c, installed: isInstalled(installed, c.skill) || codex.has(c.skill) }));
 }
 
-export function skillMethod(skills: string[]): string {
-  return skills.length ? ` Then load these project skills with the Skill tool before you change anything, and follow them: ${skills.join(", ")}.` : "";
+export function skillMethod(skills: string[], supplied = false): string {
+  if (!skills.length) return "";
+  return supplied
+    ? ` Then read and follow these project skills before you change anything: ${skills.join(", ")}.`
+    : ` Then load these project skills with the Skill tool before you change anything, and follow them: ${skills.join(", ")}.`;
 }
 
 export const REQUIRED_SKILLS: Partial<Record<Role | "doctor", readonly string[]>> = {

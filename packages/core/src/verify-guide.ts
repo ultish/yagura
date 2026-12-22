@@ -142,7 +142,7 @@ export function verifySection(guides: VerifyGuide[], acceptance: string[], proof
   if (guides.length === 0) return noGuideSection(acceptance, proof, role);
   const out: string[] = [];
   for (const g of guides) {
-    out.push(`Guide: skill \`${g.skill}\` at \`${g.dir}/\`. Load it with the Skill tool before you start.`);
+    out.push(`Guide: skill \`${g.skill}\` at \`${g.dir}/\`. Read and follow it before you start.`);
     out.push(g.pages.length ? g.pages.map((p) => `- page ${p.name}: ${p.summary}`).join("\n") : "- (no pages yet)");
   }
   const named = proof.filter((p) => p?.pages.length);

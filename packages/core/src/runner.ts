@@ -154,6 +154,10 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
   const builds = builtBefore(db, unit);
   const envValues = unitEnv(db, project.environmentId, builds);
   const guides = readVerifyGuides(checkout);
+  // Verification guides are repo-local skills too. Passing them through the
+  // required skill list lets Codex resolve `.claude/skills` in this checkout
+  // (and the normal home/plugin roots) and inject their contents up front.
+  const workerSkills = [...new Set([...projectSkills, ...guides.map((guide) => guide.skill)])];
   const proof = markNewPages(unit.proof, guides);
   if (JSON.stringify(proof) !== JSON.stringify(unit.proof)) setUnitProof(db, unit.id, proof);
   const brief: RenderedBrief = {
@@ -188,7 +192,7 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
       "opening, readying, merging, or closing a pull request: yagura does that",
     ],
     method:
-      `Load the yagura-worker skill first and follow it. Then load pstack:poteto-mode with the Skill tool and ${isUpkeep(unit) || isGuideCreate(unit) ? "use it for how you work" : `follow its ${unit.playbook ?? "feature"} playbook`}. Then load pstack:principle-prove-it-works and pstack:principle-test-behavior-not-implementation, and write the test that proves the change before the change itself. All four are required: an attempt that does not load them is sent back.` +
+      `Read and follow the yagura-worker skill first. Then read pstack:poteto-mode and ${isUpkeep(unit) || isGuideCreate(unit) ? "use it for how you work" : `follow its ${unit.playbook ?? "feature"} playbook`}. Read pstack:principle-prove-it-works and pstack:principle-test-behavior-not-implementation, and write the test that proves the change before the change itself. Use your harness's skill loader or the skill instructions included in the brief. All four skills are required.` +
       (isUpkeep(unit)
         ? " This is a guide upkeep, not a feature: follow pstack:maintain-verification-skill's pass over the repo's guide, change only files under .claude/skills/verify-*, never product code, and open no pull request or branch of your own: yagura does that."
         : "") +
@@ -196,7 +200,7 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
         ? " This is a guide creation, not a feature: follow pstack:create-verification-skill to write the repo's guide under .claude/skills/verify-<app>/, drive one feature to prove it, change only files under .claude/skills/verify-*, never product code, and open no pull request or branch of your own: yagura does that."
         : "") +
       (unit.scaffold ? " This is a scaffold unit: build the new project's skeleton the way the project skills below say, and nothing more." : "") +
-      skillMethod(projectSkills),
+      skillMethod(workerSkills, harnessId === "codex"),
     report: WORKER_REPORT,
     standing: from ? "" : briefStanding(db, project.id, "worker", attempt.id),
   };
@@ -234,13 +238,13 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
         projectId: project.id,
         role,
         inheritedSkills: reminder ? getAttempt(db, attempt.id).skills : from?.skills,
-        projectSkills,
+        projectSkills: workerSkills,
       }),
       adapter: reminder ? ctx.adapters[getAttempt(db, attempt.id).harness]! : adapter,
       policy,
       modelKind: expertNow ? "expert_model" : "model",
       legacyModel: legacyWorkerModel,
-      projectSkills,
+      projectSkills: workerSkills,
       freshPrompt: () => (from ? renderBrief({ ...brief, standing: briefStanding(db, project.id, "worker", attempt.id) }) : briefText),
       run: {
         prompt,
@@ -334,7 +338,7 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
         unavailable.length
           ? `Attempt ${attempt.n} could not load ${unavailable.join(", ")}: the plugin is not installed where agents run. Install the required skills on the daemon machine.`
           : "",
-        skipped.length ? `Attempt ${attempt.n} skipped required skills (${skipped.join(", ")}). Load each of them with the Skill tool first.` : "",
+        skipped.length ? `Attempt ${attempt.n} skipped required skills (${skipped.join(", ")}). Read and follow each one first.` : "",
       ]
         .filter(Boolean)
         .join(" "),
