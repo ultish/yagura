@@ -27,6 +27,21 @@ type CodexItem = {
 
 const quota = /usage[ _]limit|rate limit|rate_limit_exceeded|insufficient_quota|quota exceeded|\b429\b/i;
 
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+// Codex names the reset only in this text, in local time: a bare time is today's, any other day has its date. It drops the seconds, so the
+// window has surely reset only once the named minute is over.
+function quotaReset(message: string): string | null {
+  const m = /try again at (?:([a-z]{3}) (\d{1,2})(?:st|nd|rd|th), (\d{4}) )?(\d{1,2}):(\d{2}) ([ap])m/i.exec(message);
+  if (!m) return null;
+  const [, monthName, day, year, hour, minute, half] = m;
+  const today = new Date();
+  const month = monthName ? MONTHS.indexOf(monthName.toLowerCase()) : today.getMonth();
+  if (month < 0) return null;
+  const hours = (Number(hour) % 12) + (half!.toLowerCase() === "p" ? 12 : 0);
+  return new Date(Number(year ?? today.getFullYear()), month, Number(day ?? today.getDate()), hours, Number(minute) + 1).toISOString();
+}
+
 function createParser(): HarnessAdapter["parse"] {
   let answer = "";
   let error = "";
@@ -54,7 +69,7 @@ function createParser(): HarnessAdapter["parse"] {
     if (event.type === "turn.failed") {
       error = event.error?.message ?? error;
       return [
-        ...(quota.test(error) ? [{ kind: "limit", status: "rejected", resetsAt: null } as const] : []),
+        ...(quota.test(error) ? [{ kind: "limit", status: "rejected", resetsAt: quotaReset(error) } as const] : []),
         { kind: "final", text: error, isError: true, stopReason: contextLimit.test(error) ? "context_limit" : null, costUsd: null },
       ];
     }

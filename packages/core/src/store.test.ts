@@ -86,7 +86,7 @@ describe("store", () => {
     old.exec("ALTER TABLE thread_messages DROP COLUMN withdrawn_at");
     old.exec("DROP TABLE attempt_notes; DROP TABLE developer_notes");
     old.exec(
-      "ALTER TABLE attempts DROP COLUMN notes_sha; DROP TABLE project_prompt_versions; DROP TABLE prompt_suggestions; DROP TABLE prompt_review_findings; DROP TABLE prompt_reviews; ALTER TABLE units DROP COLUMN origin_proposal_id; ALTER TABLE units DROP COLUMN held_at; ALTER TABLE units DROP COLUMN hold_reason; ALTER TABLE units DROP COLUMN auto_merge_at; ALTER TABLE units DROP COLUMN auto_merge_waiting; ALTER TABLE units DROP COLUMN run_next; ALTER TABLE project_repos DROP COLUMN target; DROP TABLE branch_revert_scans; DROP TABLE scope_changes",
+      "ALTER TABLE thread_sessions DROP COLUMN harness; ALTER TABLE attempts DROP COLUMN notes_sha; DROP TABLE project_prompt_versions; DROP TABLE prompt_suggestions; DROP TABLE prompt_review_findings; DROP TABLE prompt_reviews; ALTER TABLE units DROP COLUMN origin_proposal_id; ALTER TABLE units DROP COLUMN held_at; ALTER TABLE units DROP COLUMN hold_reason; ALTER TABLE units DROP COLUMN auto_merge_at; ALTER TABLE units DROP COLUMN auto_merge_waiting; ALTER TABLE units DROP COLUMN run_next; ALTER TABLE project_repos DROP COLUMN target; DROP TABLE branch_revert_scans; DROP TABLE scope_changes",
     );
     old.prepare("UPDATE schema_version SET version = 7").run();
     old.close();
@@ -212,7 +212,7 @@ describe("store", () => {
     old.exec("ALTER TABLE thread_messages DROP COLUMN withdrawn_at");
     old.exec("DROP TABLE attempt_notes; DROP TABLE developer_notes");
     old.exec(
-      "ALTER TABLE attempts DROP COLUMN notes_sha; DROP TABLE project_prompt_versions; DROP TABLE prompt_suggestions; DROP TABLE prompt_review_findings; DROP TABLE prompt_reviews; ALTER TABLE units DROP COLUMN origin_proposal_id; ALTER TABLE units DROP COLUMN held_at; ALTER TABLE units DROP COLUMN hold_reason; ALTER TABLE units DROP COLUMN auto_merge_at; ALTER TABLE units DROP COLUMN auto_merge_waiting; ALTER TABLE units DROP COLUMN run_next; ALTER TABLE project_repos DROP COLUMN target; DROP TABLE branch_revert_scans; DROP TABLE scope_changes",
+      "ALTER TABLE thread_sessions DROP COLUMN harness; ALTER TABLE attempts DROP COLUMN notes_sha; DROP TABLE project_prompt_versions; DROP TABLE prompt_suggestions; DROP TABLE prompt_review_findings; DROP TABLE prompt_reviews; ALTER TABLE units DROP COLUMN origin_proposal_id; ALTER TABLE units DROP COLUMN held_at; ALTER TABLE units DROP COLUMN hold_reason; ALTER TABLE units DROP COLUMN auto_merge_at; ALTER TABLE units DROP COLUMN auto_merge_waiting; ALTER TABLE units DROP COLUMN run_next; ALTER TABLE project_repos DROP COLUMN target; DROP TABLE branch_revert_scans; DROP TABLE scope_changes",
     );
     old.prepare("UPDATE schema_version SET version = 5").run();
     old.close();
@@ -360,6 +360,8 @@ describe("settings", () => {
       ["lease.keep_hours", "default"],
       ["role.doctor.harness", "default"],
       ["role.doctor.model", "default"],
+      ["role.doctor.model.claude", "default"],
+      ["role.doctor.model.codex", "default"],
       ["skills.scaffold", "default"],
       ["skills.work", "default"],
       ["timebox.doctor_seconds", "default"],

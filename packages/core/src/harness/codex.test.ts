@@ -1,11 +1,11 @@
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { runAgentSession, type SessionRecorder } from "../agent.js";
 import { setSetting } from "../config.js";
 import type { ProjectId } from "../domain.js";
-import { activeHold } from "../limits.js";
+import { activeHold, holdHarness } from "../limits.js";
 import { openStore } from "../store.js";
 import type { HarnessAdapter } from "./adapter.js";
 import { claudeAdapter } from "./claude.js";
@@ -68,6 +68,77 @@ describe("Codex CLI", () => {
       kind: "limit",
       status: "rejected",
     });
+  });
+});
+
+describe("Codex usage limit reset time", () => {
+  afterEach(() => vi.useRealTimers());
+
+  const resetsAt = (when: string) => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 22, 8, 30), toFake: ["Date"] });
+    const message = `You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or ${when}`;
+    const [limit] = codexAdapter.createParser!()(JSON.stringify({ type: "turn.failed", error: { message } }));
+    return limit?.kind === "limit" ? limit.resetsAt : undefined;
+  };
+
+  it.each([
+    ["a date", "try again at Dec 27th, 2026 8:58 AM.", new Date(2026, 11, 27, 8, 59)],
+    ["a date just after midnight", "try again at Jan 1st, 2027 12:09 AM.", new Date(2027, 0, 1, 0, 10)],
+    ["a time later today", "try again at 1:58 PM.", new Date(2026, 11, 22, 13, 59)],
+    ["a time just after noon", "try again at 12:09 PM.", new Date(2026, 11, 22, 12, 10)],
+    ["a time that has passed, as today's and not tomorrow's", "try again at 8:20 AM.", new Date(2026, 11, 22, 8, 21)],
+  ])("waits out the minute named by %s", (_, when, expected) => {
+    expect(resetsAt(when)).toBe(expected.toISOString());
+  });
+
+  it.each(["try again later.", "try again at Foo 27th, 2026 8:58 AM."])("leaves the reset unknown for %s", (when) => {
+    expect(resetsAt(when)).toBeNull();
+  });
+});
+
+describe("a hold on a harness that works again", () => {
+  const run = async (events: unknown[], opts: { before?: boolean; during?: boolean }) => {
+    const db = openStore(":memory:");
+    const root = mkdtempSync(join(tmpdir(), "yagura-hold-"));
+    const hold = (hours: number) => holdHarness(db, "claude", new Date(Date.now() + hours * 3_600_000).toISOString(), "weekly limit");
+    if (opts.before) hold(1);
+    const recorder: SessionRecorder = {
+      env: { YAGURA_ROLE: "lead" },
+      started: () => {
+        if (opts.during) hold(2);
+      },
+      session: () => {},
+      usage: () => {},
+      cost: () => {},
+      finished: () => [],
+    };
+    const adapter = harness("claude", events, []);
+    await runAgentSession(
+      { db, boot: { home: root, skillsDir: root, bind: "", port: 0, tokenFile: "", auth: true }, adapters: { claude: adapter }, cli: [] },
+      {
+        recorder,
+        adapter,
+        run: { prompt: "brief", bin: null, model: null, permissionMode: "", pluginDirs: [], addDirs: [], extraArgs: [] },
+        cwd: root,
+        env: {},
+        timeboxSeconds: 30,
+        logPath: join(root, "session.jsonl"),
+      },
+    );
+    return activeHold(db, "claude");
+  };
+
+  it("ends when a session started under it succeeds", async () => {
+    expect(await run([result("done")], { before: true })).toBeNull();
+  });
+
+  it("stays when that session fails", async () => {
+    expect(await run([result("broken", true)], { before: true })).not.toBeNull();
+  });
+
+  it("stays when another session was refused after this one started", async () => {
+    expect(await run([result("done")], { during: true })).not.toBeNull();
+    expect(await run([result("done")], { before: true, during: true })).not.toBeNull();
   });
 });
 

@@ -480,6 +480,7 @@ export const SETTING_DOCS: Record<SettingKey, SettingDoc> = {
   },
   "role.watchman.model.claude": {
     group: "The watchman",
+    emptyMeans: "the legacy watchman model when Claude is the selected watchman harness, otherwise Claude's default model",
     title: "Claude model for the watchman",
     help: "Model Claude uses for watchman turns (empty: use the legacy watchman model when Claude is selected, otherwise Claude's default).",
     example: "claude-sonnet-5-5",
@@ -487,6 +488,7 @@ export const SETTING_DOCS: Record<SettingKey, SettingDoc> = {
   },
   "role.watchman.model.codex": {
     group: "The watchman",
+    emptyMeans: "the legacy watchman model when Codex is the selected watchman harness, otherwise Codex's default model",
     title: "Codex model for the watchman",
     help: "Model Codex uses for watchman turns (empty: use the legacy watchman model when Codex is selected, otherwise Codex's default).",
     example: "gpt-5-codex",

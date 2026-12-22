@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { runAgentSession, type SessionRecorder } from "./agent.js";
-import type { Bootstrap } from "./config.js";
+import { setSetting, type Bootstrap } from "./config.js";
 import { claudeAdapter } from "./harness/claude.js";
 import type { HarnessAdapter } from "./harness/adapter.js";
 import { layout } from "./paths.js";
@@ -75,13 +75,14 @@ describe("runAgentSession", () => {
     const bin = join(root, "claude");
     writeFileSync(bin, '#!/bin/sh\nhead -n1 >/dev/null\necho "depth=$CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH" >&2\nexit 1\n');
     chmodSync(bin, 0o755);
+    setSetting(ctx.db, "global", "", "harness.claude.bin", bin);
     const before = process.env.CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH;
     process.env.CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH = "5";
     try {
       await runAgentSession(ctx, {
         recorder,
         adapter: claudeAdapter,
-        run: { prompt: "the brief", bin, model: null, permissionMode: "bypassPermissions", pluginDirs: [], addDirs: [], extraArgs: [] },
+        run: { prompt: "the brief", bin: null, model: null, permissionMode: "bypassPermissions", pluginDirs: [], addDirs: [], extraArgs: [] },
         cwd: root,
         env: {},
         timeboxSeconds: 30,
@@ -105,6 +106,7 @@ describe("runAgentSession", () => {
         '#!/bin/sh\nhead -n1 >/dev/null\nenv | grep -c "^PSTACK_DISABLE_WORKTREES=" >&2\necho "value=$PSTACK_DISABLE_WORKTREES" >&2\nexit 1\n',
       );
       chmodSync(bin, 0o755);
+      setSetting(ctx.db, "global", "", "harness.claude.bin", bin);
       const before = process.env.PSTACK_DISABLE_WORKTREES;
       if (daemonValue === undefined) delete process.env.PSTACK_DISABLE_WORKTREES;
       else process.env.PSTACK_DISABLE_WORKTREES = daemonValue;
@@ -112,7 +114,7 @@ describe("runAgentSession", () => {
         await runAgentSession(ctx, {
           recorder: { ...recorder, env: { ...recorder.env, YAGURA_ROLE: role } },
           adapter: claudeAdapter,
-          run: { prompt: "the brief", bin, model: null, permissionMode: "bypassPermissions", pluginDirs: [], addDirs: [], extraArgs: [] },
+          run: { prompt: "the brief", bin: null, model: null, permissionMode: "bypassPermissions", pluginDirs: [], addDirs: [], extraArgs: [] },
           cwd: root,
           env: {},
           timeboxSeconds: 30,
@@ -144,12 +146,13 @@ async function replay(script: string, over: Partial<SessionRecorder> = {}) {
   const bin = join(root, "claude");
   writeFileSync(bin, `#!/bin/sh\n${script}\n`);
   chmodSync(bin, 0o755);
+  setSetting(ctx.db, "global", "", "harness.claude.bin", bin);
   const stored = { contextPeak: 0, tokensOut: 0 };
   const logPath = join(root, "logs", "u1.1.jsonl");
   await runAgentSession(ctx, {
     recorder: { ...recorder, usage: (contextPeak, tokensOut) => Object.assign(stored, { contextPeak, tokensOut }), ...over },
     adapter: claudeAdapter,
-    run: { prompt: "the brief", bin, model: null, permissionMode: "bypassPermissions", pluginDirs: [], addDirs: [], extraArgs: [] },
+    run: { prompt: "the brief", bin: null, model: null, permissionMode: "bypassPermissions", pluginDirs: [], addDirs: [], extraArgs: [] },
     cwd: root,
     env: {},
     timeboxSeconds: 30,

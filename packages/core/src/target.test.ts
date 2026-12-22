@@ -408,7 +408,7 @@ describe("an existing home", () => {
     const waiting = newUnit();
     db.prepare("UPDATE units SET branch = 'yagura/p/u1' WHERE id = ?").run(started.id);
     db.exec(
-      "ALTER TABLE project_repos DROP COLUMN target; DROP TABLE branch_revert_scans; DROP TABLE scope_changes; ALTER TABLE units DROP COLUMN auto_merge_at; ALTER TABLE units DROP COLUMN auto_merge_waiting; ALTER TABLE units DROP COLUMN run_next; UPDATE schema_version SET version = 16",
+      "ALTER TABLE thread_sessions DROP COLUMN harness; ALTER TABLE project_repos DROP COLUMN target; DROP TABLE branch_revert_scans; DROP TABLE scope_changes; ALTER TABLE units DROP COLUMN auto_merge_at; ALTER TABLE units DROP COLUMN auto_merge_waiting; ALTER TABLE units DROP COLUMN run_next; UPDATE schema_version SET version = 16",
     );
     db.close();
 

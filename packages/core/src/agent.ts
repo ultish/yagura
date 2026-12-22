@@ -9,7 +9,7 @@ import { resolveSetting, type Bootstrap } from "./config.js";
 import type { Attempt, HarnessEvent, ProjectId, Role, Unit } from "./domain.js";
 import type { HarnessAdapter, HarnessRun } from "./harness/adapter.js";
 import { harnessHasRoom, modelForHarness, type HarnessPolicy } from "./harness/policy.js";
-import { activeHold, contextLimit, holdHarness, limitUntil } from "./limits.js";
+import { activeHold, clearHold, contextLimit, holdHarness, limitUntil } from "./limits.js";
 import { missingSkills, REQUIRED_SKILLS } from "./skills.js";
 import { steerChannel, type SteerChannel } from "./steer.js";
 import { logCmdPath, logStderrPath, logStdinPath, logTimesPath } from "./paths.js";
@@ -211,8 +211,12 @@ export async function runAgentSession(ctx: RunContext, s: SessionSpec): Promise<
   };
 
   for (;;) {
+    const heldAtStart = activeHold(ctx.db, adapter.id);
     const once = await runOnce(ctx, { ...s, adapter }, run, usage, skills);
     const final = once.result.final;
+    const succeeded = !once.refused && !once.result.timedOut && once.result.exitCode === 0 && final?.isError === false;
+    // A hold set or extended while this session ran is newer news than its success.
+    if (heldAtStart && succeeded && activeHold(ctx.db, adapter.id)?.until === heldAtStart.until) clearHold(ctx.db, adapter.id);
     const outOfContext =
       !once.refused &&
       !once.result.timedOut &&
