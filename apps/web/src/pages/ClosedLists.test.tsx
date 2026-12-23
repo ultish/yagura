@@ -247,6 +247,7 @@ it.each([
     attempt(1, "queued", "queued", null),
   ];
   vi.stubGlobal("fetch", async (path: string) => {
+    if (path.includes("/shots")) return Response.json({ shots: [], comparing: 0 });
     const seq = Number(/units\/(\d+)\/story/.exec(path)?.[1]);
     return Response.json({
       projectId: "live",

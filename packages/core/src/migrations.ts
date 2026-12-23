@@ -192,6 +192,13 @@ CREATE INDEX scope_changes_gate ON scope_changes (gate_id);`,
   { version: 20, sql: "ALTER TABLE units ADD COLUMN run_next INTEGER;" },
   // Keep watchman sessions tied to their harness so switching harnesses never resumes an incompatible session ID.
   { version: 21, sql: "ALTER TABLE thread_sessions ADD COLUMN harness TEXT NOT NULL DEFAULT 'claude';" },
+  // How different two stored pictures look, by content, so each pair is compared once.
+  // Deleting a stored file needs to know whether another run saved the same content, and a run whose files were deleted says so.
+  // SQLite checks both artifact references on every deleted row, which without an index reads all of evidence_runs.
+  {
+    version: 22,
+    sql: "CREATE INDEX artifacts_sha ON artifacts (sha256); CREATE INDEX evidence_runs_stdout ON evidence_runs (stdout_artifact_id); CREATE INDEX evidence_runs_stderr ON evidence_runs (stderr_artifact_id); ALTER TABLE evidence_runs ADD COLUMN files_deleted INTEGER NOT NULL DEFAULT 0; CREATE TABLE shot_diffs (before_sha TEXT NOT NULL, after_sha TEXT NOT NULL, percent REAL, top INTEGER NOT NULL, width INTEGER NOT NULL, PRIMARY KEY (before_sha, after_sha));",
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1)?.version ?? 1;

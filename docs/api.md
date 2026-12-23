@@ -388,6 +388,12 @@ Purpose: the unit's change, from the merge commit or else from its last handed-o
 
 - Response: `{ code: null }` when there is nothing yet, or `{ code }` where `code` is a [Change](#change) with `source: "merged" | "branch"` and `branch: string | null` added.
 
+### `GET /api/projects/:id/units/:seq/shots`
+
+Purpose: the unit's screenshots, compared with how each screen looked before it, the clearest changes first.
+
+- Response: `{ shots: Shot[], comparing: number }` ([Shot](#shot)). `comparing` is how many are still being compared; ask again until it is 0.
+
 ### `GET /api/projects/:id/units/:seq/disagreements`
 
 Purpose: what you can do when you disagree with something an agent said about this unit.
@@ -540,6 +546,18 @@ Purpose: stop a running agent.
 
 - Body: `{ note? }`.
 - Response: `{ stopped: true }`, or `409`.
+
+### `GET /api/evidence/usage`
+
+Purpose: how much space saved evidence takes, and how much a clean-up would free.
+
+- Response: `{ bytes, finished: { bytes, files, units } }`. `finished` covers the files of merged and dropped units.
+
+### `POST /api/evidence/clean-up`
+
+Purpose: delete the files saved by the runs of merged and dropped units, screenshots included. Runs, their results and their printed output stay. This cannot be undone.
+
+- Response: `{ files, bytes }`, what was deleted and freed.
 
 ### `GET /api/evidence/:id`
 
@@ -1104,7 +1122,11 @@ One of, by `kind`:
 
 ### EvidenceRun
 
-`{ id, attemptId, at: "base" | "head", sha, label, page: string | null, command, exitCode: number | null, timedOut, tampered, durationMs, stdoutArtifactId: number | null, stderrArtifactId: number | null }`
+`{ id, attemptId, at: "base" | "head", sha, label, page: string | null, filesDeleted, command, exitCode: number | null, timedOut, tampered, durationMs, stdoutArtifactId: number | null, stderrArtifactId: number | null }`
+
+### Shot
+
+`{ name, subject, variant, change: "new" | "changed" | "slight" | "same" | "comparing", percent: number | null, top, after, before: number | null, runId, attemptId }`. `after` and `before` are artifact ids for `GET /api/artifacts/:id`. `top` is where the change starts, as a share of the picture's width. `before` is `null` when there is no earlier picture.
 
 ### Steer
 

@@ -3,7 +3,7 @@ import { answerLabels, groupGates } from "../lib/gates";
 import { actionEntries } from "../lib/actions";
 import { proofLine } from "../lib/proof";
 import { Info } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import type { RepoAt } from "./Repo";
 import type { UnitState } from "@yagura/core";
 import { api, useApi, useNow, useQuery, type RequestLink, type StoryEntry, type StoryLine, type UnitCode, type UnitStory } from "../api";
@@ -20,6 +20,7 @@ import { FACTS, useMediaQuery } from "../lib/media";
 import { GuideNotice } from "../ui/GuideNotice";
 import { UnitSpec } from "../ui/UnitSpec";
 import { Slideout } from "../ui/Slideout";
+import { ScreensTab, ShotStrip, useShots } from "../ui/Shots";
 import { AskWatch } from "../ui/AskWatch";
 import { DropButton } from "../ui/DropButton";
 import { Link } from "../ui/Link";
@@ -563,7 +564,7 @@ function RunNext({ base, marked, reload }: { base: string; marked: boolean; relo
 
 type Form = "retry" | "stop" | "hold" | "release" | "disagree" | null;
 
-export function StatusCard({ story, tone, reload }: { story: UnitStory; tone: string; reload: () => void }) {
+export function StatusCard({ story, tone, reload, shots }: { story: UnitStory; tone: string; reload: () => void; shots?: ReactNode }) {
   const [form, setForm] = useState<Form>(null);
   const u = story.unit;
   const base = `/api/projects/${story.projectId}/units/${u.seq}`;
@@ -642,6 +643,7 @@ export function StatusCard({ story, tone, reload }: { story: UnitStory; tone: st
       {form === "disagree" && lines.length > 0 && (
         <Disagreement unit={{ projectId: story.projectId, seq: u.seq }} options={lines} initial={lines.at(-1)!.ref} onDone={done} />
       )}
+      {shots}
       {!form && offersAutoMerge && <AutoMerge story={story} base={base} reload={reload} />}
       {!form && actions.length > 0 && (
         <div className="unit-now-actions">
@@ -749,11 +751,12 @@ function Title({ projectId, seq, title, onSaved }: { projectId: string; seq: num
   );
 }
 
-type Tab = "timeline" | "code" | "agents" | "deps";
+type Tab = "timeline" | "screens" | "code" | "agents" | "deps";
 
 export function Unit({ projectId, seq }: { projectId: string; seq: number }) {
   const projectName = useProjectName();
   const { data: story, error, reload } = useApi<UnitStory>(`/api/projects/${projectId}/units/${seq}/story`);
+  const shots = useShots(projectId, seq);
   const query = useQuery();
   const narrow = useMediaQuery(FACTS);
   const [details, setDetails] = useState(false);
@@ -762,7 +765,7 @@ export function Unit({ projectId, seq }: { projectId: string; seq: number }) {
   const live = useLiveStep(story?.running ?? null);
   const pinTabs = usePinnedHeight("--tabs-h");
   const raw = query.get("tab");
-  const tab: Tab = raw === "code" || raw === "agents" || raw === "deps" ? raw : "timeline";
+  const tab: Tab = raw === "screens" || raw === "code" || raw === "agents" || raw === "deps" ? raw : "timeline";
   if (error)
     return (
       <main style={{ padding: 36 }} className="s-bell">
@@ -781,6 +784,7 @@ export function Unit({ projectId, seq }: { projectId: string; seq: number }) {
   const pick = (s: UnitState | null) => setPicked((p) => (s === null || p === s ? null : s));
   const tabs: [Tab, string][] = [
     ["timeline", "Timeline"],
+    ...(shots?.shots.length || tab === "screens" ? [["screens", `Screens (${shots?.shots.length ?? 0})`] as [Tab, string]] : []),
     ["code", "Code"],
     ["agents", `Agents (${own.length})`],
     ["deps", story.dependencies.length ? `Dependencies (${story.dependencies.length})` : "Dependencies"],
@@ -887,7 +891,12 @@ export function Unit({ projectId, seq }: { projectId: string; seq: number }) {
       <div className="story-split">
         <div className="story-main">
           {u.repoId && u.playbook !== "guide-create" && <GuideNotice repoId={u.repoId} projects={[projectId]} onChange={reload} />}
-          <StatusCard story={story} tone={tone} reload={reload} />
+          <StatusCard
+            story={story}
+            tone={tone}
+            reload={reload}
+            shots={tab === "screens" ? null : <ShotStrip data={shots} tab={`/p/${projectId}/u/${u.seq}?tab=screens`} />}
+          />
           <div ref={pinTabs} className="hub-tabs sticky" role="tablist" aria-label="Unit details">
             {tabs.map(([k, label]) => (
               <Link
@@ -907,6 +916,7 @@ export function Unit({ projectId, seq }: { projectId: string; seq: number }) {
             <StateMap moves={story.moves} state={u.state} tone={tone} working={!!story.running} label={live} picked={picked} onPick={pick} />
           )}
           {tab === "timeline" && <Timeline story={story} picked={picked} onPick={pick} reload={reload} order={order} />}
+          {tab === "screens" && <ScreensTab data={shots} />}
           {tab === "code" && <CodeTab story={story} />}
           {tab === "agents" && <AgentsTab story={story} order={order} />}
           {tab === "deps" && <DependenciesTab story={story} />}

@@ -1,6 +1,7 @@
 import { useProjectName } from "../lib/project-names";
 import { useRef, useState } from "react";
 import { api, streamUrl, useApi, type SettingsOverview } from "../api";
+import { size } from "../ui/size";
 import { Link } from "../ui/Link";
 import { useAction } from "../ui/rows";
 import { SettingsList } from "../ui/settings";
@@ -54,6 +55,78 @@ function Transfer({ onImported }: { onImported: () => void }) {
   );
 }
 
+interface EvidenceUsage {
+  bytes: number;
+  finished: { bytes: number; files: number; units: number };
+}
+
+const count = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
+
+export function SavedEvidence() {
+  const { data, error, reload } = useApi<EvidenceUsage>("/api/evidence/usage");
+  const action = useAction();
+  const [asking, setAsking] = useState(false);
+  const [freed, setFreed] = useState<{ files: number; bytes: number } | null>(null);
+  const f = data?.finished;
+  return (
+    <section aria-label="Saved evidence">
+      <div className="gh">
+        <h2 className="h2">Saved evidence</h2>
+      </div>
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", padding: "10px 0", borderTop: "1px solid var(--line2)", fontSize: 14 }}>
+        {error && <span className="s-bell">{error}</span>}
+        {!data && !error && <span className="muted">Adding it up…</span>}
+        {f && !asking && (
+          <>
+            <span>
+              {size(data.bytes)} in all.{" "}
+              {f.files
+                ? `${size(f.bytes)} of it is screenshots and files from ${count(f.units, "finished unit")}.`
+                : "Finished units have no files to clean up."}
+            </span>
+            {f.files > 0 && (
+              <button className="btn" type="button" onClick={() => setAsking(true)}>
+                Clean up…
+              </button>
+            )}
+          </>
+        )}
+        {f && asking && (
+          <>
+            <span>
+              Delete {count(f.files, "file")} from {count(f.units, "finished unit")}, screenshots included? What each run did, its result and its printed output
+              stay. This cannot be undone.
+            </span>
+            <button
+              className="btn"
+              type="button"
+              disabled={action.busy}
+              onClick={() =>
+                void action.run(async () => {
+                  setFreed(await api("/api/evidence/clean-up", { method: "POST" }));
+                  setAsking(false);
+                  reload();
+                })
+              }
+            >
+              {action.busy ? "Deleting…" : "Delete them"}
+            </button>
+            <button className="btn" type="button" disabled={action.busy} onClick={() => setAsking(false)}>
+              Keep them
+            </button>
+          </>
+        )}
+        {freed && (
+          <span className="s-pine">
+            Deleted {count(freed.files, "file")}, {size(freed.bytes)} freed.
+          </span>
+        )}
+        {action.error && <span className="s-bell">{action.error}</span>}
+      </div>
+    </section>
+  );
+}
+
 export function Settings() {
   const projectName = useProjectName();
   const { data, error, reload } = useApi<SettingsOverview>("/api/settings/overview");
@@ -80,6 +153,7 @@ export function Settings() {
         <Link to="/prompts">Prompts: the guidance each agent role follows, the watchman's included →</Link>
       </div>
       <Transfer onImported={reload} />
+      <SavedEvidence />
       {error && <div className="s-bell">{error}</div>}
       {caps && caps["project.max_in_flight"].length > 0 && (
         <section>

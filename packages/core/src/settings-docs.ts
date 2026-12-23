@@ -11,6 +11,7 @@ export const SETTING_GROUPS = [
   "Issues",
   "Verification guide",
   "Test deployments",
+  "Saved evidence",
   "The watchman",
   "The claude command",
   "The codex command",
@@ -469,6 +470,14 @@ export const SETTING_DOCS: Record<SettingKey, SettingDoc> = {
     title: "Hours a kept deployment lives",
     help: "A deployment kept by the setting above is deleted after this many hours.",
     example: "2",
+  },
+
+  "evidence.keep_days": {
+    group: "Saved evidence",
+    emptyMeans: "keep them until you press Clean up",
+    title: "Days to keep a finished unit's screenshots and files",
+    help: "Counted from when the unit is merged or dropped. What each run did, its result and its printed output always stay. Build and dependency folders (node_modules, target, build and the like) go as soon as the unit is finished, whatever this says; pictures in build folders stay.",
+    example: "30",
   },
 
   "role.watchman.model": {

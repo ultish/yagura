@@ -222,6 +222,13 @@ export const SETTINGS = {
   "lease.keep": z.enum(["never", "failed", "always"]).default("never").describe("Keep what a verification deployed afterwards"),
   "lease.keep_hours": z.number().positive().default(2).describe("Hours a kept namespace or slot lives before it is deleted"),
   "gates.timeout_hours": z.number().positive().nullable().default(24).describe("Hours before an unanswered question takes its default (empty: never)"),
+  "evidence.keep_days": z
+    .number()
+    .int()
+    .positive()
+    .nullable()
+    .default(null)
+    .describe("Days after a unit is merged or dropped before the files its runs saved are deleted (empty: keep them until you clean up)"),
   "forge.repo": z.string().nullable().default(null).describe("The repo on the forge as [host/]owner/name (empty: read from the repo URL)"),
   "forge.gh_bin": z.string().default("gh").describe("The gh CLI yagura runs for GitHub"),
   "forge.glab_bin": z.string().default("glab").describe("The glab CLI yagura runs for GitLab"),
@@ -322,6 +329,7 @@ export const SETTING_LAYERS: Record<SettingKey, readonly OverrideScope[]> = {
   "gates.timeout_hours": P,
   "lease.keep": PE,
   "lease.keep_hours": PE,
+  "evidence.keep_days": P,
   "forge.repo": R,
   "forge.gh_bin": [],
   "forge.glab_bin": [],

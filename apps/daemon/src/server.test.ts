@@ -33,6 +33,7 @@ import {
   type Db,
   type ProjectId,
   type RepoId,
+  type UnitId,
 } from "@yagura/core";
 import { createApp } from "./server.js";
 
@@ -569,6 +570,33 @@ describe("daemon API", () => {
     expect(await (await post("/api/projects/orders/units/1/tag", { tag: "v1.2.0" })).json()).toMatchObject({ seq: 1, tag: "v1.2.0", tagPushedAt: null });
     expect((await post("/api/projects/orders/units/1/tag", { tag: "-f" })).status).toBe(400);
     expect(await (await post("/api/projects/orders/units/1/tag", { tag: null })).json()).toMatchObject({ tag: null });
+  });
+
+  it("adds up finished units' files and deletes them when asked", async () => {
+    const attempt = 1 as AttemptId;
+    const run = Number(
+      db
+        .prepare(
+          "INSERT INTO evidence_runs (attempt_id, at, sha, label, command, exit_code, duration_ms, created_at) VALUES (1, 'head', 'x', 'shots', 'true', 0, 1, 't')",
+        )
+        .run().lastInsertRowid,
+    );
+    putArtifact(db, boot, {
+      projectId: project,
+      attemptId: attempt,
+      kind: "file",
+      label: "shots@head home.png",
+      data: Buffer.from("picture"),
+      evidenceRunId: run,
+    });
+    const usage = async () => ((await (await get("/api/evidence/usage")).json()) as { finished: unknown }).finished;
+    expect(await usage()).toEqual({ bytes: 0, files: 0, units: 0 });
+    transitionUnit(db, 1 as UnitId, "dropped");
+    expect(await usage()).toEqual({ bytes: 7, files: 1, units: 1 });
+    const cleaned = await app.request("/api/evidence/clean-up", { method: "POST", headers: { authorization: "Bearer secret" } });
+    expect(await cleaned.json()).toEqual({ files: 1, bytes: 7 });
+    const after = (await (await get(`/api/evidence/${run}`)).json()) as { run: { filesDeleted: number }; artifacts: unknown[] };
+    expect([after.run.filesDeleted, after.artifacts]).toEqual([1, []]);
   });
 
   it("reports what yagura has spent, in total and today", async () => {

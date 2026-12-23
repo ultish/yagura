@@ -3582,3 +3582,122 @@ input:not([type="checkbox"], [type="radio"]) {
 .project-links .disclosure-heading {
   font: inherit;
 }
+
+.shot-strip {
+  margin-top: 14px;
+}
+.shot-sum {
+  font-size: 13px;
+  margin: 8px 0 0;
+}
+.shot-grid {
+  display: grid;
+  max-width: 1000px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 124px), 1fr));
+  gap: 10px;
+}
+.shot-grid.big {
+  max-width: none;
+  grid-template-columns: repeat(auto-fill, minmax(min(calc(50% - 5px), 210px), 1fr));
+  margin: 12px 0;
+}
+.shot {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  text-align: left;
+  background: var(--bg);
+  border: 1px solid var(--btnline);
+  border-radius: 4px;
+  overflow: hidden;
+  cursor: pointer;
+  min-width: 0;
+}
+.shot:hover {
+  border-color: var(--muted);
+}
+.shot-crop {
+  display: block;
+  height: 120px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line2);
+}
+.big .shot-crop {
+  height: 180px;
+}
+.shot-crop img {
+  display: block;
+  width: 100%;
+}
+.shot-text {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 8px;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.shot-text b {
+  color: var(--text);
+}
+.shot-text b::first-letter {
+  text-transform: uppercase;
+}
+.shot-fold {
+  border-top: 1px solid var(--line2);
+  padding: 10px 0;
+}
+.shot-fold summary {
+  cursor: pointer;
+}
+.shot-viewer {
+  width: min(1200px, 94vw);
+  max-width: none;
+  max-height: 94dvh;
+  padding: 0;
+  background: var(--bg2);
+  color: var(--text);
+  border: 1px solid var(--btnline);
+  border-radius: 8px;
+}
+.shot-viewer::backdrop {
+  background: rgb(0 0 0 / 0.65);
+}
+.shot-panel {
+  padding: 14px 18px 18px;
+}
+.shot-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+}
+.shot-bar .muted {
+  flex: 1 1 220px;
+  font-size: 13px;
+}
+.shot-sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.shot-sides figure {
+  margin: 0;
+}
+.shot-sides figcaption {
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.shot-frame {
+  max-height: 72dvh;
+  overflow: auto;
+  border: 1px solid var(--line2);
+  border-radius: 4px;
+}
+.shot-frame img {
+  display: block;
+  width: 100%;
+}

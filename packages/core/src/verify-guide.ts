@@ -76,7 +76,7 @@ export function readVerifyGuides(checkout: string): VerifyGuide[] {
   return guides.sort((a, b) => a.skill.localeCompare(b.skill));
 }
 
-const RULES = `- Drive the guide through \`yagura evidence run --page <page> -- <command>\` so each drive is a recorded run you can cite, tied to its page. Write proof files to \`$YAGURA_EVIDENCE\`, never into the checkout.
+const RULES = `- Drive the guide through \`yagura evidence run --page <page> -- <command>\` so each drive is a recorded run you can cite, tied to its page. Write proof files to \`$YAGURA_EVIDENCE\`, never into the checkout. If your own script saves a page's output there, give that log a name the page does not use: a page that prints a log of the same name copies it into itself until the disk is full.
 - Make every drive exit non-zero when anything differs from what the page says it returns (use \`curl -f\` and compare the body), so a run's exit code means something: a new page must fail on the base, and a drive that succeeds without the change proves nothing.
 - The guide's ports and paths are examples. Pick a free port and a temporary directory of your own, so units running side by side do not collide, and stop what you started.
 - Drive a page by running its commands as written, then compare what comes back with what the page says it returns. A difference is a stale page or a defect in the code, never something to skip: the worker corrects the page in its branch (and says so with --decision) or fixes the code; the judge records a finding. Do this again after you merge the base branch.`;

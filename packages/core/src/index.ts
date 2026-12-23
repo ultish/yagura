@@ -20,6 +20,8 @@ export * from "./limits.js";
 export * from "./issues.js";
 export * from "./evidence.js";
 export * from "./evidence-cli.js";
+export * from "./evidence-prune.js";
+export * from "./shots.js";
 export * from "./agentcli.js";
 export * from "./records.js";
 export * from "./record-cli.js";

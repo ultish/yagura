@@ -4,6 +4,7 @@ import { DisagreeButton, DisagreeForm, type DisagreeOption } from "./Disagree";
 import { streamUrl, useApi, type EvidenceRun } from "../api";
 import { followTheme, languageOf, monaco } from "../lib/monaco";
 import { duration, sha } from "../lib/format";
+import { size } from "./size";
 import { Link } from "./Link";
 
 interface ArtifactInfo {
@@ -42,16 +43,12 @@ function useText(url: string | null): string | null {
   return text;
 }
 
-function kb(bytes: number): string {
-  return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(bytes < 10240 ? 1 : 0)} KB`;
-}
-
 function TextArtifact({ a }: { a: ArtifactInfo }) {
   const text = useText(a.bytes <= PREVIEW_BYTES ? `/api/artifacts/${a.id}` : null);
   if (a.bytes > PREVIEW_BYTES)
     return (
       <div className="muted" style={{ fontSize: 13 }}>
-        Too large to preview ({kb(a.bytes)}). <a href={streamUrl(`/api/artifacts/${a.id}?download=1`)}>Download</a>
+        Too large to preview ({size(a.bytes)}). <a href={streamUrl(`/api/artifacts/${a.id}?download=1`)}>Download</a>
       </div>
     );
   return (
@@ -67,7 +64,7 @@ function Artifact({ a }: { a: ArtifactInfo }) {
     <figure style={{ margin: 0, display: "flex", flexDirection: "column", gap: 6 }}>
       <figcaption className="facts">
         <b>{a.name}</b>
-        <span>{kb(a.bytes)}</span>
+        <span>{size(a.bytes)}</span>
         <a href={streamUrl(`/api/artifacts/${a.id}?download=1`)}>download</a>
       </figcaption>
       {a.bytes === 0 ? (
@@ -115,9 +112,14 @@ export function RunView({ runId }: { runId: number }) {
       {streams.map((a) => (
         <Artifact key={a.id} a={a} />
       ))}
+      {r.filesDeleted > 0 && (
+        <div className="muted" style={{ fontSize: 13 }}>
+          {r.filesDeleted} {r.filesDeleted === 1 ? "file" : "files"} this run saved {r.filesDeleted === 1 ? "was" : "were"} deleted in a clean-up.
+        </div>
+      )}
       {files.length > 0 ? (
         files.map((a) => <Artifact key={a.id} a={a} />)
-      ) : (
+      ) : r.filesDeleted > 0 ? null : (
         <div className="muted" style={{ fontSize: 13 }}>
           The run saved no files. Anything a check writes to $YAGURA_EVIDENCE (screenshots, reports) shows up here.
         </div>

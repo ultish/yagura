@@ -177,6 +177,9 @@ import {
   artifactName,
   getEvidenceRun,
   runArtifacts,
+  clearFinishedEvidence,
+  evidenceUsage,
+  unitShots,
   addEnvironment,
   clearSetting,
   describeSettings,
@@ -394,6 +397,9 @@ export function createApp(opts: ServerOptions): Hono {
   app.get("/api/projects/:id/units/:seq/code", async (c) =>
     c.json({ code: await unitCode(db, boot, getUnitBySeq(db, c.req.param("id") as ProjectId, Number(c.req.param("seq")))) }),
   );
+  app.get("/api/projects/:id/units/:seq/shots", (c) =>
+    c.json(unitShots(db, boot, getUnitBySeq(db, c.req.param("id") as ProjectId, Number(c.req.param("seq"))))),
+  );
   app.get("/api/projects/:id/units/:seq/disagreements", (c) =>
     c.json(disagreementChoices(getUnitBySeq(db, c.req.param("id") as ProjectId, Number(c.req.param("seq"))))),
   );
@@ -598,6 +604,8 @@ export function createApp(opts: ServerOptions): Hono {
       "content-disposition": `${c.req.query("download") ? "attachment" : "inline"}; filename="${name.split("/").pop()!.replace(/"/g, "")}"`,
     });
   });
+  app.get("/api/evidence/usage", (c) => c.json(evidenceUsage(db)));
+  app.post("/api/evidence/clean-up", async (c) => c.json(await clearFinishedEvidence(db, boot)));
   app.get("/api/evidence/:id", (c) => {
     const id = Number(c.req.param("id"));
     return c.json({ run: getEvidenceRun(db, id), artifacts: runArtifacts(db, boot, id) });

@@ -54,6 +54,9 @@ import { doctorWakes, runDoctor, runningDoctorRuns, stopDoctorRun } from "./doct
 import { publishDue, publishTestBuild } from "./publish.js";
 import { scheduleUpkeep } from "./upkeep.js";
 import { getSpec } from "./spec.js";
+import { sweepEvidence } from "./evidence.js";
+import { compareUnitShots } from "./shots.js";
+import { pruneEvidence } from "./evidence-prune.js";
 import { sweepWorktrees } from "./worktrees.js";
 import { savedHandoff } from "./finish.js";
 
@@ -561,6 +564,12 @@ export class Engine {
       this.lastSweep = Date.now();
       const swept = await sweepWorktrees(this.db, this.ctx.boot, (line) => this.log(line));
       if (swept) this.log(`  removed ${swept} checkout(s) of finished units`);
+      const leftovers = await sweepEvidence(this.ctx.boot, (line) => this.log(line));
+      if (leftovers) this.log(`  removed ${leftovers} evidence folder(s) left by interrupted runs`);
+      for (const u of this.db.prepare("SELECT id FROM units WHERE state = 'ready'").all() as { id: UnitId }[])
+        void compareUnitShots(this.db, this.ctx.boot, getUnit(this.db, u.id)).catch((e: unknown) => this.log(`✗ comparing screenshots: ${String(e)}`));
+      const pruned = await pruneEvidence(this.db, this.ctx.boot, { budgetMs: PRUNE_BUDGET_MS });
+      if (pruned.files) this.log(`  deleted ${pruned.files} saved file(s) of finished units, ${Math.round(pruned.bytes / 1024 ** 2)} MB`);
     }
     const expired = await reapKept(this.db, this.ctx.boot);
     if (expired) this.log(`  deleted ${expired} kept slot(s) past their time`);
@@ -787,4 +796,6 @@ export class Engine {
 }
 
 const SWEEP_MS = 60_000;
+// The engine waits for it, so a first clean-up of a large home is spread over several sweeps.
+const PRUNE_BUDGET_MS = 3_000;
 const REVERT_SCAN_MS = 5 * 60_000;

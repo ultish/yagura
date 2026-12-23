@@ -515,6 +515,22 @@ A browser EventSource reconnects to the same URL. With since in the URL, that UR
                   </response>
                 </method>
               </resource>
+              <resource path="shots">
+                <method name="GET" id="get-projects-id-units-seq-shots">
+                  <doc xml:lang="en">The unit's screenshots, compared with how each screen looked before it, the clearest changes first.</doc>
+                  <request>
+                    <param href="#authorization"/>
+                    <param href="#token"/>
+                  </request>
+                  <response status="200">
+                    <doc xml:lang="en">{ shots: Shot[], comparing: number }.</doc>
+                    <representation mediaType="application/json"/>
+                  </response>
+                  <response status="400 401 404">
+                    <representation href="#error"/>
+                  </response>
+                </method>
+              </resource>
               <resource path="code">
                 <method name="GET" id="get-projects-id-units-seq-code">
                   <doc xml:lang="en">The unit's change, from the merge commit or else from its last handed-off branch.</doc>
@@ -867,6 +883,38 @@ A browser EventSource reconnects to the same URL. With since in the URL, that UR
         </method>
       </resource>
       <resource path="evidence">
+        <resource path="usage">
+          <method name="GET" id="get-evidence-usage">
+            <doc xml:lang="en">How much space saved evidence takes, and how much a clean-up would free.</doc>
+            <request>
+              <param href="#authorization"/>
+              <param href="#token"/>
+            </request>
+            <response status="200">
+              <doc xml:lang="en">{ bytes, finished: { bytes, files, units } }.</doc>
+              <representation mediaType="application/json"/>
+            </response>
+            <response status="400 401">
+              <representation href="#error"/>
+            </response>
+          </method>
+        </resource>
+        <resource path="clean-up">
+          <method name="POST" id="post-evidence-clean-up">
+            <doc xml:lang="en">Delete the files saved by the runs of merged and dropped units, screenshots included.</doc>
+            <request>
+              <param href="#authorization"/>
+              <param href="#token"/>
+            </request>
+            <response status="200">
+              <doc xml:lang="en">{ files, bytes }.</doc>
+              <representation mediaType="application/json"/>
+            </response>
+            <response status="400 401">
+              <representation href="#error"/>
+            </response>
+          </method>
+        </resource>
         <resource path="{id}">
           <param name="id" style="template" type="xsd:int" required="true"/>
           <method name="GET" id="get-evidence-id">
