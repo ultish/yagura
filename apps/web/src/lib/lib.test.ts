@@ -21,7 +21,7 @@ import { groupHits, highlight } from "./search";
 import { mentionHref, mentionQuery } from "./mention";
 import { layoutScene, subLabel } from "./scene";
 import { buildTimeline } from "./timeline";
-import { groupOf, isBuild, queueNumber, roleOf, stages, statusLine, unitActions, unitTone } from "./units";
+import { byRunOrder, groupOf, isBuild, queueNumber, roleOf, stages, startsAfter, statusLine, unitActions, unitTone } from "./units";
 import { edge, moveCounts, visited, wholePath } from "./statemap";
 
 const line = (n: number, at: number, events: LogLine["events"]): LogLine => ({ line: n, at, raw: "", events });
@@ -183,6 +183,31 @@ describe("unit stages and status", () => {
     const d = detail([a], { waiting: [{ unitId: 1, reason: "waiting for U3 to merge (now building)" }], queue: [] });
     expect(statusLine(d, a, NOW)).toEqual({ text: "Blocked: waiting for U3 to merge (now building).", tone: "muted" });
     expect(queueNumber(d, a)).toBeNull();
+  });
+
+  it("numbers the units that wait for others in run order, and says what each starts after", () => {
+    const a = unit({ id: 1 as never, seq: 1, state: "judging" });
+    const b = unit({ id: 2 as never, seq: 2, after: [1 as never] });
+    const c = unit({ id: 3 as never, seq: 3, after: [1 as never, 2 as never] });
+    const d = unit({ id: 4 as never, seq: 4, after: [1 as never], runNext: 1 });
+    const waiting = [2, 3, 4].map((unitId) => ({ unitId, reason: "waiting for U1 to merge (now judging)" }));
+    const p = detail([a, b, c, d], { waiting, queue: [], runOrder: [4 as never, 2 as never, 3 as never] });
+    expect([b, c, d].sort(byRunOrder(p)).map((u) => u.seq)).toEqual([4, 2, 3]);
+    expect([d, b, c].map((u) => statusLine(p, u, NOW).text)).toEqual([
+      "#1 to run: after U1 merges · you marked it next.",
+      "#2 to run: after U1 merges.",
+      "#3 to run: after U1, U2 merge.",
+    ]);
+  });
+
+  it("says when a waiting unit is behind one that needs the developer, and sorts it after the numbered ones", () => {
+    const a = unit({ id: 1 as never, seq: 1, state: "stuck" });
+    const b = unit({ id: 2 as never, seq: 2, after: [1 as never] });
+    const c = unit({ id: 3 as never, seq: 3 });
+    const p = detail([a, b, c], { queue: [3 as never], runOrder: [3 as never] });
+    expect(startsAfter(p, b)).toBe("after U1 merges · U1 needs you");
+    expect(startsAfter(p, c)).toBeNull();
+    expect([b, c].sort(byRunOrder(p)).map((u) => u.seq)).toEqual([3, 2]);
   });
 
   it("puts a flame on the work stage while a worker runs", () => {

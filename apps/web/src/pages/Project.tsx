@@ -5,7 +5,7 @@ import { answerLabels, answerMeans, numberedAnswers } from "../lib/gates";
 import { Fragment, useState } from "react";
 import { api, useApi, useNow, type ProjectDetail, type UnitView } from "../api";
 import { modelName, sha, spend, tokens } from "../lib/format";
-import { type Group, groupOf, isBuild, jobName, latestAttempt, openGateFor, roleOf, statusLine, unitActions } from "../lib/units";
+import { type Group, byRunOrder, groupOf, isBuild, jobName, latestAttempt, openGateFor, roleOf, statusLine, unitActions } from "../lib/units";
 import { Inline } from "../lib/markdown";
 import { Beacons } from "../scene/Beacons";
 import { AskWatch } from "../ui/AskWatch";
@@ -21,7 +21,7 @@ import { ScopedSettings } from "../ui/settings";
 const GROUPS: { key: Group; title: string; bell?: boolean; collapsed?: boolean }[] = [
   { key: "bell", title: "The bell · needs you", bell: true },
   { key: "lit", title: "Lanterns lit" },
-  { key: "waiting", title: "Waiting for a signal" },
+  { key: "waiting", title: "Waiting, in run order" },
   { key: "merged", title: "Merged", collapsed: true },
   { key: "dropped", title: "Dropped", collapsed: true },
 ];
@@ -293,7 +293,10 @@ export function Project({ id }: { id: string }) {
     );
   const p = d.project;
   const work = d.units.filter(isBuild);
-  const byGroup = (g: Group) => work.filter((u) => groupOf(d, u) === g);
+  const byGroup = (g: Group) => {
+    const units = work.filter((u) => groupOf(d, u) === g);
+    return g === "waiting" ? units.sort(byRunOrder(d)) : units;
+  };
   const facts = [
     p.environmentId ? (
       <span key="env">

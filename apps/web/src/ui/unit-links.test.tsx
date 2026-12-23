@@ -82,7 +82,16 @@ describe("a row's title", () => {
 });
 
 describe("the beacon diagram", () => {
-  const unit = (id: number, state: string, attempts: object[] = []) => ({ id, seq: id, type: "work", state, repoId: "r", title: `Unit ${id}`, attempts });
+  const unit = (id: number, state: string, attempts: object[] = []) => ({
+    id,
+    seq: id,
+    type: "work",
+    after: [],
+    state,
+    repoId: "r",
+    title: `Unit ${id}`,
+    attempts,
+  });
   const d = {
     project: { id: "p" },
     repos: [{ id: "r", defaultBranch: "main" }],
@@ -121,7 +130,16 @@ describe("the beacon diagram's pulse", () => {
       lastLanded: null,
       lastActivityAt: "2026-09-27T00:00:00Z",
     }) as unknown as ProjectDetail;
-  const unit = (id: number, state: string, attempts: object[] = []) => ({ id, seq: id, type: "work", state, repoId: "r", title: `Unit ${id}`, attempts });
+  const unit = (id: number, state: string, attempts: object[] = []) => ({
+    id,
+    seq: id,
+    type: "work",
+    after: [],
+    state,
+    repoId: "r",
+    title: `Unit ${id}`,
+    attempts,
+  });
 
   it("rings the beacon of a unit that is being worked on, and no other", () => {
     render(

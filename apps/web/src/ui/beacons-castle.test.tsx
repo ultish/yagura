@@ -11,6 +11,7 @@ function draw(count: number) {
   const units = Array.from({ length: count }, (_, i) => ({
     id: i + 1,
     seq: i + 1,
+    after: [],
     type: "work",
     state: i < 4 ? "merged" : "waiting",
     repoId: "r",

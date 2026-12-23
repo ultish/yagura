@@ -10,7 +10,7 @@ import { spendsAttempt, type ProjectId, type RepoId, type UnitId } from "./domai
 import { dropUnit } from "./drop.js";
 import { holdUnit } from "./hold.js";
 import { markRunNext, unmarkRunNext } from "./runnext.js";
-import { readiness, slotQueue } from "./schedule.js";
+import { readiness, runOrder, slotQueue } from "./schedule.js";
 import { Engine } from "./engine.js";
 import { applyDelta, PlanDelta } from "./plan.js";
 import { commitAll, git } from "./git.js";
@@ -193,6 +193,34 @@ describe("running a unit next", () => {
     expect(slotQueue(db, project)).toEqual([]);
     db.prepare("UPDATE projects SET andon_reason = NULL, state = 'paused' WHERE id = ?").run(project);
     expect(slotQueue(db, project)).toEqual([]);
+  });
+
+  it("foresees the order: the queue, then each unit once those it comes after have merged, a marked one ahead of its peers", () => {
+    const running = unit();
+    transitionUnit(db, running, "building", { round: { kind: "first" } });
+    createAttempt(db, running, "claude", null);
+    db.prepare("UPDATE attempts SET state = 'running' WHERE unit_id = ?").run(running);
+    const b = unit([running]);
+    const c = unit([b]);
+    const free = unit();
+    const marked = unit([running]);
+    markRunNext(db, marked);
+    expect(slotQueue(db, project)).toEqual([free]);
+    expect(runOrder(db, project)).toEqual([free, marked, b, c]);
+    db.prepare("UPDATE projects SET state = 'paused' WHERE id = ?").run(project);
+    expect(runOrder(db, project)).toEqual([]);
+  });
+
+  it("gives no place to a unit held up by the developer, or to one behind it", () => {
+    const paused = unit();
+    unit([unit([paused])]);
+    holdUnit(db, paused);
+    const asks = unit();
+    unit([asks]);
+    addGate(db, { projectId: project, unitId: asks, kind: "lead", question: "?", options: ["yes"] });
+    const free = unit();
+    const behindFree = unit([free]);
+    expect(runOrder(db, project)).toEqual([free, behindFree]);
   });
 
   it("does not push forward a unit that is already merged", () => {

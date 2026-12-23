@@ -303,6 +303,7 @@ A browser EventSource reconnects to the same URL. With since in the URL, that UR
   - gates: Gate[]
   - waiting: { unitId, reason }[]
   - queue: unit database ids of the units waiting only for an agent slot, in the order the engine hands slots out: ready units, and building or judging units with no agent running. Empty while the project is stopped, paused or closed
+  - runOrder: unit database ids in the order they are expected to get an agent slot if every agent now at work succeeds: queue, then each waiting unit once those it comes after have merged. Leaves out units that are paused, stuck, waiting for an answer from the developer or for another project, and units behind one of those. Empty while the project is stopped, paused or closed
   - slotsFull: true when the project or yagura is at its cap of running agents
   - skills: { skill, purposes, repos, installed }[]</doc>
               <representation mediaType="application/json"/>

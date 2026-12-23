@@ -97,6 +97,7 @@ export function stages(d: ProjectDetail, u: UnitView, now: number): Stage[] {
 
 export function statusLine(d: ProjectDetail, u: UnitView, now: number): { text: string; tone: Tone } {
   const line = unitStatus(d, u, now);
+  if (runNumber(d, u) !== null && queueNumber(d, u) === null) return line;
   return u.runNext != null && u.state !== "merged" && u.state !== "dropped" ? { ...line, text: `${line.text} Marked to run next.` } : line;
 }
 
@@ -104,6 +105,35 @@ export function statusLine(d: ProjectDetail, u: UnitView, now: number): { text: 
 export function queueNumber(d: ProjectDetail, u: UnitView): number | null {
   const at = (d.queue ?? []).indexOf(u.id);
   return at < 0 ? null : at + 1;
+}
+
+// A unit's place in the order its project's units are expected to run in, counted from 1, or null when that cannot be foreseen.
+export function runNumber(d: ProjectDetail, u: UnitView): number | null {
+  const at = (d.runOrder ?? []).indexOf(u.id);
+  return at < 0 ? null : at + 1;
+}
+
+export const byRunOrder = (d: ProjectDetail) => (a: UnitView, b: UnitView) => (runNumber(d, a) ?? Infinity) - (runNumber(d, b) ?? Infinity) || a.seq - b.seq;
+
+// What a waiting unit starts after, in a few words.
+export function startsAfter(d: ProjectDetail, u: UnitView, refName?: (ref: string) => string): string | null {
+  if (u.state !== "waiting") return null;
+  const open = d.units.filter((x) => u.after.includes(x.id) && x.state !== "merged" && x.state !== "dropped");
+  const asks = open.filter((x) => groupOf(d, x) === "bell").map((x) => `U${x.seq}`);
+  const names = open.map((x) => `U${x.seq}`);
+  const reason = names.length ? `after ${names.join(", ")} ${names.length === 1 ? "merges" : "merge"}` : null;
+  const elsewhere = elsewhereAfter(d, u, refName);
+  const text = [
+    u.heldAt ? "paused by you" : null,
+    reason,
+    elsewhere,
+    !reason && !elsewhere ? waitingReason(d, u) : null,
+    asks.length ? `${asks.join(", ")} ${asks.length === 1 ? "needs" : "need"} you` : null,
+    u.runNext != null ? "you marked it next" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return text || null;
 }
 
 function haltedLine(d: ProjectDetail): { text: string; tone: Tone } | null {
@@ -136,6 +166,8 @@ function unitStatus(d: ProjectDetail, u: UnitView, now: number): { text: string;
     case "waiting": {
       if (halted) return halted;
       const w = waitingReason(d, u);
+      const n = runNumber(d, u);
+      if (w && n !== null) return { text: `#${n} to run: ${startsAfter(d, u) ?? w}.`, tone: "muted" };
       return w ? { text: `Blocked: ${w}.`, tone: "muted" } : queued(d, u, "Queued", "Ready to start.");
     }
     case "judging": {

@@ -1,7 +1,7 @@
 import { isBuild, spendsAttempt, type Attempt, type FailureMode, type ProjectId, type Unit, type UnitId } from "./domain.js";
 import { needsTestBuild, testBuildOf } from "./publish.js";
 import { slotOrder } from "./runnext.js";
-import { getProject, getUnit, listUnits, openLeadGate, scopePending, unitName, type Db } from "./store.js";
+import { getProject, getUnit, listGates, listUnits, openLeadGate, scopePending, unitName, type Db } from "./store.js";
 
 export interface Readiness {
   ready: Unit[];
@@ -69,6 +69,36 @@ export function slotQueue(db: Db, projectId: ProjectId): UnitId[] {
   return slotOrder(units)
     .filter((u) => isBuild(u) && !u.heldAt && waits(u))
     .map((u) => u.id);
+}
+
+// The order a project's units are expected to get a slot in, if every agent now at work succeeds: the slot queue, then each
+// waiting unit once those it comes after have merged. A unit the developer or another project holds up has no place, nor has one behind it.
+export function runOrder(db: Db, projectId: ProjectId): UnitId[] {
+  const project = getProject(db, projectId);
+  if (project.state !== "active" || project.andonReason) return [];
+  const units = listUnits(db, projectId);
+  const own = new Set(units.map((u) => u.id));
+  const asksYou = new Set(listGates(db, projectId, "open").map((g) => g.unitId));
+  const heldUp = (u: Unit) => !!u.heldAt || asksYou.has(u.id) || scopePending(db, u.id);
+  const testBuildFailed = (id: UnitId) => {
+    const on = getUnit(db, id);
+    return needsTestBuild(db, on) && testBuildOf(db, on)?.state === "failed";
+  };
+  const order = slotQueue(db, projectId);
+  const willMerge = new Set<UnitId>([
+    ...order,
+    ...units.filter((u) => u.state === "merged" || (["building", "judging", "ready"].includes(u.state) && !heldUp(u))).map((u) => u.id),
+  ]);
+  let left = slotOrder(units).filter((u) => isBuild(u) && u.state === "waiting" && !willMerge.has(u.id) && !heldUp(u));
+  for (;;) {
+    const next = left.filter((u) => u.after.every((id) => (own.has(id) ? willMerge.has(id) : getUnit(db, id).state === "merged") && !testBuildFailed(id)));
+    if (!next.length) return order;
+    for (const u of next) {
+      order.push(u.id);
+      willMerge.add(u.id);
+    }
+    left = left.filter((u) => !willMerge.has(u.id));
+  }
 }
 
 const RETRYABLE: ReadonlySet<FailureMode> = new Set(["network", "tool-error", "harness-error", "unknown"]);

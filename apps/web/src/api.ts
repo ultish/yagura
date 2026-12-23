@@ -166,6 +166,7 @@ export interface ProjectDetail extends ProjectSummary {
   gates: Gate[];
   waiting: { unitId: number; reason: string }[];
   queue: UnitView["id"][];
+  runOrder: UnitView["id"][];
   slotsFull: boolean;
   threads: number[];
   closedThreadIds?: number[];

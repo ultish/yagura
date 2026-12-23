@@ -2,7 +2,7 @@ import { useRefName } from "../lib/project-names";
 import type { ProjectDetail, UnitView } from "../api";
 import { sha } from "../lib/format";
 import { GitMerge, Hammer, Map as MapIcon, ShieldCheck } from "lucide-react";
-import { type Light, type Stage, depLine, elsewhereAfter, isBuild, stages } from "../lib/units";
+import { type Light, type Stage, byRunOrder, depLine, elsewhereAfter, isBuild, runNumber, stages, startsAfter } from "../lib/units";
 import { Link } from "../ui/Link";
 import { Castle, SceneDefs } from "./Tower";
 
@@ -77,7 +77,8 @@ export function visibleUnits(d: ProjectDetail): UnitView[] {
   const work = d.units.filter((u) => isBuild(u) && u.state !== "dropped");
   const landed = work.filter((u) => u.state === "merged");
   const rest = work.filter((u) => u.state !== "merged");
-  return [...landed.slice(-4), ...rest];
+  const later = (u: UnitView) => u.state === "waiting" || runNumber(d, u) !== null;
+  return [...landed.slice(-4), ...rest.filter((u) => !later(u)), ...rest.filter(later).sort(byRunOrder(d))];
 }
 
 // The ground that carries the keep once the view outgrows it. Its left flank stays right of the merge column's labels.
@@ -147,18 +148,25 @@ export function Beacons({ d, now }: { d: ProjectDetail; now: number }) {
         const lastReached = st.reduce((acc, s, i) => (reached(s.light) ? i : acc), 0);
         const ember = st.findIndex((s) => s.light === "ember");
         const landed = u.state === "merged";
-        const elsewhere = elsewhereAfter(d, u, refName);
+        const place = runNumber(d, u);
+        const under = startsAfter(d, u, refName) ?? elsewhereAfter(d, u, refName);
         return (
           <g key={u.id}>
+            {place !== null && (
+              <text x="22" y={y + 5} textAnchor="end" style={{ ...mono, fontSize: 14, fontWeight: 500, fill: "var(--amber-text)" }}>
+                <title>{`Number ${place} to run`}</title>
+                {place}
+              </text>
+            )}
             <Link className="beacon-label" to={`/p/${d.project.id}/u/${u.seq}`} tabIndex={0}>
               <text x="36" y={y + 5} style={{ fontFamily: "Zen Kaku Gothic New, sans-serif", fontSize: 15, fill: "var(--text)" }}>
                 <tspan style={{ ...mono, fontSize: 12.5, fill: "var(--muted)" }}>U{u.seq} </tspan>
                 {u.title.length > 44 ? `${u.title.slice(0, 43)}…` : u.title}
                 {d.repos.length > 1 && u.repoId && <tspan style={{ ...mono, fontSize: 11.5, fill: "var(--muted)" }}>{`  ${u.repoId}`}</tspan>}
               </text>
-              {elsewhere && (
+              {under && (
                 <text x="36" y={y + 23} style={{ ...mono, fontSize: 11.5, fill: "var(--muted)" }}>
-                  {elsewhere}
+                  {under.length > 58 ? `${under.slice(0, 57)}…` : under}
                 </text>
               )}
             </Link>
@@ -220,16 +228,6 @@ export function Beacons({ d, now }: { d: ProjectDetail; now: number }) {
               opacity={line.moving ? 0.9 : 0.4}
               markerEnd={`url(#dep-arrow-${line.tone})`}
             />
-            {line.moving && (
-              <text
-                x={(XS.plan + XS.merge) / 2}
-                y={(y1 + y2) / 2 + 4}
-                textAnchor="middle"
-                style={{ ...mono, fontSize: 11.5, fill: line.tone === "bell" ? "var(--bell-text)" : "var(--amber-text)" }}
-              >
-                {line.label}
-              </text>
-            )}
           </Link>
         );
       })}

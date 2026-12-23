@@ -101,6 +101,7 @@ import {
   projectRepos,
   readArtifact,
   readiness,
+  runOrder,
   slotQueue,
   runningAttempts,
   resolveSetting,
@@ -372,6 +373,7 @@ export function createApp(opts: ServerOptions): Hono {
       gates: listGates(db, id),
       waiting: r.waiting.map((w) => ({ unitId: w.unit.id, reason: w.reason })),
       queue: slotQueue(db, id),
+      runOrder: runOrder(db, id),
       slotsFull:
         runningAttempts(db, { projectId: id }) >= resolveSetting(db, "project.max_in_flight", { projectId: id }).value ||
         runningAttempts(db) >= resolveSetting(db, "max_parallel_agents").value,
