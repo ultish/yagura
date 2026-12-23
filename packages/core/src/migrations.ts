@@ -199,6 +199,11 @@ CREATE INDEX scope_changes_gate ON scope_changes (gate_id);`,
     version: 22,
     sql: "CREATE INDEX artifacts_sha ON artifacts (sha256); CREATE INDEX evidence_runs_stdout ON evidence_runs (stdout_artifact_id); CREATE INDEX evidence_runs_stderr ON evidence_runs (stderr_artifact_id); ALTER TABLE evidence_runs ADD COLUMN files_deleted INTEGER NOT NULL DEFAULT 0; CREATE TABLE shot_diffs (before_sha TEXT NOT NULL, after_sha TEXT NOT NULL, percent REAL, top INTEGER NOT NULL, width INTEGER NOT NULL, PRIMARY KEY (before_sha, after_sha));",
   },
+  // The engine asks what happened to a unit or an attempt on every pass, and without these each question reads the whole log.
+  {
+    version: 23,
+    sql: "CREATE INDEX events_unit ON events (unit_id, type, id); CREATE INDEX events_attempt ON events (attempt_id, type, id);",
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.at(-1)?.version ?? 1;

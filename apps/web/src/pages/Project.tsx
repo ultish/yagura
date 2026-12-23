@@ -2,7 +2,7 @@ import { CollapsibleSection } from "../ui/CollapsibleSection";
 import { ProjectTitle } from "../ui/ProjectTitle";
 import { useProjectName } from "../lib/project-names";
 import { answerLabels, answerMeans, numberedAnswers } from "../lib/gates";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { api, useApi, useNow, type ProjectDetail, type UnitView } from "../api";
 import { modelName, sha, spend, tokens } from "../lib/format";
 import { type Group, byRunOrder, groupOf, isBuild, jobName, latestAttempt, openGateFor, roleOf, statusLine, unitActions } from "../lib/units";
@@ -46,8 +46,56 @@ function AnswerList({ numbered }: { numbered: ReturnType<typeof numberedAnswers>
   );
 }
 
-function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) {
+// What the developer just asked for, shown before the daemon confirms it. It stands only while the daemon still reports the `from` it was asked on.
+interface HoldAsked {
+  from: string | null;
+  to: string | null;
+  reason: string | null;
+}
+
+function useHolds(projectId: string, detail: ProjectDetail | null, reload: () => void) {
+  const [asked, setAsked] = useState<ReadonlyMap<number, HoldAsked>>(new Map());
+  const [errors, setErrors] = useState<ReadonlyMap<number, string>>(new Map());
+  const without = <V,>(m: ReadonlyMap<number, V>, id: number) => new Map([...m].filter(([k]) => k !== id));
+  useEffect(() => {
+    if (!detail) return;
+    const heldAt = new Map<number, string | null>(detail.units.map((u) => [u.id, u.heldAt]));
+    setAsked((m) => ([...m].every(([id, a]) => heldAt.get(id) === a.from) ? m : new Map([...m].filter(([id, a]) => heldAt.get(id) === a.from))));
+  }, [detail]);
+  const units = detail?.units.map((u) => {
+    const a = asked.get(u.id);
+    return a && a.from === u.heldAt ? { ...u, heldAt: a.to as UnitView["heldAt"], holdReason: a.reason } : u;
+  });
+  const toggle = (u: UnitView, note: string) => {
+    const from = detail!.units.find((x) => x.id === u.id)!.heldAt;
+    const pause = !u.heldAt;
+    setErrors((m) => without(m, u.id));
+    setAsked((m) => new Map(m).set(u.id, { from, to: pause ? new Date().toISOString() : null, reason: pause ? note.trim() || null : null }));
+    api(`/api/projects/${projectId}/units/${u.seq}/${pause ? "hold" : "release"}`, { body: { note } }).then(reload, (e: unknown) => {
+      setAsked((m) => without(m, u.id));
+      setErrors((m) => new Map(m).set(u.id, e instanceof Error ? e.message : String(e)));
+    });
+  };
+  return { d: detail && units ? { ...detail, units } : null, errors, toggle };
+}
+
+function UnitRow({
+  d,
+  u,
+  now,
+  reload,
+  holdError,
+  onHold,
+}: {
+  d: ProjectDetail;
+  u: UnitView;
+  now: number;
+  reload: () => void;
+  holdError?: string;
+  onHold: (note: string) => void;
+}) {
   const action = useAction();
+  const run = (fn: () => Promise<unknown>) => action.run(() => fn().then(reload));
   const [retrying, setRetrying] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [waking, setWaking] = useState(false);
@@ -93,7 +141,7 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
               label="Retry"
               placeholder="What should the next try do differently? (optional)"
               submit={(note) => api(`${base}/retry`, { body: { note } })}
-              onDone={() => setRetrying(false)}
+              onDone={() => (setRetrying(false), reload())}
             />
           )}
           {waking && (
@@ -101,14 +149,14 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
               label="Ask the unit lead"
               placeholder="What should the unit lead look at? (optional)"
               submit={(note) => api(`${base}/wake`, { body: { note } })}
-              onDone={() => setWaking(false)}
+              onDone={() => (setWaking(false), reload())}
             />
           )}
           {holding && (
             <NoteForm
               label={u.heldAt ? "Resume" : "Pause"}
               placeholder={u.heldAt ? "Note for the next worker (optional)" : "Why pause it? (optional)"}
-              submit={(note) => api(`${base}/${u.heldAt ? "release" : "hold"}`, { body: { note } })}
+              submit={async (note) => onHold(note)}
               onDone={() => setHolding(false)}
             />
           )}
@@ -117,12 +165,12 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
               label="Stop"
               placeholder="Note for the next attempt (optional)"
               submit={(note) => api(`/api/attempts/${running.id}/stop`, { body: { note: note || null } })}
-              onDone={() => setStopping(false)}
+              onDone={() => (setStopping(false), reload())}
             />
           )}
-          {action.error && (
+          {(action.error ?? holdError) && (
             <span className="s-bell" style={{ fontSize: 13 }}>
-              {action.error}
+              {action.error ?? holdError}
             </span>
           )}
         </>
@@ -141,13 +189,13 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
                   className={`btn${i === 0 ? " bell" : ""}`}
                   type="button"
                   disabled={action.busy}
-                  onClick={() => action.run(() => api(`/api/gates/${gate.id}/answer`, { body: { answer: o } }))}
+                  onClick={() => run(() => api(`/api/gates/${gate.id}/answer`, { body: { answer: o } }))}
                 >
                   {answers!.labels[i]}
                 </button>
               ))}
             {gate && <ReadRequest request={u.request} />}
-            {gate && <DismissGate id={gate.id} />}
+            {gate && <DismissGate id={gate.id} onDone={reload} />}
             {can.includes("retry") && (
               <button className="btn" type="button" onClick={() => setRetrying(true)}>
                 Retry with a note
@@ -173,7 +221,7 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
                 className="btn"
                 type="button"
                 disabled={action.busy}
-                onClick={() => action.run(() => api(`${base}/run-next`, { body: { enabled: can.includes("run-next") } }))}
+                onClick={() => run(() => api(`${base}/run-next`, { body: { enabled: can.includes("run-next") } }))}
               >
                 {can.includes("unrun-next") ? "Run in order" : "Run next"}
               </button>
@@ -188,6 +236,7 @@ function UnitRow({ d, u, now }: { d: ProjectDetail; u: UnitView; now: number }) 
                 projectId={d.project.id}
                 seq={u.seq}
                 agent={running ? roleOf(u.type, running.harness, running.n, running.role).toLowerCase() : null}
+                onDone={reload}
               />
             )}
           </>
@@ -275,7 +324,8 @@ function Conversations({ projectId, threads, closedThreadIds }: { projectId: str
 export function Project({ id }: { id: string }) {
   const projectName = useProjectName();
   const now = useNow(1000);
-  const { data: d, error, reload } = useApi<ProjectDetail>(`/api/projects/${id}`);
+  const { data, error, reload } = useApi<ProjectDetail>(`/api/projects/${id}`);
+  const { d, errors: holdErrors, toggle } = useHolds(id, data, reload);
   const action = useAction();
   const [andon, setAndon] = useState(false);
   const [open, setOpen] = useState({ options: false, settings: false });
@@ -418,7 +468,9 @@ export function Project({ id }: { id: string }) {
           const units = byGroup(g.key);
           const extras = g.key === "bell" ? d.gates.filter((x) => x.state === "open" && !x.unitId).length : 0;
           if (!units.length && !extras) return null;
-          const rows = units.map((u) => <UnitRow key={u.id} d={d} u={u} now={now} />);
+          const rows = units.map((u) => (
+            <UnitRow key={u.id} d={d} u={u} now={now} reload={reload} holdError={holdErrors.get(u.id)} onHold={(note) => toggle(u, note)} />
+          ));
           if (g.collapsed) {
             const key = `project.${id}.units.${g.key}`;
             return (

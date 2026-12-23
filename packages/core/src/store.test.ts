@@ -86,7 +86,7 @@ describe("store", () => {
     old.exec("ALTER TABLE thread_messages DROP COLUMN withdrawn_at");
     old.exec("DROP TABLE attempt_notes; DROP TABLE developer_notes");
     old.exec(
-      "DROP TABLE shot_diffs; DROP INDEX artifacts_sha; DROP INDEX evidence_runs_stdout; DROP INDEX evidence_runs_stderr; ALTER TABLE evidence_runs DROP COLUMN files_deleted; ALTER TABLE thread_sessions DROP COLUMN harness; ALTER TABLE attempts DROP COLUMN notes_sha; DROP TABLE project_prompt_versions; DROP TABLE prompt_suggestions; DROP TABLE prompt_review_findings; DROP TABLE prompt_reviews; ALTER TABLE units DROP COLUMN origin_proposal_id; ALTER TABLE units DROP COLUMN held_at; ALTER TABLE units DROP COLUMN hold_reason; ALTER TABLE units DROP COLUMN auto_merge_at; ALTER TABLE units DROP COLUMN auto_merge_waiting; ALTER TABLE units DROP COLUMN run_next; ALTER TABLE project_repos DROP COLUMN target; DROP TABLE branch_revert_scans; DROP TABLE scope_changes",
+      "DROP INDEX events_unit; DROP INDEX events_attempt; DROP TABLE shot_diffs; DROP INDEX artifacts_sha; DROP INDEX evidence_runs_stdout; DROP INDEX evidence_runs_stderr; ALTER TABLE evidence_runs DROP COLUMN files_deleted; ALTER TABLE thread_sessions DROP COLUMN harness; ALTER TABLE attempts DROP COLUMN notes_sha; DROP TABLE project_prompt_versions; DROP TABLE prompt_suggestions; DROP TABLE prompt_review_findings; DROP TABLE prompt_reviews; ALTER TABLE units DROP COLUMN origin_proposal_id; ALTER TABLE units DROP COLUMN held_at; ALTER TABLE units DROP COLUMN hold_reason; ALTER TABLE units DROP COLUMN auto_merge_at; ALTER TABLE units DROP COLUMN auto_merge_waiting; ALTER TABLE units DROP COLUMN run_next; ALTER TABLE project_repos DROP COLUMN target; DROP TABLE branch_revert_scans; DROP TABLE scope_changes",
     );
     old.prepare("UPDATE schema_version SET version = 7").run();
     old.close();
@@ -212,7 +212,7 @@ describe("store", () => {
     old.exec("ALTER TABLE thread_messages DROP COLUMN withdrawn_at");
     old.exec("DROP TABLE attempt_notes; DROP TABLE developer_notes");
     old.exec(
-      "DROP TABLE shot_diffs; DROP INDEX artifacts_sha; DROP INDEX evidence_runs_stdout; DROP INDEX evidence_runs_stderr; ALTER TABLE evidence_runs DROP COLUMN files_deleted; ALTER TABLE thread_sessions DROP COLUMN harness; ALTER TABLE attempts DROP COLUMN notes_sha; DROP TABLE project_prompt_versions; DROP TABLE prompt_suggestions; DROP TABLE prompt_review_findings; DROP TABLE prompt_reviews; ALTER TABLE units DROP COLUMN origin_proposal_id; ALTER TABLE units DROP COLUMN held_at; ALTER TABLE units DROP COLUMN hold_reason; ALTER TABLE units DROP COLUMN auto_merge_at; ALTER TABLE units DROP COLUMN auto_merge_waiting; ALTER TABLE units DROP COLUMN run_next; ALTER TABLE project_repos DROP COLUMN target; DROP TABLE branch_revert_scans; DROP TABLE scope_changes",
+      "DROP INDEX events_unit; DROP INDEX events_attempt; DROP TABLE shot_diffs; DROP INDEX artifacts_sha; DROP INDEX evidence_runs_stdout; DROP INDEX evidence_runs_stderr; ALTER TABLE evidence_runs DROP COLUMN files_deleted; ALTER TABLE thread_sessions DROP COLUMN harness; ALTER TABLE attempts DROP COLUMN notes_sha; DROP TABLE project_prompt_versions; DROP TABLE prompt_suggestions; DROP TABLE prompt_review_findings; DROP TABLE prompt_reviews; ALTER TABLE units DROP COLUMN origin_proposal_id; ALTER TABLE units DROP COLUMN held_at; ALTER TABLE units DROP COLUMN hold_reason; ALTER TABLE units DROP COLUMN auto_merge_at; ALTER TABLE units DROP COLUMN auto_merge_waiting; ALTER TABLE units DROP COLUMN run_next; ALTER TABLE project_repos DROP COLUMN target; DROP TABLE branch_revert_scans; DROP TABLE scope_changes",
     );
     old.prepare("UPDATE schema_version SET version = 5").run();
     old.close();
@@ -227,6 +227,13 @@ describe("store", () => {
 
   it("brings a fresh database to the latest schema version", () => {
     expect(schemaVersion(db)).toBe(LATEST_VERSION);
+  });
+
+  it("finds what happened to a unit or an attempt without reading the whole event log", () => {
+    for (const by of ["unit_id", "attempt_id"]) {
+      const plan = db.prepare(`EXPLAIN QUERY PLAN SELECT data_json FROM events WHERE ${by} = ? AND type = ? ORDER BY id`).all(1, "x") as { detail: string }[];
+      expect(plan.map((r) => r.detail).join("; ")).toMatch(/^SEARCH events USING INDEX/);
+    }
   });
 
   it("numbers units per project and round-trips their fields", () => {

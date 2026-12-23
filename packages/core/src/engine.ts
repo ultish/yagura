@@ -266,7 +266,7 @@ export class Engine {
     const at = (u: Unit) => ({ projectId: project.id, repoId: u.repoId ?? undefined });
     const startable = new Set(r.ready.filter((u) => this.mayStart(project, u)).map((u) => u.id));
     for (const u of slotOrder(listUnits(this.db, project.id))) {
-      if (!isBuild(u) || u.heldAt || this.inflight.has(`lead:${u.id}`)) continue;
+      if (!isBuild(u) || TERMINAL_STATES.has(u.state) || u.heldAt || this.inflight.has(`lead:${u.id}`)) continue;
       const label = `U${u.seq}: ${u.title}`;
       if (this.inflight.has(`unit:${u.id}`)) {
         // A developer's message wakes the lead while the worker or judge runs; the lead decides what happens to it.
