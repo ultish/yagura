@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { HarnessEvent } from "../domain.js";
+import { PR_DENIED_TOOLS } from "./forge-guard.js";
 import { claudeAdapter, parseClaudeLine } from "./claude.js";
 
 const lines = readFileSync(new URL("./fixtures/claude-basic.jsonl", import.meta.url), "utf8").split("\n");
@@ -55,7 +56,9 @@ describe("claude command", () => {
         "--plugin-dir",
         "/y/plugins/yagura",
         "--disallowed-tools",
-        "Bash(git push:*),Bash(gh pr:*),Bash(glab mr:*)",
+        `Bash(git push:*),${PR_DENIED_TOOLS.join(",")}`,
+        "--settings",
+        expect.stringContaining("PreToolUse"),
       ],
       stdin: '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"brief"}]}}\n',
     });
@@ -70,9 +73,12 @@ describe("claude command", () => {
       "--allowed-tools",
       "Skill,Bash(yagura show:*)",
       "--disallowed-tools",
-      "Write,Edit,Bash(git push:*),Bash(gh pr:*),Bash(glab mr:*)",
+      `Write,Edit,Bash(git push:*),${PR_DENIED_TOOLS.join(",")}`,
+      "--settings",
+      expect.stringContaining("PreToolUse"),
     ]);
-    expect(claudeAdapter.command({ ...run, pushes: true }).argv.slice(-2)).toEqual(["--disallowed-tools", "Bash(gh pr:*),Bash(glab mr:*)"]);
+    expect(claudeAdapter.command({ ...run, pushes: true }).argv.slice(-4, -2)).toEqual(["--disallowed-tools", PR_DENIED_TOOLS.join(",")]);
+    expect(claudeAdapter.command({ ...run, settings: "{}" }).argv.slice(-2)).toEqual(["--settings", "{}"]);
   });
 });
 

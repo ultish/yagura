@@ -5,7 +5,8 @@ import { contextLimit } from "../limits.js";
 import { codexSkillFiles } from "../skills.js";
 import type { HarnessAdapter } from "./adapter.js";
 import { codexContextTokens } from "./codex-context.js";
-import { codexForgeGuard, codexHook } from "./codex-policy.js";
+import { codexHook } from "./codex-policy.js";
+import { forgeGuardCommand } from "./forge-guard.js";
 
 type CodexItem = {
   id: string;
@@ -185,7 +186,7 @@ export const codexAdapter: HarnessAdapter = {
           ];
     const shellEnv = [...new Set([...SHELL_ENV, ...(run.shellEnv ?? [])])];
     const attempt = shellEnv.includes("YAGURA_ATTEMPT");
-    const forgeGuard = attempt ? codexForgeGuard(run.pushes === true) : null;
+    const forgeGuard = attempt ? forgeGuardCommand(run.pushes ? "worker" : "read-only") : null;
     const toolGuard = run.codexGuardCommand ?? forgeGuard;
     const hooks = [
       ...(toolGuard ? [codexHook("PreToolUse", toolGuard, watchman ? ".*" : "Bash")] : []),

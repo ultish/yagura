@@ -1,5 +1,6 @@
 import type { HarnessEvent } from "../domain.js";
 import type { HarnessAdapter, HarnessRun } from "./adapter.js";
+import { forgeGuardCommand, PR_DENIED_TOOLS } from "./forge-guard.js";
 
 type Block = { type: string; [k: string]: unknown };
 type Usage = {
@@ -98,8 +99,11 @@ export function parseClaudeLine(line: string): HarnessEvent[] {
   return [{ kind: "ignored", type: [o.type, o.subtype].filter(Boolean).join(":") }];
 }
 
-// Only yagura opens, readies, merges, and closes pull requests; only a worker pushes, and only its own branch through the relay.
-export const PR_DENIED_TOOLS = ["Bash(gh pr:*)", "Bash(glab mr:*)"];
+const FORGE_GUARD = JSON.stringify({
+  hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: forgeGuardCommand("forge"), timeout: 10 }] }] },
+});
+
+// Only a worker pushes, and only its own branch through the relay.
 const PUSH_DENIED = "Bash(git push:*)";
 
 const claudeMessage = (text: string) => `${JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text }] } })}\n`;
@@ -127,7 +131,8 @@ export const claudeAdapter: HarnessAdapter = {
       ...(run.allowedTools?.length ? ["--allowed-tools", run.allowedTools.join(",")] : []),
       "--disallowed-tools",
       [...(run.disallowedTools ?? []), ...(run.pushes ? [] : [PUSH_DENIED]), ...PR_DENIED_TOOLS].join(","),
-      ...(run.settings ? ["--settings", run.settings] : []),
+      "--settings",
+      run.settings ?? FORGE_GUARD,
       ...(run.model ? ["--model", run.model] : []),
       ...(run.resume ? ["--resume", run.resume] : []),
       ...run.extraArgs,
