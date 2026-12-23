@@ -1,4 +1,4 @@
-// yagura opens, changes and merges pull requests; an agent may only read them. The subcommands listed are the ones that read:
+// yagura opens, changes and merges pull requests; an agent may only read them, through the API too. The subcommands listed are the ones that read:
 // anything else, a subcommand a later gh or glab adds included, is refused.
 export const FORGE_READS = {
   gh: { group: "pr", reads: ["view", "list", "ls", "checks", "diff", "status"] },
@@ -53,6 +53,31 @@ function split(text) {
   return { segments, nested };
 }
 
+// What an api call would write with, or null when it only reads. Without a method, gh and glab send POST as soon as there is a field or
+// a body. GraphQL is always POST, so there the query itself decides, and one that cannot be read here (a file, a variable) is refused.
+function apiWrite(args) {
+  let method = null;
+  let body = false;
+  const fields = [];
+  for (let i = 0; i < args.length; i++) {
+    const m = /^(?:--(method|field|raw-field|form|input)(?:=([\s\S]*))?|-i*([XFf])=?([\s\S]*))$/.exec(args[i]);
+    if (!m) continue;
+    const value = (m[1] ? m[2] : m[4] || undefined) ?? args[++i] ?? "";
+    if (m[1] === "method" || m[3] === "X") method = value.toUpperCase();
+    else {
+      body = true;
+      fields.push(m[1] === "input" ? "--input" : value);
+    }
+  }
+  if (args.some((a) => /^\/?(?:api\/)?graphql$/.test(a))) {
+    const queries = fields.filter((f) => f.startsWith("query=")).map((f) => f.slice(6).replace(/#.*$/gm, ""));
+    const reads = queries.length > 0 && !fields.includes("--input") && queries.every((q) => /^\s*(?:query\b|fragment\b|\{)/.test(q) && !/\bmutation\b/.test(q));
+    return reads ? null : "graphql (not a plain query)";
+  }
+  const sent = method ?? (body ? "POST" : "GET");
+  return sent === "GET" || sent === "HEAD" ? null : sent;
+}
+
 function blocked(text, depth = 0) {
   if (depth > 5) return null;
   const { segments, nested } = split(text);
@@ -70,6 +95,10 @@ function blocked(text, depth = 0) {
       };
       const first = next();
       if (bin === "gh" && first === "co") return "gh co";
+      if (first === "api") {
+        const write = apiWrite(words.slice(k + 1));
+        if (write) return bin + " api " + write;
+      }
       if (first !== group) continue;
       const verb = next();
       if (verb !== undefined && !reads.includes(verb)) return bin + " " + group + " " + verb;
@@ -87,8 +116,8 @@ const push = /(?:^|[\s/;&|()])git\s+(?:(?:-C|-c|--git-dir|--work-tree)\s+[^\s]+\
 const mode = process.argv[1];
 if (refused) {
   process.stderr.write(
-    "yagura blocked '" + refused + "': only yagura opens, changes or merges pull requests. Nothing in this command ran, so run the rest again without it. " +
-      "Reading is allowed: gh pr " + FORGES.gh.reads.join("|") + ", gh run list|view, glab mr " + FORGES.glab.reads.join("|") + ", glab ci list|get.\n",
+    "yagura blocked '" + refused + "': only yagura opens, changes or merges pull requests, and agents only read from the forge's API. Nothing in this command ran, so run the rest again without it. " +
+      "Reading is allowed: gh pr " + FORGES.gh.reads.join("|") + ", gh run list|view, glab mr " + FORGES.glab.reads.join("|") + ", glab ci list|get, and gh api or glab api with GET (add --method GET when you pass fields) or a GraphQL query written inline.\n",
   );
   process.exitCode = 2;
 } else if (mode !== "forge" && push.test(command.replace(/["']/g, "")) && !(mode === "worker" && command.trim() === "git push")) {

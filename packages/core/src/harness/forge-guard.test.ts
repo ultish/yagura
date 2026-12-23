@@ -19,6 +19,11 @@ describe("the pull request guard", () => {
     "rg 'gh pr merge|glab mr merge' src",
     "cat > notes.md <<'EOF'\ngh pr merge 5\nEOF\nls",
     "ls # gh pr merge 5",
+    "gh api repos/o/r/pulls/5 --jq .state",
+    "gh api --paginate -H 'Accept: application/json' repos/o/r/commits/abc/check-runs",
+    "gh api -X GET search/issues -f q='is:pr merge'",
+    'gh api graphql -F n=5 -f query=\'query($n: Int!) { repository(owner: "o", name: "r") { pullRequest(number: $n) { state } } }\'',
+    "glab api projects/1/merge_requests/4/pipelines",
   ])("lets through %j", (command) => {
     expect(run(command)).toEqual({ code: 0, why: "" });
   });
@@ -38,10 +43,23 @@ describe("the pull request guard", () => {
     ["gh pr some-new-verb 5", "gh pr some-new-verb"],
     ["glab mr accept 4", "glab mr accept"],
     ["glab mr note 4 -m hi", "glab mr note"],
+    ["gh api repos/o/r/pulls -f title=x -f head=b -f base=main", "gh api POST"],
+    ["gh api -X PUT repos/o/r/pulls/5/merge", "gh api PUT"],
+    ["gh api repos/o/r/pulls/5 -XPATCH", "gh api PATCH"],
+    ["gh api --method=delete repos/o/r/git/refs/heads/b", "gh api DELETE"],
+    ["gh api -iXPUT repos/o/r/pulls/5/merge", "gh api PUT"],
+    ["gh api --hostname ghe.example repos/o/r/pulls --input body.json", "gh api POST"],
+    ["gh api -X $METHOD repos/o/r/pulls/5/merge", "gh api $METHOD"],
+    ["gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'", "gh api graphql"],
+    ["gh api graphql -f query='query A { viewer { login } } mutation B { x }'", "gh api graphql"],
+    ["gh api graphql -F query=@merge.graphql", "gh api graphql"],
+    ['gh api graphql -f query="$QUERY"', "gh api graphql"],
+    ["git status && glab api --method PUT projects/1/merge_requests/4/merge", "glab api PUT"],
+    ["glab api projects/1/merge_requests --form title=x", "glab api POST"],
   ])("blocks %j and names what it blocked", (command, named) => {
     const r = run(command);
     expect(r.code).toBe(2);
-    expect(r.why).toContain(`yagura blocked '${named}'`);
+    expect(r.why).toContain(`yagura blocked '${named}`);
   });
 
   it("leaves pushes to the harness in forge mode, and lets only a worker's plain push through in the others", () => {
