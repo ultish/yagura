@@ -79,6 +79,7 @@ describe("agent records", () => {
       findings: [],
       stalePages: [],
       question: null,
+      afterCi: false,
     });
     expect(getRecord(db, stored("decision", { action: "replan", reason: "r" }), "decision")).toEqual({
       action: "replan",

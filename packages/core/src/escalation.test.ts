@@ -17,7 +17,15 @@ beforeEach(() => {
 function attempt(role: Role, state: Attempt["state"], verdict?: "approve" | "changes"): Attempt {
   const a = createAttempt(db, unit, "claude", null);
   updateAttempt(db, a.id, { role, state });
-  if (verdict) putRecord(db, a.id, "judge", "", { verdict, runs: [], findings: verdict === "changes" ? ["a.ts:1 wrong"] : [], stalePages: [], question: null });
+  if (verdict)
+    putRecord(db, a.id, "judge", "", {
+      verdict,
+      runs: [],
+      findings: verdict === "changes" ? ["a.ts:1 wrong"] : [],
+      stalePages: [],
+      question: null,
+      afterCi: false,
+    });
   return a;
 }
 

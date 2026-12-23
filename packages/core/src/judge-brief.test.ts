@@ -49,6 +49,7 @@ const render = (c: { spec: string | null; decisions: string[] }) =>
     environment: "",
     worker: [],
     runs: [],
+    ci: "",
     lastRound: [],
     standing: "",
   } satisfies JudgeBrief);

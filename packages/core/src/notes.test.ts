@@ -186,6 +186,7 @@ describe("what each agent's brief says about the notes", () => {
       environment: "",
       worker: [],
       runs: [],
+      ci: "",
       lastRound: [],
       standing: "",
     });

@@ -188,6 +188,8 @@ function roundText(n: number, r: WorkerRound | undefined, by: Ev | undefined, pr
       return `Round ${n} · first build`;
     case "changes":
       return `Round ${n} · sent back by the judge`;
+    case "ci":
+      return `Round ${n} · CI failed after the judge's approval`;
     case "conflict":
       return `Round ${n} · ${r.base} moved: a conflict in ${r.files.join(", ")}`;
     case "fresh":
@@ -327,7 +329,7 @@ export function unitStory(db: Db, _boot: Bootstrap, unit: Unit): UnitStory {
       const looked = a.headSha ? ` ${a.headSha.slice(0, 7)}` : "";
       entry.body =
         judge.verdict === "approve"
-          ? `Approved${looked}.`
+          ? `Approved${looked}${judge.afterCi ? ", on condition that CI passes" : ""}.`
           : judge.verdict === "changes"
             ? `Sent it back with ${plural(judge.findings.length, "finding")}.`
             : `Asks: ${judge.question}`;

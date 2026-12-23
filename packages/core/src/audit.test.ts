@@ -61,7 +61,7 @@ beforeEach(() => {
   const judge = createAttempt(db, unit.id, "claude", "claude-sonnet-5-5");
   updateAttempt(db, judge.id, { role: "judge" });
   const r1 = run(judge.id, "cargo test --workspace", 0);
-  putRecord(db, judge.id, "judge", "", { verdict: "approve", runs: [r1], findings: [], stalePages: [], question: null });
+  putRecord(db, judge.id, "judge", "", { verdict: "approve", runs: [r1], findings: [], stalePages: [], question: null, afterCi: false });
   setApprovedSha(db, unit.id, "701128a7fc0000000000000000000000000000ff");
   unit = getUnit(db, unit.id);
 });

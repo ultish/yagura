@@ -5,8 +5,9 @@ import { commitBaseMerge, mergeWithBase, mergeWithoutForge } from "./branch.js";
 import { resolveSetting } from "./config.js";
 import { isDropped, merging } from "./drop.js";
 import type { Sha, Unit, UnitId } from "./domain.js";
+import { awaitsCi, confirmCi } from "./ci.js";
 import type { ForgeAdapter } from "./forge.js";
-import { forgeFor, getMergeRequest, recordMergeStatus, setMergeState } from "./forge.js";
+import { ciState, forgeFor, getMergeRequest, recordMergeStatus, setMergeState } from "./forge.js";
 import { gateResolved } from "./gates.js";
 import { noteDecisionLimit, pendingWake, recordNewComments } from "./lead.js";
 import { unreadNotes } from "./notes.js";
@@ -34,6 +35,16 @@ import {
 const author = (db: Db, unit: Unit) => {
   const at = { projectId: unit.projectId, repoId: unit.repoId ?? undefined };
   return { name: resolveSetting(db, "git.author_name", at).value, email: resolveSetting(db, "git.author_email", at).value };
+};
+
+// How long after a head is pushed or approved its CI may take to show up on the forge.
+const CI_START_MS = 5 * 60_000;
+
+const headSince = (db: Db, unit: Unit) => {
+  const row = db.prepare("SELECT MAX(ts) AS ts FROM events WHERE unit_id = ? AND type IN ('unit.state', 'unit.base_merged')").get(unit.id) as {
+    ts: string;
+  };
+  return Date.parse(row.ts);
 };
 
 // Keeps an open unit's branch merging with its base: a clean merge becomes a commit on the branch (and, on an approved branch, the
@@ -156,9 +167,20 @@ export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ rep
     // A ready unit's pull request is out of draft; marking it again converges when an earlier mark was lost.
     if (status.draft) await forge.markReady(mr.number);
     head = status.headSha;
+    const conditional = awaitsCi(db, unit);
     if (head === unit.approvedSha && status.pending.length) return hold(`the pipeline is still running: ${status.pending.join(", ")}`);
     if (head === unit.approvedSha && status.failing.length) {
       const reran = db.prepare("SELECT 1 FROM events WHERE unit_id = ? AND type = 'ci.rerun' AND json_extract(data_json, '$.head') = ?").get(unit.id, head);
+      if (reran && conditional) {
+        const sent = (db.prepare("SELECT COUNT(*) AS n FROM events WHERE unit_id = ? AND type = 'ci.sent_back'").get(unit.id) as { n: number }).n;
+        if (sent < resolveSetting(db, "judge.max_rounds", { projectId: project.id, repoId: repo.id }).value) {
+          const failed = await forge.failedRuns(head);
+          const jobs = failed.length ? failed.map(({ name, log }) => ({ name, log })) : status.failing.map((name) => ({ name, log: "(no log)" }));
+          recordEvent(db, "ci.sent_back", refs, { head, failing: status.failing });
+          transitionUnit(db, unit.id, "building", { round: { kind: "ci", head, jobs } satisfies WorkerRound });
+          return null;
+        }
+      }
       if (reran) {
         transitionUnit(db, unit.id, "stuck", { reason: `CI failed twice on ${head.slice(0, 10)}: ${status.failing.join(", ")}`, trigger: "ci-failed" });
         return null;
@@ -166,6 +188,16 @@ export async function checkReady(ctx: RunContext, unitId: UnitId): Promise<{ rep
       for (const run of await forge.failedRuns(head)) await forge.rerunFailed(run.id);
       recordEvent(db, "ci.rerun", refs, { head, failing: status.failing });
       return hold(`the pipeline failed: ${status.failing.join(", ")}; it was run again`);
+    }
+    if (conditional && head === unit.approvedSha) {
+      const ci = ciState(status.checks);
+      if (ci === "passed") confirmCi(db, unit, head);
+      else if (Date.now() - headSince(db, unit) < CI_START_MS) return hold("the judge approved on condition that CI passes, and CI has not reported yet");
+      else {
+        const what = ci === "none" ? "no CI ran" : "CI ended without a result";
+        transitionUnit(db, unit.id, "judging", { reason: `the judge approved on condition that CI passes, but ${what} on ${head.slice(0, 10)}` });
+        return null;
+      }
     }
   }
   if (unreadNotes(db, unit).length) return hold("a developer note has not reached a judge yet");

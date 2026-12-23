@@ -116,7 +116,7 @@ describe("unitStory", () => {
     const judge = createAttempt(db, unit.id, "claude", null);
     const startedAt = "2026-01-01T00:00:00.000Z" as IsoTime;
     updateAttempt(db, judge.id, { role: "judge", state: "running", startedAt });
-    putRecord(db, judge.id, "judge", "", { verdict: "changes", runs: [], findings: ["app.ts:1 Wrong result"], stalePages: [], question: null });
+    putRecord(db, judge.id, "judge", "", { verdict: "changes", runs: [], findings: ["app.ts:1 Wrong result"], stalePages: [], question: null, afterCi: false });
 
     expect(unitStory(db, boot, unit).agents).toMatchObject([
       { attemptId: judge.id, state: "running", outcome: "changes", startedAt, endedAt: null, note: "app.ts:1 Wrong result" },

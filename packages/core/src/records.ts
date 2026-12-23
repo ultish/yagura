@@ -48,6 +48,8 @@ export const JudgeRecord = z
     // Guide pages the judge found stale that this unit did not cause, each `<page>: what is wrong`.
     stalePages: lines,
     question: text.nullable().default(null),
+    // The approval holds only if the CI still running on this head passes.
+    afterCi: z.boolean().default(false),
   })
   .strict()
   .superRefine((j, ctx) => {
@@ -57,6 +59,7 @@ export const JudgeRecord = z
     if (j.verdict === "ask" && !j.question) issue("ask needs --question", "question");
     if (j.verdict !== "changes" && j.findings.length) issue("--finding only goes with changes", "findings");
     if (j.verdict !== "ask" && j.question) issue("--question only goes with ask", "question");
+    if (j.verdict !== "approve" && j.afterCi) issue("--after-ci only goes with approve", "afterCi");
   });
 
 export const DecisionRecord = z
@@ -231,7 +234,7 @@ export function describeRecords(db: Db, attemptId: AttemptId): string | null {
   const j = getRecord(db, attemptId, "judge");
   if (j)
     out.push(
-      `Judge: ${j.verdict}${j.runs.length ? ` (${j.runs.map((id) => `run:${id}`).join(", ")})` : ""}`,
+      `Judge: ${j.verdict}${j.afterCi ? " once CI passes" : ""}${j.runs.length ? ` (${j.runs.map((id) => `run:${id}`).join(", ")})` : ""}`,
       ...section("Findings", j.findings),
       ...(j.question ? [`Question: ${j.question}`] : []),
     );

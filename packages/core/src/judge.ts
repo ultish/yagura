@@ -14,6 +14,7 @@ import { isHeld } from "./hold.js";
 import type { Attempt, Sha, Unit, UnitId } from "./domain.js";
 import { baseWorktree, listEvidenceRuns } from "./evidence.js";
 import { classifyFailure, ensureRecorded, sessionReport } from "./finish.js";
+import { ciSection, readCi, recordCi } from "./ci.js";
 import { forgeFor, getMergeRequest } from "./forge.js";
 import { ensureMirror, git, resolveRef, remoteBranch } from "./git.js";
 import { layout } from "./paths.js";
@@ -48,6 +49,7 @@ export const JUDGE_REPORT = recordInstructions(
   ["judge"],
   [
     "- `approve` only when every acceptance outcome holds on this head, citing the runs you made that show it (--runs).",
+    "- `approve --after-ci` when everything else holds and the only thing left is CI still running on this head. yagura waits for it: if it passes, your approval stands with no other judge; if it fails, the worker gets the log. It is refused when no CI is running.",
     "- `changes` with one --finding per problem, each `<file:line> what is wrong`; the worker gets them as written.",
     "- `ask` when only a person can settle it (the goal is ambiguous, two outcomes contradict); the unit lead decides what happens.",
     '- --stale-page "<page>: what is wrong" on any verdict, for a guide page you found stale that this unit did not cause (do not fail the unit for it): yagura sends a guide upkeep for the repo.',
@@ -71,6 +73,7 @@ export interface JudgeBrief {
   environment: string;
   worker: string[];
   runs: string[];
+  ci: string;
   lastRound: string[];
   standing: string;
 }
@@ -107,6 +110,11 @@ ${b.diff}
 ${b.verify ? `## VERIFY\n${b.verify}\n\n` : ""}## YOUR RUNS
 ${b.environment}
 Run what proves or disproves each outcome with \`yagura evidence run -- <command>\`; yagura runs it on this head and gives you a run id. When running a test on the base would tell you something (does it fail without the change?), add \`--at base\`.
+
+## CI
+${b.ci}
+
+yagura merges nothing while CI is failing or still running on its head, so CI only matters to your verdict when an acceptance outcome asks for it. Then use the result above. If it was still running, judge everything else and record \`approve --after-ci\` rather than wait or ask.
 
 ## YOUR TIME
 You have ${b.timeboxMinutes} minutes in all. At that point your session is stopped and you leave no verdict, so the round is wasted and the unit goes to its lead. Record your verdict before then, even a partial one (changes, or a question), and do not keep exploring after you can decide.
@@ -232,12 +240,14 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
   const lastVerdict = lastJudge ? getRecord(db, lastJudge.id, "judge") : null;
   const diff = await git(["diff", "--stat", "--patch", "--no-color", diffBase, head], { gitDir: mirror });
   const { spec, decisions } = judgeContext(db, unit);
+  const ci = await readCi(db, unit, head);
 
   if (isDropped(db, unit.id) || isHeld(db, unit.id)) {
     await removeCheckouts(db, refs, checkout);
     return;
   }
   const attempt = createAttempt(db, unit.id, harnessId, setting("role.judge.model"));
+  recordCi(db, unit, attempt.id, head, ci);
   const brief = renderJudgeBrief({
     unit: `${project.id}/U${unit.seq}`,
     goal: unit.goal,
@@ -259,6 +269,7 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
         (r) => `run:${r.id} by A${a.agentNo} on ${r.sha.slice(0, 10)}: \`${r.command}\` ${r.timedOut ? "timed out" : `exit ${r.exitCode}`}`,
       ),
     ),
+    ci: ciSection(ci, head),
     lastRound: lastVerdict?.verdict === "changes" ? lastVerdict.findings : [],
     standing: briefStanding(db, project.id, "judge", attempt.id),
   });
@@ -355,5 +366,5 @@ async function applyVerdict(ctx: RunContext, unit: Unit, attempt: Attempt): Prom
       db.prepare("UPDATE merge_requests SET draft = 0 WHERE unit_id = ?").run(unit.id);
     }
   }
-  transitionUnit(db, unit.id, "ready", { head, runs: verdict.runs });
+  transitionUnit(db, unit.id, "ready", { head, runs: verdict.runs, ...(verdict.afterCi ? { afterCi: true } : {}) });
 }

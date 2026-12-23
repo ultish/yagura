@@ -133,7 +133,7 @@ export async function runWorkerRound(ctx: RunContext, unitId: UnitId): Promise<v
     .at(-1);
   const escalating = expertNow && !!lastWorker && judgeRejections(db, unit.id, lastWorker.n) < models.after;
   const choice =
-    round.kind === "changes" || round.kind === "conflict" || round.kind === "lead"
+    round.kind === "changes" || round.kind === "ci" || round.kind === "conflict" || round.kind === "lead"
       ? chooseResume(listAttempts(db, unit.id), {
           enabled: setting("work.resume_on_rejection"),
           canResume: adapter.canResume,

@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { afterCiProblem } from "./ci.js";
 import { loadBootstrap } from "./config.js";
 import type { AttemptId, Role } from "./domain.js";
 import { layout } from "./paths.js";
@@ -36,6 +37,7 @@ const OPTIONS = {
   drop: { type: "string", multiple: true },
   file: { type: "string" },
   json: { type: "string" },
+  "after-ci": { type: "boolean" },
   hook: { type: "boolean" },
 } as const;
 
@@ -67,7 +69,17 @@ function build(db: Db, attemptId: AttemptId, command: Exclude<RecordCommand, "ch
     case "judge": {
       const runs = runList(v.runs);
       if (typeof runs === "string") return { problem: runs };
-      return { key: "", data: { verdict: pos[0], runs, findings: v.finding ?? [], stalePages: v["stale-page"] ?? [], question: v.question ?? null } };
+      return {
+        key: "",
+        data: {
+          verdict: pos[0],
+          runs,
+          findings: v.finding ?? [],
+          stalePages: v["stale-page"] ?? [],
+          question: v.question ?? null,
+          afterCi: v["after-ci"] ?? false,
+        },
+      };
     }
     case "decide": {
       const replies: { comment: number; text: string }[] = [];
@@ -155,6 +167,10 @@ export async function recordCli(argv: string[], env: NodeJS.ProcessEnv = process
     if (!checked.success) return refuse(issuesOf(checked.error));
     const problem = recordProblem(db, attemptId, kind, checked.data as RecordData<typeof kind>);
     if (problem) return refuse(problem);
+    if (kind === "judge" && (checked.data as RecordData<"judge">).afterCi) {
+      const ci = await afterCiProblem(db, attemptId);
+      if (ci) return refuse(ci);
+    }
     putRecord(db, attemptId, kind, built.key, checked.data as RecordData<typeof kind>);
     recordEvent(db, "record.saved", refs, { kind, key: built.key });
     return { code: 0, output: `recorded ${kind}${built.key ? ` ${built.key}` : ""}\n${remaining(db, attemptId, role)}` };

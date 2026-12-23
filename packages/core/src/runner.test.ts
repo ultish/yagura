@@ -179,7 +179,14 @@ describe("runWorkerRound", () => {
     const rejectAndRebuild = async (unitId: UnitId, seen: { model: string | null; resume?: string }[]) => {
       const judge = createAttempt(db, unitId, "claude", null);
       updateAttempt(db, judge.id, { role: "judge", state: "handed_off" });
-      putRecord(db, judge.id, "judge", "", { verdict: "changes", runs: [], findings: ["app/orders.py:1 wrong"], stalePages: [], question: null });
+      putRecord(db, judge.id, "judge", "", {
+        verdict: "changes",
+        runs: [],
+        findings: ["app/orders.py:1 wrong"],
+        stalePages: [],
+        question: null,
+        afterCi: false,
+      });
       transitionUnit(db, unitId, "building", { round: { kind: "changes", findings: ["app/orders.py:1 wrong"] } });
       const spy: HarnessAdapter = { ...fake, command: (r) => (seen.push({ model: r.model, resume: r.resume }), fake.command(r)) };
       await runWorkerRound({ db, boot, adapters: { claude: spy }, cli }, unitId);

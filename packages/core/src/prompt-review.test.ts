@@ -67,6 +67,7 @@ function judged(unit: UnitId, verdict: "approve" | "changes", finding = "a.ts:1 
     findings: verdict === "changes" ? [finding] : [],
     stalePages: [],
     question: null,
+    afterCi: false,
   });
   return attempt;
 }

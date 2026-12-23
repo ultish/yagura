@@ -6,7 +6,7 @@ export const RECORD_USAGE: Record<RecordCommand, string> = {
   handoff:
     'yagura handoff done [--did "…"] [--evidence "run:12"] [--decision "…"] [--note "…"] [--follow-up "…"] [--changelog <category>]  |  yagura handoff stuck --reason "…"',
   judge:
-    'yagura judge approve --runs <id,…>  |  yagura judge changes --finding "<file:line> what is wrong" [--finding "…"]  |  yagura judge ask --question "…"  (any of them may add --stale-page "<page>: what is wrong" for a guide page that is stale but not caused by this unit)',
+    'yagura judge approve --runs <id,…> [--after-ci]  |  yagura judge changes --finding "<file:line> what is wrong" [--finding "…"]  |  yagura judge ask --question "…"  (any of them may add --stale-page "<page>: what is wrong" for a guide page that is stale but not caused by this unit)',
   decide:
     'yagura decide <resume|fresh|answer|reply|ask|replan|rescope|tell|drop> --reason "…" [--note "…"] [--question "…"] [--reply "…"] [--reply-to "<comment id>=…" …] [--keep "<n>[=reworded outcome]" …] [--drop <n> …]',
   plan: "yagura plan --file <delta.json>   (or --file - for stdin, or --json '<delta>' inline)",

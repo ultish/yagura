@@ -42,6 +42,7 @@ function judged(unit: UnitId, verdict: "approve" | "changes", opts: { legacy?: b
     findings: verdict === "changes" ? ["a.ts:1 wrong"] : [],
     stalePages: [],
     question: null,
+    afterCi: false,
   });
   return attempt;
 }

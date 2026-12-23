@@ -7,10 +7,22 @@ import { now, recordEvent, type Db } from "./store.js";
 
 export type MergeState = "clean" | "behind" | "conflict" | "blocked" | "unknown";
 
+// incomplete: it ended without a result (cancelled, or a pipeline that waits for a person), so it shows neither pass nor fail.
+export interface CiCheck {
+  name: string;
+  state: "passed" | "failed" | "running" | "incomplete";
+  url: string | null;
+}
+
+export type CiState = "none" | CiCheck["state"];
+export const ciState = (checks: CiCheck[]): CiState =>
+  (["failed", "running", "incomplete", "passed"] as const).find((s) => checks.some((c) => c.state === s)) ?? "none";
+
 export interface PrStatus {
   state: "open" | "merged" | "closed";
   draft: boolean;
   merge: MergeState;
+  checks: CiCheck[];
   failing: string[];
   pending: string[];
   headSha: Sha;
@@ -229,21 +241,32 @@ export function forgeRepoOf(url: string): string | null {
   return `${host === "github.com" ? "" : `${host}/`}${m[3]}/${m[4]}`;
 }
 
-type Check = { __typename?: string; name?: string; context?: string; status?: string; conclusion?: string; state?: string };
+type Check = {
+  __typename?: string;
+  name?: string;
+  context?: string;
+  status?: string;
+  conclusion?: string;
+  state?: string;
+  detailsUrl?: string;
+  targetUrl?: string;
+};
 const FAILED = new Set(["FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"]);
+const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
+const named = (checks: CiCheck[], state: CiCheck["state"]) => checks.filter((c) => c.state === state).map((c) => c.name);
 
-export function readChecks(rollup: Check[]): { failing: string[]; pending: string[] } {
-  const failing: string[] = [];
-  const pending: string[] = [];
-  for (const c of rollup) {
-    const name = c.name ?? c.context ?? "check";
-    if (c.state !== undefined && c.status === undefined) {
-      if (FAILED.has(c.state)) failing.push(name);
-      else if (c.state !== "SUCCESS") pending.push(name);
-    } else if (c.status !== "COMPLETED") pending.push(name);
-    else if (FAILED.has(c.conclusion ?? "")) failing.push(name);
-  }
-  return { failing, pending };
+export function readChecks(rollup: Check[]): Pick<PrStatus, "checks" | "failing" | "pending"> {
+  const checks = rollup.map((c): CiCheck => {
+    const isStatus = c.state !== undefined && c.status === undefined;
+    const result = (isStatus ? c.state : c.conclusion) ?? "";
+    const running = isStatus ? !FAILED.has(result) && result !== "SUCCESS" : c.status !== "COMPLETED";
+    return {
+      name: c.name ?? c.context ?? "check",
+      state: running ? "running" : FAILED.has(result) ? "failed" : PASSED.has(result) ? "passed" : "incomplete",
+      url: c.detailsUrl ?? c.targetUrl ?? null,
+    };
+  });
+  return { checks, failing: named(checks, "failed"), pending: named(checks, "running") };
 }
 
 const MERGE_STATES: Record<string, MergeState> = {
@@ -490,10 +513,19 @@ export function readGitlabStatus(mr: {
   sha: string;
   merge_commit_sha?: string | null;
   squash_commit_sha?: string | null;
-  head_pipeline?: { status: string } | null;
+  head_pipeline?: { status: string; web_url?: string } | null;
   draft?: boolean;
 }): PrStatus {
   const pipeline = mr.head_pipeline?.status;
+  const checks: CiCheck[] = pipeline
+    ? [
+        {
+          name: "pipeline",
+          state: PIPELINE_FAILED.has(pipeline) ? "failed" : pipeline === "success" ? "passed" : PIPELINE_DONE.has(pipeline) ? "incomplete" : "running",
+          url: mr.head_pipeline?.web_url ?? null,
+        },
+      ]
+    : [];
   // locked is GitLab's merge in progress: the request is neither open for good nor closed.
   const state = mr.state === "merged" ? "merged" : mr.state === "opened" || mr.state === "locked" ? "open" : "closed";
   const detailed = mr.detailed_merge_status ?? "";
@@ -503,8 +535,9 @@ export function readGitlabStatus(mr: {
     merge: mr.has_conflicts ? "conflict" : (GITLAB_MERGE[mr.detailed_merge_status ?? ""] ?? "blocked"),
     blocker:
       state !== "open" || GITLAB_NO_BLOCKER.has(detailed) ? null : (GITLAB_BLOCKERS[detailed] ?? `GitLab will not merge it: its merge status is ${detailed}.`),
-    failing: pipeline && PIPELINE_FAILED.has(pipeline) ? ["pipeline"] : [],
-    pending: pipeline && !PIPELINE_DONE.has(pipeline) ? ["pipeline"] : [],
+    checks,
+    failing: named(checks, "failed"),
+    pending: named(checks, "running"),
     headSha: mr.sha as Sha,
     // A fast-forward merge has no merge commit: the head itself is what landed.
     mergedSha: state === "merged" ? ((mr.merge_commit_sha ?? mr.squash_commit_sha ?? mr.sha) as Sha) : null,
@@ -688,7 +721,8 @@ const toMr = (r: Row): MergeRequest => ({
   headSha: r.head_sha as Sha,
   baseSha: r.base_sha as Sha,
   state: r.state as MergeRequest["state"],
-  status: r.status_json ? (JSON.parse(r.status_json as string) as PrStatus) : null,
+  // A status stored before checks were kept has none.
+  status: r.status_json ? ({ checks: [], ...JSON.parse(r.status_json as string) } as PrStatus) : null,
   checkedAt: (r.checked_at as IsoTime | null) ?? null,
 });
 

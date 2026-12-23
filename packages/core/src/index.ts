@@ -57,6 +57,7 @@ export * from "./definitions.js";
 export * from "./resume.js";
 export * from "./skills.js";
 export * from "./forge.js";
+export * from "./ci.js";
 export * from "./turns.js";
 export * from "./steer.js";
 export * from "./route.js";
