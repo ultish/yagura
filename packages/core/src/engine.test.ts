@@ -294,6 +294,14 @@ describe("Engine", () => {
       ["judge", "handed_off"],
     ]);
     expect(attempts[2]!.resumesAttemptId).toBe(attempts[0]!.id);
+    const brief = (n: number) => readFileSync(layout(ctx.boot).brief(project, 2, n), "utf8");
+    const [firstJudge, secondJudge] = [attempts[1]!, attempts[3]!];
+    const ran = db.prepare("SELECT id FROM evidence_runs WHERE attempt_id = ?").get(firstJudge.id) as { id: number };
+    expect(brief(firstJudge.n)).not.toContain("## SINCE THE LAST ROUND");
+    const since = brief(secondJudge.n).split("## SINCE THE LAST ROUND")[1]!.split("\n## ")[0]!;
+    expect(since).toContain(`gave a verdict on ${firstJudge.headSha}`);
+    expect(since).toContain("app/a/p-U2.txt");
+    expect(since).toContain(`run:${ran.id} on the head: \`true\` exit 0`);
     expect(await git(["show", `main:app/a/p-U2.txt`], { gitDir: origin })).toBe("work\n# fixed after findings: true");
     expect(ghPrs().filter((p) => p.head === "yagura/p/u2")).toHaveLength(1);
     const commits = await git(["log", "--format=%s", `${getUnit(db, u2.id).mergedSha}^2`, "--not", `${getUnit(db, u2.id).mergedSha}^1`], { gitDir: origin });

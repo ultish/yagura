@@ -44,6 +44,7 @@ import {
 } from "./store.js";
 
 const DIFF_LIMIT = 200_000;
+const STAT_LIMIT = 20_000;
 
 export const JUDGE_REPORT = recordInstructions(
   ["judge"],
@@ -75,10 +76,24 @@ export interface JudgeBrief {
   runs: string[];
   ci: string;
   lastRound: string[];
+  // What changed since the last judge's verdict, and what that judge ran; null on a first round.
+  since: { head: Sha; changed: string; runs: string[] } | null;
   standing: string;
 }
 
 const list = (items: string[], empty = "(none)") => (items.length ? items.map((i) => `- ${i}`).join("\n") : empty);
+
+const sinceSection = (since: NonNullable<JudgeBrief["since"]>, head: Sha) => `## SINCE THE LAST ROUND
+An earlier judge gave a verdict on ${since.head}. Its verdict does not bind you, and it may have missed problems, in files that have not changed since too: judge the whole change, not only this part.
+
+${since.head === head ? "Nothing changed since: the head is the same." : `Changed since then, with anything merged from the base (\`git diff ${since.head} HEAD\` shows it):\n\n${since.changed || "(no file differs)"}`}
+
+What that judge ran. yagura recorded each result:
+${list(since.runs)}
+
+Do not repeat a run that passed there on the head when nothing changed since could alter its result: rely on it, and say so in your final report. Run again whatever the changes could affect; when you cannot tell, run it. Always run yourself: every page the unit names, the check of each problem the last round found, and any check that judge left out. \`--runs\` takes only your own runs.
+
+`;
 
 // The judge forms its own view before it reads the worker's: the goal and the change first, its own runs next, and the worker's
 // account last, as claims to check.
@@ -111,18 +126,19 @@ ${b.verify ? `## VERIFY\n${b.verify}\n\n` : ""}## YOUR RUNS
 ${b.environment}
 Run what proves or disproves each outcome with \`yagura evidence run -- <command>\`; yagura runs it on this head and gives you a run id. When running a test on the base would tell you something (does it fail without the change?), add \`--at base\`.
 
-## CI
+${b.since ? sinceSection(b.since, b.head) : ""}## CI
 ${b.ci}
 
 yagura merges nothing while CI is failing or still running on its head, so CI only matters to your verdict when an acceptance outcome asks for it. Then use the result above. If it was still running, judge everything else and record \`approve --after-ci\` rather than wait or ask.
 
 ## YOUR TIME
-You have ${b.timeboxMinutes} minutes in all. At that point your session is stopped and you leave no verdict, so the round is wasted and the unit goes to its lead. Record your verdict before then, even a partial one (changes, or a question), and do not keep exploring after you can decide.
+You have ${b.timeboxMinutes} minutes in all. At that point your session is stopped and you leave no verdict, so the round is wasted and the unit goes to its lead. Record your verdict before then, even a partial one (changes, or a question), and do not keep exploring once every outcome is checked.
 - Check what the change touches, not every component of the repo. A sweep over everything is one command that can take most of your time.
 - Use the repo's own scripts and verification pages for a check. Write a one-off script only when none covers it, and run it on the smallest set that decides the outcome.
 - Give every long command a deadline, and treat one that runs more than a few minutes as a sign to narrow it.
 
 ## WHAT TO LOOK FOR
+Every round takes a worker session and another judge, so find everything in this one. The first problem does not end your look: check every outcome and read the whole change, then send all the problems back together. When your time is running out, send back what you have.
 - Every acceptance outcome holds.
 - Tests check behaviour, rather than passing whatever the code does.
 - No placeholders, empty functions, stubs, TODOs, or disabled or skipped tests standing in for required behaviour, unless the context says another unit fills them in.
@@ -158,6 +174,36 @@ function judgedThisRound(db: Db, unitId: UnitId): Attempt | null {
     .filter((a) => a.role === "judge")
     .at(-1);
   return last && (last.startedAt ?? "") >= since && last.state !== "running" && last.state !== "queued" ? last : null;
+}
+
+// The newest judge that left a verdict. One that failed or was stopped after it does not hide what it asked for.
+export function lastJudged(db: Db, unitId: UnitId): { attempt: Attempt; findings: string[] } | null {
+  for (const attempt of listAttempts(db, unitId)
+    .filter((a) => a.role === "judge")
+    .reverse()) {
+    const record = getRecord(db, attempt.id, "judge");
+    if (record) return { attempt, findings: record.verdict === "changes" ? record.findings : [] };
+  }
+  return null;
+}
+
+// Null when the earlier head is no longer in the branch, so there is nothing sound to compare with.
+async function sinceLastRound(db: Db, mirror: string, last: Attempt | undefined, head: Sha): Promise<JudgeBrief["since"]> {
+  if (!last?.headSha) return null;
+  try {
+    await git(["merge-base", "--is-ancestor", last.headSha, head], { gitDir: mirror });
+  } catch {
+    return null;
+  }
+  const changed = await git(["diff", "--stat=160", "--no-color", last.headSha, head], { gitDir: mirror });
+  return {
+    head: last.headSha,
+    changed: changed.length > STAT_LIMIT ? `(${changed.split("\n").at(-1)!.trim()}; too many to list)` : changed,
+    runs: listEvidenceRuns(db, last.id).map(
+      (r) =>
+        `run:${r.id} on the ${r.at}${r.page ? `, page ${r.page}` : ""}: \`${r.command}\` ${r.timedOut ? "timed out" : `exit ${r.exitCode}`}${r.tampered ? ", but it changed the checkout, so do not rely on it" : ""}, ${Math.round(r.durationMs / 1000)}s`,
+    ),
+  };
 }
 
 // How many rounds running the judge has asked for changes, the latest included.
@@ -236,8 +282,8 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
 
   const attempts = listAttempts(db, unit.id);
   const workers = attempts.filter((a) => a.role === "worker" && a.state === "handed_off");
-  const lastJudge = attempts.filter((a) => a.role === "judge").at(-1);
-  const lastVerdict = lastJudge ? getRecord(db, lastJudge.id, "judge") : null;
+  const last = lastJudged(db, unit.id);
+  const since = await sinceLastRound(db, mirror, last?.attempt, head);
   const diff = await git(["diff", "--stat", "--patch", "--no-color", diffBase, head], { gitDir: mirror });
   const { spec, decisions } = judgeContext(db, unit);
   const ci = await readCi(db, unit, head);
@@ -270,7 +316,8 @@ export async function runJudgeRound(ctx: RunContext, unitId: UnitId): Promise<vo
       ),
     ),
     ci: ciSection(ci, head),
-    lastRound: lastVerdict?.verdict === "changes" ? lastVerdict.findings : [],
+    lastRound: last?.findings ?? [],
+    since,
     standing: briefStanding(db, project.id, "judge", attempt.id),
   });
   write(paths.brief(project.id, unit.seq, attempt.n), brief);

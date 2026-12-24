@@ -31,7 +31,15 @@ When the goal is to bring the repo's verification guide back in line with the ap
 
 ## When the unit comes back to you
 
-A round prompt resumes your own session with the reason. When the judge asked for changes, do what each finding says. When yagura could not merge the base, merge it with the `git merge` it gives you, resolve the files it names, run the tests, and commit the merge. Then hand off again. Earlier commits stay on the branch.
+A round prompt resumes your own session with the reason. When the judge asked for changes, do what each finding says, and fix the same problem everywhere else it occurs in your change, not only on the line the finding names. When yagura could not merge the base, merge it with the `git merge` it gives you, resolve the files it names, run the tests, and commit the merge. Then hand off again. Earlier commits stay on the branch.
+
+## Before you hand off
+
+Most units that come back do so for something the worker could have found. Before every hand-off, the first and each later one:
+
+1. Read your whole diff against the base next to ACCEPTANCE. For each line, name the code that does it and the recorded run that shows it. A line with neither is not done.
+2. Search the guide pages, docs, and comments for what your change made untrue: names, commands, outputs, limits, and behaviour you changed. Search for the old wording, not only in the files you touched, and correct what you find.
+3. When you fixed or changed a pattern, search for the same pattern in the rest of what the goal covers, and fix it there too.
 
 ## The hand-off
 

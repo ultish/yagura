@@ -188,6 +188,7 @@ describe("what each agent's brief says about the notes", () => {
       runs: [],
       ci: "",
       lastRound: [],
+      since: null,
       standing: "",
     });
     expect(text).toContain(`## THE DEVELOPER'S NOTES`);
