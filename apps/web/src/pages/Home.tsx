@@ -168,7 +168,8 @@ export function Home() {
   useEffect(() => {
     const el = sceneRef.current;
     if (!el) return;
-    const io = new IntersectionObserver(([e]) => setCollapsed(!e!.isIntersecting), { rootMargin: "-60px 0px 0px 0px", threshold: 0.25 });
+    // The root reaches far below the view, so only scrolling off the top counts, and a jump from below the view to above it still crosses an edge.
+    const io = new IntersectionObserver(([e]) => setCollapsed(!e!.isIntersecting), { rootMargin: "-60px 0px 1000000px 0px" });
     io.observe(el);
     return () => io.disconnect();
   }, []);
@@ -194,7 +195,7 @@ export function Home() {
   return (
     <main className="home">
       {collapsed && projects.data && (
-        <div style={{ position: "sticky", top: "var(--nav-h)", zIndex: 5 }}>
+        <div style={{ position: "sticky", top: "var(--nav-h)", height: 0, zIndex: 5 }}>
           <WatchStrip projects={projects.data} now={now} />
         </div>
       )}
