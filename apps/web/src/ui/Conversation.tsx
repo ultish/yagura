@@ -53,7 +53,8 @@ interface ProposalBody {
   projects?: {
     id: string;
     goal: string;
-    predicate: string;
+    predicate?: string;
+    standing?: boolean;
     merge?: string;
     minTier?: string;
     after?: string[];
@@ -157,9 +158,12 @@ export function ProposalCard({ p, onEdit }: { p: Proposal & { routes?: Record<st
           <li key={`p${pr.id}`}>
             project <b>{projectName(pr.id)}</b>: <Inline text={pr.goal} />
             <div className="facts" style={{ marginTop: 2 }}>
-              <span>
-                done when: <Inline text={pr.predicate} />
-              </span>
+              {pr.predicate ? (
+                <span>
+                  done when: <Inline text={pr.predicate} />
+                </span>
+              ) : null}
+              {(pr.standing ?? !pr.predicate) && <span>stays open until you close it</span>}
               <span>merge {pr.merge ?? "human"}</span>
               {p.routes?.[pr.id] && <span className={p.routes[pr.id]!.ok ? undefined : "s-bell"}>{p.routes[pr.id]!.text}</span>}
               <span>≥ {pr.minTier ?? "unit-verified"}</span>
