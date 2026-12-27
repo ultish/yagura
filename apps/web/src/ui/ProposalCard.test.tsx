@@ -47,4 +47,26 @@ describe("ProposalCard", () => {
     expect(host.textContent).not.toContain("Replaced");
     expect(buttons()).toEqual([]);
   });
+
+  const drawProject = (project: object) => draw({ body: { summary: "s", projects: [{ id: "tidy", goal: "Keep the repo tidy", ...project }] } });
+
+  it("draws a project with no done condition as one that stays open", () => {
+    drawProject({});
+    expect(host.textContent).toContain("Keep the repo tidy");
+    expect(host.textContent).toContain("stays open until you close it");
+    expect(host.textContent).not.toContain("done when");
+    expect(buttons()).toEqual(["Go", "Edit", "Discard"]);
+  });
+
+  it("shows the done condition of a project that closes itself", () => {
+    drawProject({ predicate: "the lint is clean" });
+    expect(host.textContent).toContain("done when: the lint is clean");
+    expect(host.textContent).not.toContain("stays open until you close it");
+  });
+
+  it("shows both for a standing project with a done condition", () => {
+    drawProject({ predicate: "the lint is clean", standing: true });
+    expect(host.textContent).toContain("done when: the lint is clean");
+    expect(host.textContent).toContain("stays open until you close it");
+  });
 });
