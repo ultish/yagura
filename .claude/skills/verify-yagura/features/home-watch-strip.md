@@ -8,6 +8,8 @@ top of the view under the nav.
 From a clean commit, drive the built dashboard in headless Chrome, with
 `overflow-anchor: none` as on iOS. The driver starts its own daemon on a
 temporary home and a free port, with the harness held so no agent starts.
+Sixteen closed projects, listed open, make the page tall enough to scroll the
+towers off the top.
 Set `CHROME` if Google Chrome is not in `/Applications`.
 
 ```sh

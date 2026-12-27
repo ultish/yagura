@@ -56,6 +56,11 @@ const db = openStore(layout(loadBootstrap(env)).db);
 holdHarness(db, "claude", new Date(Date.now() + 3_600_000).toISOString(), "Offline watch strip proof");
 addRepo(db, { id: "local", url: join(home, "origin.git"), defaultBranch: "main" });
 for (const name of ["alpha", "beta", "gamma"]) addProject(db, { id: name, name, goal: "Stand", predicate: "Standing", repos: ["local"] });
+// Enough below the towers that the page can scroll them off the top.
+for (let i = 1; i <= 16; i++) {
+  addProject(db, { id: `old-${i}`, name: `old-${i}`, goal: "Rest", predicate: "Rested", repos: ["local"] });
+  db.prepare("UPDATE projects SET state = 'closed' WHERE id = ?").run(`old-${i}`);
+}
 
 const log = openSync(join(evidence, "watch-strip-daemon.log"), "w");
 const daemon = spawn(process.execPath, ["apps/cli/dist/main.js", "daemon"], { env, stdio: ["ignore", log, log] });
@@ -95,6 +100,7 @@ try {
   await send("Runtime.enable");
   await send("Page.addScriptToEvaluateOnNewDocument", {
     source: `localStorage.setItem("yagura.tour", "1");
+      localStorage.setItem("yagura.disclosure.home.projects.closed", "open");
       addEventListener("DOMContentLoaded", () => {
         const s = document.createElement("style");
         s.textContent = "* { overflow-anchor: none !important }";
