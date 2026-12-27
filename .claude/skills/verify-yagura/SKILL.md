@@ -33,7 +33,7 @@ line. If any check fails, read the log and clean up before retrying.
 ## Drive and capture evidence
 
 Use the recorded command in the [feature map](features/README.md).
-The project report driver chooses a free port and starts its own daemon.
+The project report and home strip drivers choose a free port and starts its own daemon.
 It uses `curl -f` to check the dashboard's project, conversation, and bell
 responses. It checks gate state through `/api/gates`.
 The recorder provides `$YAGURA_EVIDENCE` during the run and saves the files
