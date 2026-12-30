@@ -174,9 +174,10 @@ function Header() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [narrow]);
+  const unreachable = health.offline || health.error !== null;
   const host = (
-    <span className="mono hdr-host" style={{ fontSize: 12, color: health.error ? "var(--bell-text)" : "var(--muted)" }}>
-      {health.error ? "daemon unreachable" : location.host}
+    <span className="mono hdr-host" style={{ fontSize: 12, color: unreachable ? "var(--bell-text)" : "var(--muted)" }}>
+      {unreachable ? "daemon unreachable" : location.host}
     </span>
   );
   const help = mobile ? null : (

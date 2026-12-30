@@ -137,7 +137,7 @@ try {
   const evaluate = async (expression) => (await send("Runtime.evaluate", { expression, returnByValue: true })).result.value;
   await send("Page.enable");
   await send("Runtime.enable");
-  await send("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem("yagura.tour", "1")` });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.setItem("yagura.tour", "1"); } catch {}` });
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
   await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
 
