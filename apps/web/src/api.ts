@@ -337,10 +337,12 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
     headers: { ...(t ? { authorization: `Bearer ${t}` } : {}), ...(init?.body !== undefined ? { "content-type": "application/json" } : {}) },
     body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
   });
-  const json = (await res.json().catch(() => ({}))) as { error?: string };
   if (res.status === 401) lock();
-  if (!res.ok) throw new ApiError(res.status, json.error ?? res.statusText);
-  return json as T;
+  if (!res.ok) {
+    const json = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new ApiError(res.status, json.error ?? res.statusText);
+  }
+  return (await res.json()) as T;
 }
 
 export async function apiText(path: string): Promise<string> {
@@ -371,6 +373,16 @@ export function useLiveVersion(): number {
       }, 250);
     };
     source.addEventListener("yagura", bump);
+    // A dropped stream is often the only sign the daemon is gone, so read at once. It resumes at the latest event, so read again when it reopens.
+    let dropped = false;
+    source.addEventListener("error", () => {
+      dropped = true;
+      bump();
+    });
+    source.addEventListener("open", () => {
+      if (dropped) bump();
+      dropped = false;
+    });
     return () => {
       source.close();
       if (timer) clearTimeout(timer);
@@ -379,20 +391,53 @@ export function useLiveVersion(): number {
   return version;
 }
 
-export function useApi<T>(path: string | null, opts: { poll?: number } = {}): { data: T | null; error: string | null; reload: () => void } {
+const RETRY_MS = 3000;
+
+// The mounted reads that are offline now.
+const offlineReads = new Set<symbol>();
+const offlineListeners = new Set<() => void>();
+const onOffline = (l: () => void) => {
+  offlineListeners.add(l);
+  return () => void offlineListeners.delete(l);
+};
+
+export function useAnyOffline(): boolean {
+  return useSyncExternalStore(onOffline, () => offlineReads.size > 0);
+}
+
+// `offline` is true while the last read of this path got no usable answer from the daemon; it is read again until one arrives.
+export function useApi<T>(path: string | null, opts: { poll?: number } = {}): { data: T | null; error: string | null; offline: boolean; reload: () => void } {
   const live = useContext(LiveContext);
-  const [state, setState] = useState<{ path: string | null; data: T | null; error: string | null }>({ path, data: null, error: null });
+  const [state, setState] = useState<{ path: string | null; data: T | null; error: string | null; offline: boolean }>({
+    path,
+    data: null,
+    error: null,
+    offline: false,
+  });
   const [nonce, setNonce] = useState(0);
   const reload = useCallback(() => setNonce((n) => n + 1), []);
   useEffect(() => {
     if (!path) return;
     let cancelled = false;
-    api<T>(path).then(
-      (data) => !cancelled && setState({ path, data, error: null }),
-      (e: unknown) => !cancelled && setState((s) => ({ path, data: s.path === path ? s.data : null, error: e instanceof Error ? e.message : String(e) })),
-    );
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const read = () =>
+      api<T>(path).then(
+        (data) => !cancelled && setState({ path, data, error: null, offline: false }),
+        (e: unknown) => {
+          if (cancelled) return;
+          const offline = !(e instanceof ApiError);
+          const message = e instanceof Error ? e.message : String(e);
+          setState((s) => {
+            const data = s.path === path ? s.data : null;
+            return { path, data, error: offline && data !== null ? null : message, offline };
+          });
+          if (offline) retry = setTimeout(read, RETRY_MS);
+        },
+      );
+    void read();
     return () => {
       cancelled = true;
+      clearTimeout(retry);
     };
   }, [path, live, nonce]);
   useEffect(() => {
@@ -400,7 +445,19 @@ export function useApi<T>(path: string | null, opts: { poll?: number } = {}): { 
     const t = setInterval(reload, opts.poll);
     return () => clearInterval(t);
   }, [opts.poll, path, reload]);
-  return { data: state.path === path ? state.data : null, error: state.path === path ? state.error : null, reload };
+  const current = state.path === path;
+  const offline = current && state.offline;
+  useEffect(() => {
+    if (!offline) return;
+    const read = Symbol();
+    offlineReads.add(read);
+    offlineListeners.forEach((l) => l());
+    return () => {
+      offlineReads.delete(read);
+      offlineListeners.forEach((l) => l());
+    };
+  }, [offline]);
+  return { data: current ? state.data : null, error: current ? state.error : null, offline, reload };
 }
 
 export function useNow(ms = 1000): number {

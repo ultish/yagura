@@ -1,7 +1,7 @@
 import { Menu, Search as SearchIcon } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ProjectNames } from "./lib/project-names";
-import { LiveContext, useApi, useLiveVersion, useNeedsToken, usePath, type BellItem } from "./api";
+import { LiveContext, useAnyOffline, useApi, useLiveVersion, useNeedsToken, usePath, type BellItem } from "./api";
 import { Agent, AgentByNo, UnitAgent } from "./pages/Agent";
 import { Prompts } from "./pages/Prompts";
 import { Unit } from "./pages/Unit";
@@ -174,9 +174,11 @@ function Header() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [narrow]);
+  const offline = useAnyOffline();
+  const unreachable = offline || health.error !== null;
   const host = (
-    <span className="mono hdr-host" style={{ fontSize: 12, color: health.error ? "var(--bell-text)" : "var(--muted)" }}>
-      {health.error ? "daemon unreachable" : location.host}
+    <span className="mono hdr-host" style={{ fontSize: 12, color: unreachable ? "var(--bell-text)" : "var(--muted)" }}>
+      {unreachable ? "daemon unreachable" : location.host}
     </span>
   );
   const help = mobile ? null : (

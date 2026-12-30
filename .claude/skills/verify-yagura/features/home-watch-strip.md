@@ -13,8 +13,11 @@ towers off the top.
 Set `CHROME` if Google Chrome is not in `/Applications`.
 
 ```sh
-yagura evidence run --page home-watch-strip -- sh -c 'pnpm install --frozen-lockfile && pnpm -r build && node .claude/skills/verify-yagura/scripts/home-watch-strip.mjs'
+yagura evidence run --page home-watch-strip -- sh -c 'pnpm install --frozen-lockfile && pnpm -r build && node "${PWD%.base}/.claude/skills/verify-yagura/scripts/home-watch-strip.mjs"'
 ```
+
+For a judge's base drive, add `--at base` before `--`. The same driver runs
+from the head checkout against the base checkout's build.
 
 Expect exit 0 and `all checks passed`:
 
