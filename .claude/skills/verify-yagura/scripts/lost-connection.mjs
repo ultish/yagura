@@ -79,6 +79,7 @@ const proxy = createHttpServer((req, res) => {
       streams.add(res);
       res.on("close", () => (streams.delete(res), up.destroy()));
       res.writeHead(from.statusCode, from.headers);
+      res.flushHeaders();
       return from.pipe(res);
     }
     const chunks = [];
