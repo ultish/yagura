@@ -33,6 +33,7 @@ class FakeStream {
   close() {}
 }
 vi.stubGlobal("EventSource", FakeStream);
+window.scrollTo = () => {};
 
 type Reply = "ok" | "refused" | "cut" | { status: number; body?: string };
 let reply: (path: string) => Reply;
@@ -49,7 +50,7 @@ vi.stubGlobal("fetch", async (path: string, init?: { method?: string }) => {
 });
 
 const { App } = await import("./App");
-const { api, useApi, useNeedsToken } = await import("./api");
+const { api, navigate, useApi, useNeedsToken } = await import("./api");
 
 const project = (name: string) => ({
   project: { id: name, name, goal: "Stand", state: "active", mergePolicy: "ask", after: [], andonReason: null },
@@ -206,16 +207,57 @@ describe("the dashboard over a lost connection", () => {
 
   it("reads again when the live stream reconnects after a drop", async () => {
     await open();
+    await act(async () => FakeStream.last.emit("error"));
+    await pass(250);
     bodies["/api/projects"] = [project("beta")];
+    await pass(10_000);
+    expect(names()).toEqual(["alpha"]);
     await act(async () => FakeStream.last.emit("open"));
     await pass(250);
-    expect(names()).toEqual(["alpha"]);
-    await act(async () => {
-      FakeStream.last.emit("error");
-      FakeStream.last.emit("open");
-    });
-    await pass(250);
     expect(names()).toEqual(["beta"]);
+  });
+
+  it("says unreachable when a polled read fails while the stream is down and no event arrives", async () => {
+    await open();
+    reply = (path) => (path === "/api/cost" ? "refused" : "ok");
+    await act(async () => FakeStream.last.emit("error"));
+    await pass(250);
+    await pass(30_000);
+    expect(names()).toEqual(["alpha"]);
+    expect(header()).toBe("daemon unreachable");
+    reply = () => "ok";
+    await pass(3000);
+    expect(header()).toBe(location.host);
+  });
+
+  it("says unreachable when a polled read alone fails", async () => {
+    await open();
+    reply = (path) => (path === "/api/cost" ? "cut" : "ok");
+    await pass(30_000);
+    expect(header()).toBe("daemon unreachable");
+    reply = () => "ok";
+    await pass(3000);
+    expect(header()).toBe(location.host);
+  });
+
+  it("finds out from the dropped stream alone that the daemon is gone", async () => {
+    await open();
+    reply = () => "refused";
+    await act(async () => FakeStream.last.emit("error"));
+    await pass(250);
+    expect(names()).toEqual(["alpha"]);
+    expect(header()).toBe("daemon unreachable");
+  });
+
+  it("forgets a failing read once its page is left", async () => {
+    await open();
+    reply = (path) => (path === "/api/inbox" ? "refused" : "ok");
+    await act(async () => navigate("/gates"));
+    await pass();
+    expect(header()).toBe("daemon unreachable");
+    await act(async () => navigate("/projects"));
+    await pass();
+    expect(header()).toBe(location.host);
   });
 });
 

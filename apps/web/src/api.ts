@@ -373,9 +373,12 @@ export function useLiveVersion(): number {
       }, 250);
     };
     source.addEventListener("yagura", bump);
-    // The stream resumes at the latest event, so whatever happened while it was down has to be read again.
+    // A dropped stream is often the only sign the daemon is gone, so read at once. It resumes at the latest event, so read again when it reopens.
     let dropped = false;
-    source.addEventListener("error", () => (dropped = true));
+    source.addEventListener("error", () => {
+      dropped = true;
+      bump();
+    });
     source.addEventListener("open", () => {
       if (dropped) bump();
       dropped = false;
@@ -389,6 +392,18 @@ export function useLiveVersion(): number {
 }
 
 const RETRY_MS = 3000;
+
+// The mounted reads that are offline now.
+const offlineReads = new Set<symbol>();
+const offlineListeners = new Set<() => void>();
+const onOffline = (l: () => void) => {
+  offlineListeners.add(l);
+  return () => void offlineListeners.delete(l);
+};
+
+export function useAnyOffline(): boolean {
+  return useSyncExternalStore(onOffline, () => offlineReads.size > 0);
+}
 
 // `offline` is true while the last read of this path got no usable answer from the daemon; it is read again until one arrives.
 export function useApi<T>(path: string | null, opts: { poll?: number } = {}): { data: T | null; error: string | null; offline: boolean; reload: () => void } {
@@ -431,7 +446,18 @@ export function useApi<T>(path: string | null, opts: { poll?: number } = {}): { 
     return () => clearInterval(t);
   }, [opts.poll, path, reload]);
   const current = state.path === path;
-  return { data: current ? state.data : null, error: current ? state.error : null, offline: current && state.offline, reload };
+  const offline = current && state.offline;
+  useEffect(() => {
+    if (!offline) return;
+    const read = Symbol();
+    offlineReads.add(read);
+    offlineListeners.forEach((l) => l());
+    return () => {
+      offlineReads.delete(read);
+      offlineListeners.forEach((l) => l());
+    };
+  }, [offline]);
+  return { data: current ? state.data : null, error: current ? state.error : null, offline, reload };
 }
 
 export function useNow(ms = 1000): number {

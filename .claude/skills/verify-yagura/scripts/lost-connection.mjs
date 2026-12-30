@@ -62,15 +62,16 @@ const thread = createThread(db, { title: "Lost connection" });
 addMessage(db, { threadId: thread.id, role: "system", body: "message before" });
 
 // Between the browser and the daemon. "cut" ends an API reply halfway through its body, "refuse" drops the request,
-// "down" drops the live stream too.
+// "down" drops the live stream too,
+// "poll" drops only the spend's 30 second poll.
 let mode = "pass";
 const streams = new Set();
-const cuts = { cut: 0, refuse: 0, down: 0 };
+const cuts = { cut: 0, refuse: 0, down: 0, poll: 0 };
 const proxy = createHttpServer((req, res) => {
   const stream = req.url.startsWith("/api/stream");
   const api = req.url.startsWith("/api/");
   const now = mode;
-  if (api && (now === "down" || (now === "refuse" && !stream))) {
+  if (api && (now === "down" || (now === "refuse" && !stream) || (now === "poll" && req.url === "/api/cost"))) {
     cuts[now]++;
     return req.socket.destroy();
   }
@@ -195,7 +196,8 @@ try {
       mode = lost;
       if (lost === "down") {
         for (const s of streams) s.destroy();
-        await delay(500);
+        await delay(1000);
+        // Written while the stream is down, so the page never gets its event.
         page.change(after);
       } else {
         page.change(after);
@@ -205,8 +207,7 @@ try {
       await shot(`${page.name}-${lost}-while-lost`);
       check(`${label}: header and earlier content stay while the connection is lost`, await up(page.shows(before)), { header: true, content: true });
       check(`${label}: no 'Failed to fetch' in place of the page`, await has("Failed to fetch"), false);
-      // A dropped stream alone starts no read, so the header has nothing to report.
-      if (lost !== "down") check(`${label}: the header reports it`, await headerSays(), "daemon unreachable");
+      check(`${label}: the header reports it`, await headerSays(), "daemon unreachable");
       mode = "pass";
       check(`${label}: catches up without a reload`, await appears(page.shows(after)), true);
       await delay(3500);
@@ -214,6 +215,37 @@ try {
       check(`${label}: the header is back to normal`, await headerSays(), `127.0.0.1:${proxyPort}`);
       check(`${label}: no uncaught page error`, thrown, []);
     }
+  }
+
+  // A wide screen shows the header's state without opening a menu, which would itself start a read. No event is written here.
+  await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  const host = () => evaluate(`document.querySelector("header .hdr-host")?.textContent`);
+  const says = (text, seconds) =>
+    (async () => {
+      for (let i = 0; i < seconds * 10 && (await host()) !== text; i++) await delay(100);
+      return host();
+    })();
+  for (const [lost, seconds] of [
+    ["down", 5],
+    ["poll", 40],
+  ]) {
+    const label = `wide, ${lost}`;
+    mode = "pass";
+    thrown.length = 0;
+    await send("Page.navigate", { url: "about:blank" });
+    await send("Page.navigate", { url: `${origin}/projects` });
+    check(`${label}: loads`, await appears("goal down after"), true);
+    check(`${label}: starts with the host`, await says(`127.0.0.1:${proxyPort}`, 5), `127.0.0.1:${proxyPort}`);
+    await delay(1000);
+    mode = lost;
+    if (lost === "down") for (const s of streams) s.destroy();
+    check(`${label}: the header reports it with no event`, await says("daemon unreachable", seconds), "daemon unreachable");
+    check(`${label}: earlier content stays`, await up("goal down after"), { header: true, content: true });
+    await shot(`wide-${lost}-while-lost`);
+    mode = "pass";
+    check(`${label}: the header is back to normal`, await says(`127.0.0.1:${proxyPort}`, 10), `127.0.0.1:${proxyPort}`);
+    check(`${label}: no uncaught page error`, thrown, []);
   }
 
   mode = "pass";
